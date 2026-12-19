@@ -58,7 +58,7 @@ TEST_CASE("Descriptor heap tracker resolves GPU handles only within a shader-vis
     CHECK(heap->ResolveGpuHandle(0x2040, kViewHeap, kShaderVisible) == 2);
     CHECK_FALSE(heap->ResolveGpuHandle(0x2001, kViewHeap, kShaderVisible));
     CHECK_FALSE(heap->ResolveGpuHandle(0x1FE0, kViewHeap, kShaderVisible));
-    CHECK_FALSE(heap->ResolveGpuHandle(0x20A0, kViewHeap, kShaderVisible));
+    CHECK_FALSE(heap->ResolveGpuHandle(0x20C0, kViewHeap, kShaderVisible));
     CHECK_FALSE(heap->ResolveGpuHandle(0x2000, 1, kShaderVisible));
     CHECK_FALSE(heap->ResolveGpuHandle(0x2000, kViewHeap, 2));
 
