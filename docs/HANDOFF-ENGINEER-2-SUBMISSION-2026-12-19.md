@@ -153,3 +153,28 @@ OpenEra's unchanged original `CONTRIBUTING.md` has been read. SixEra work is not
 ### OpenEra eligibility
 
 No scheduler or VIctory-derived change is authorized for automatic OpenEra backport. Before any proposal, review the change individually against the unchanged original `HelaFaye/OpenEra/CONTRIBUTING.md` and prove every requirement. Licence compatibility alone does not qualify a change; keep it SixEra-only whenever public source grounding, title-ownership observation requirements or any other contribution rule is unmet or uncertain.
+
+
+## Execution update — compiler diagnostics and fix commit
+
+### Exact failed build diagnostics
+
+The PR #4 run [#50544744185](https://github.com/HelaFaye/SixEra/actions/runs/50544744185), on head `be642e88e144a2a59ac8452c816088c3bfa8a5f2`, did not pass compiler validation:
+
+- **Clang-CL:** `tests/SubmissionSchedulerTests.cpp:120` and `:248` called `.get()` on `const std::future<std::optional<...>>`. The member is non-const.
+- **MSVC + Core Check:** `src/Graphics/SubmissionScheduler.cpp:33` failed C26432 on `ActiveSchedulerScope`, because the type declared a destructor and deleted copy operations but left move operations implicit.
+- **clang-format:** the same run reported 114 violations (22 in the scheduler .cpp, 2 in .h, 90 in tests). clang-tidy did not run; the compatibility-doc job passed. Build failures prevented the test step from running.
+
+Docs-only commit `da88a76...` was tested in [#50545144978](https://github.com/HelaFaye/SixEra/actions/runs/50545144978); it did not contain the code fixes and again showed the const-future Clang-CL error and formatter failure. Do not mistake that run for validation of the follow-up fix.
+
+### Corrective commit
+
+Commit [`e5d39a6`](https://github.com/HelaFaye/SixEra/commit/e5d39a69463e37a0e0e272227d1af729153fea5e) changes only:
+- `src/Graphics/SubmissionScheduler.cpp`: explicitly deletes the guard's move constructor and move assignment to satisfy C26432 without suppression.
+- `tests/SubmissionSchedulerTests.cpp`: changes both `secondTicketFuture` declarations from const to non-const so the future can be consumed with `.get()`.
+
+No exact-head Windows CI result for `e5d39a6...` was available when this update was prepared. The 114 formatting violations remain to be corrected with clang-format 22.1.8; that executable was not available in the editing environment and pip installation could not resolve DNS. Keep PR #4 draft until formatting and exact-head MSVC, Clang-CL, tests, clang-tidy and documentation gates are green.
+
+### Current source-side validation
+
+Source PR #9 is still draft at `2354994d6976a9d70dd30321ea2c22ef25e57a76`. Its exact-head run [#50545221255](https://github.com/HelaFaye/Belobug-HUD-Audit-Handoff/actions/runs/50545221255) has Default tests, Diagnostics tests, Clippy and aggregate `check` marked failed in job metadata; no step summaries or logs are exposed. The billing/spending-limit annotation was directly verified on the two earlier runs #50535652005 and #50536484484, but not on #50545221255. Do not claim the newest run's precise cause is verified. The VIctory pin stays unchanged.
