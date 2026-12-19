@@ -2343,13 +2343,13 @@ DeviceCreateRenderTargetView(const StandIn* self, void* resource, const D3D12_RE
             view->Format = ToDesktopFormat(view->Format);
         }
         ID3D12Resource* const nativeResource = Unwrap<ID3D12Resource>(resource);
-        TrackDescriptorWrite(handle, D3D12_DESCRIPTOR_HEAP_TYPE_RTV, {nativeResource},
-                              "device::CreateRenderTargetView", [&]
-                              {
-                                  device->CreateRenderTargetView(nativeResource, view ? &*view : nullptr, *desktop);
-                                  ViewTargets::Instance().Set(*desktop, nativeResource,
-                                                              view ? view->Format : DXGI_FORMAT_UNKNOWN);
-                              });
+        TrackDescriptorWrite(handle, D3D12_DESCRIPTOR_HEAP_TYPE_RTV,
+                             {nativeResource}, "device::CreateRenderTargetView",
+                             [&]
+                             {
+                                 device->CreateRenderTargetView(nativeResource, view ? &*view : nullptr, *desktop);
+                                 ViewTargets::Instance().Set(*desktop, nativeResource, view ? view->Format : DXGI_FORMAT_UNKNOWN);
+                             });
     }
 }
 
@@ -2367,11 +2367,12 @@ DeviceCreateShaderResourceView(const StandIn* self, void* resource, const D3D12_
             view->Format = ToDesktopFormat(view->Format);
         }
         ID3D12Resource* const nativeResource = Unwrap<ID3D12Resource>(resource);
-        TrackDescriptorWrite(handle, D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV, {nativeResource},
-                              "device::CreateShaderResourceView", [&]
-                              {
-                                  device->CreateShaderResourceView(nativeResource, view ? &*view : nullptr, *desktop);
-                              });
+        TrackDescriptorWrite(handle, D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV,
+                             {nativeResource}, "device::CreateShaderResourceView",
+                             [&]
+                             {
+                                 device->CreateShaderResourceView(nativeResource, view ? &*view : nullptr, *desktop);
+                             });
     }
 }
 
@@ -2750,12 +2751,9 @@ DeviceCopyDescriptors(const StandIn* self, UINT destinationRanges, const D3D12_C
             return;
         }
 
-        const auto hasTrackedLocation = [](const auto& locations)
-        {
-            return std::ranges::any_of(locations, [](const auto& location) { return location.has_value(); });
-        };
         const bool anyTracked =
-            hasTrackedLocation(sourceLocations) || hasTrackedLocation(destinationLocations) ||
+            std::ranges::any_of(sourceLocations, [](const auto& location) { return location.has_value(); }) ||
+            std::ranges::any_of(destinationLocations, [](const auto& location) { return location.has_value(); }) ||
             !trackedDestinationHeaps.empty();
         if (anyTracked)
         {
@@ -3579,13 +3577,13 @@ DeviceCreateDepthStencilView(const StandIn* self, void* resource, const D3D12_DE
             view->Format = ToDesktopFormat(view->Format);
         }
         ID3D12Resource* const nativeResource = Unwrap<ID3D12Resource>(resource);
-        TrackDescriptorWrite(handle, D3D12_DESCRIPTOR_HEAP_TYPE_DSV, {nativeResource},
-                              "device::CreateDepthStencilView", [&]
-                              {
-                                  device->CreateDepthStencilView(nativeResource, view ? &*view : nullptr, *desktop);
-                                  ViewTargets::Instance().Set(*desktop, nativeResource,
-                                                              view ? view->Format : DXGI_FORMAT_UNKNOWN);
-                              });
+        TrackDescriptorWrite(handle, D3D12_DESCRIPTOR_HEAP_TYPE_DSV,
+                             {nativeResource}, "device::CreateDepthStencilView",
+                             [&]
+                             {
+                                 device->CreateDepthStencilView(nativeResource, view ? &*view : nullptr, *desktop);
+                                 ViewTargets::Instance().Set(*desktop, nativeResource, view ? view->Format : DXGI_FORMAT_UNKNOWN);
+                             });
     }
 }
 
@@ -4336,12 +4334,13 @@ constexpr bool IsShaderSubobject(uint32_t type) noexcept
         }
         ID3D12Resource* const nativeResource = Unwrap<ID3D12Resource>(resource);
         ID3D12Resource* const nativeCounter = Unwrap<ID3D12Resource>(counter);
-        TrackDescriptorWrite(handle, D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV, {nativeResource, nativeCounter},
-                              "device::CreateUnorderedAccessView", [&]
-                              {
-                                  device->CreateUnorderedAccessView(nativeResource, nativeCounter,
-                                                                    view ? &*view : nullptr, *desktop);
-                              });
+        TrackDescriptorWrite(handle, D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV,
+                             {nativeResource, nativeCounter}, "device::CreateUnorderedAccessView",
+                             [&]
+                             {
+                                 device->CreateUnorderedAccessView(nativeResource, nativeCounter,
+                                                                   view ? &*view : nullptr, *desktop);
+                             });
     }
 }
 
