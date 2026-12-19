@@ -1,6 +1,6 @@
 # SixEra porting progress
 
-Last updated: 2026-12-19 (segmented descriptor-copy review and exact-head CI)
+Last updated: 2026-12-19 (partial-copy rejection and exact-head CI refresh)
 
 ## Mission and architecture
 
@@ -130,76 +130,73 @@ The previous PR #4 head `be642e88e144a2a59ac8452c816088c3bfa8a5f2` produced exac
 
 
 
+
 ## Current scheduler PR #4 verification — 2026-12-19
 
-- PR #4 remains open and draft at branch head `b6503893d8a970abf6758eef35775af42ab96963`, targeting `integration/victory-full-port-20261219`; GitHub's recorded PR base SHA is `1a6170b34add5c65ccaa0e028c467a1f6682b8e7`.
-- Exact-head API checks for `b6503893d8a970abf6758eef35775af42ab96963` show zero check runs, zero commit statuses and zero `pull_request` workflow runs. The documentation commits do not validate the scheduler implementation.
-- The latest available scheduler workflow remains [#50545144978](https://github.com/HelaFaye/SixEra/actions/runs/50545144978) on older pre-fix head `da88a76febbb8ea1abee1a3c04fb2a804dcdf68c`, not the compiler fix `e5d39a6`. That run failed MSVC + Core Check, Clang-CL and clang-format; compatibility documentation passed; tests and clang-tidy were skipped. The exact original build defects and 114 clang-format diagnostics are recorded above.
-- Compiler-fix commit `e5d39a69463e37a0e0e272227d1af729153fea5e` remains without an exact-head workflow run. No clang-format 22.1.8 pass has been recorded for the scheduler files.
-- The workflow `.github/workflows/ci.yml` exists on the integration branch but not default `main`, whose workflow directory contains only `sixera-bootstrap.yml`. The available GitHub integration exposes no workflow-dispatch action. No change was made to `main`.
-- The current integration tip is `850feb78a28d5797f44b385c60a176d12ee551c8`. The scheduler branch is diverged 32 commits ahead / 4 behind, with merge base `1a6170b34add5c65ccaa0e028c467a1f6682b8e7`; GitHub reports `mergeable_state=dirty`. The four integration-side commits are documentation/policy/handoff changes that overlap Engineer 2 docs; no scheduler implementation file appears in that integration-only change set.
-- No merge, rebase, reset, force update or overwrite was performed. Preserve both engineer branches and reconcile the overlapping documents deliberately before integration.
-- Keep PR #4 draft. The scheduler remains an isolated bounded-preparation/FIFO-submit primitive; no descriptor lease wiring, D3D12 queue/fence retirement, per-list record/replay or runtime qualification is claimed.
+- PR #4 remains open and draft at branch head `f5805d0f3e2ad1e6b7b5a2ace681ebe3547d5993`, targeting `integration/victory-full-port-20261219`; GitHub's recorded PR base SHA is `1a6170b34add5c65ccaa0e028c467a1f6682b8e7`.
+- Exact-head API checks for `f5805d0f3e2ad1e6b7b5a2ace681ebe3547d5993` show zero check runs, zero commit statuses and zero `pull_request` workflow runs. This docs refresh does not validate scheduler C++.
+- The latest available scheduler workflow remains [#50545144978](https://github.com/HelaFaye/SixEra/actions/runs/50545144978) on older pre-fix head `da88a76febbb8ea1abee1a3c04fb2a804dcdf68c`, not compiler-fix commit `e5d39a6`. That run failed MSVC + Core Check, Clang-CL and clang-format; compatibility documentation passed; tests and clang-tidy were skipped. It reported 114 clang-format 22.1.8 diagnostics across the scheduler and test files.
+- Compiler-fix commit `e5d39a69463e37a0e0e272227d1af729153fea5e` still has no exact-head workflow run; no subsequent formatter pass or exact-head build/test result establishes the scheduler implementation as clean.
+- The CI workflow exists on integration but not default `main`, whose `.github/workflows` contains only `sixera-bootstrap.yml`. No workflow-dispatch API action is available; no change was made to `main`.
+- Integration tip is `850feb78a28d5797f44b385c60a176d12ee551c8`. This branch is diverged 32 commits ahead / 4 behind, merge base `1a6170b34add5c65ccaa0e028c467a1f6682b8e7`; GitHub reports `mergeable_state=dirty`. Integration-only commits are docs/policy/handoff changes overlapping Engineer 2 docs.
+- No merge, rebase, reset, force update or overwrite was performed. Preserve both branches and reconcile shared docs deliberately before synchronization.
+- Keep PR #4 draft. The scheduler remains an isolated bounded-preparation/FIFO-submit primitive, not a descriptor-integrated D3D12 queue/fence runtime.
 
 
 ## Integration-base drift — 2026-12-19
 
-- Integration branch tip at verification: `850feb78a28d5797f44b385c60a176d12ee551c8`. Scheduler branch tip: `b6503893d8a970abf6758eef35775af42ab96963`.
-- GitHub compare reports the scheduler branch diverged 32 commits ahead and 4 behind; merge base remains `1a6170b34add5c65ccaa0e028c467a1f6682b8e7`.
-- The four integration-only commits are `07a92864f54676f79bae5adea4b841101d63ef4d`, `5eb73df235ac671844b6dc9af877a95b5f93ee94`, `abac7551f418684f3cabdb7b4ac4044a3cd15ce6`, and `850feb78a28d5797f44b385c60a176d12ee551c8`. They update docs/policy/handoffs; no scheduler C++ or scheduler test source file is in their integration-only diff.
-- Overlapping documents include the Engineer 2 handoff, porting plan, progress log, parity matrix and porting decisions. The integration branch also updates `AGENTS.md`, `docs/ENGINE-INTEGRATION.md` and Engineer 1's descriptor handoff.
-- GitHub reports PR #4 `mergeable_state=dirty`. No merge, rebase, reset, force update or overwrite was performed. Shared documentation needs a deliberate three-way reconciliation while preserving Engineer 1's current descriptor/fence requirements.
-- PR #4 stays draft and unvalidated at exact head.
+- Integration branch tip: `850feb78a28d5797f44b385c60a176d12ee551c8`. Scheduler branch tip at this docs refresh: `f5805d0f3e2ad1e6b7b5a2ace681ebe3547d5993`.
+- Compare result: scheduler branch diverged 32 commits ahead and 4 behind; merge base `1a6170b34add5c65ccaa0e028c467a1f6682b8e7`.
+- Four integration-only commits: `07a92864f54676f79bae5adea4b841101d63ef4d`, `5eb73df235ac671844b6dc9af877a95b5f93ee94`, `abac7551f418684f3cabdb7b4ac4044a3cd15ce6`, `850feb78a28d5797f44b385c60a176d12ee551c8`. They update docs/policy/handoffs; no scheduler C++ or tests appear in the integration-only diff.
+- Shared documents include Engineer 2's handoff, porting plan, progress log, parity matrix and porting decisions. Integration also updates `AGENTS.md`, `docs/ENGINE-INTEGRATION.md` and Engineer 1's handoff.
+- GitHub reports PR #4 `mergeable_state=dirty`. No merge, rebase, reset, force update or overwrite was performed. Preserve Engineer 1's lease/fence updates during later three-way reconciliation.
+- PR #4 remains draft and has no exact-head CI.
 
 
 ## Engineer 1 descriptor implementation — current interface and exact-head CI
 
-Engineer 1's draft [PR #5](https://github.com/HelaFaye/SixEra/pull/5) is at `0af01708e4f287670c9f9c8b13f03a358cd6b84d` on `feat/descriptor-mirror-runtime-20261219`, based on PR #3 head `3495633fc40acd235141db044571499626d8696d`. GitHub reports the PR open, draft, and mergeable with state `unstable`.
+Engineer 1's draft [PR #5](https://github.com/HelaFaye/SixEra/pull/5) is at `de7ed94131d8d6343902f9470ada7e40f7aef895` on `feat/descriptor-mirror-runtime-20261219`, based on PR #3 head `3495633fc40acd235141db044571499626d8696d`. It remains open and draft.
 
 ### Current implementation coverage
 
-- Descriptor heap creation registers tracked heap state and CPU-handle ranges; shared ownership retains the native heap and title allocation.
-- `DescriptorRanges::Locate` maps valid CPU handles to heap/slot identities. The later fail-closed change adds an `Owner` lookup so a malformed handle inside a tracked heap is not mistaken for an external handle; affected tracked heaps are poisoned and writes/copies are rejected.
-- Selected RTV, SRV, UAV, DSV, sampler and address-based SRV writes execute the native operation inside `DescriptorHeapTracker::WriteWith`, then publish generation/resource metadata under the tracker access lock.
-- `CopyDescriptorsSimple` uses `CopyFromWith` for tracked source/destination slots and propagates `ViewTargets` metadata.
-- The general multi-range `DeviceCopyDescriptors` path expands source/destination ranges to per-slot `DescriptorCopySlot` mappings and uses `DescriptorHeapTracker::CopyBatchWith` when all participating slots are tracked. It supports differently segmented ranges with equal totals, multiple heaps, and CPU-copy rules: same descriptor heap type, non-shader-visible source heaps, and shader-visible or non-shader-visible destinations. The tracker locks participating heaps in canonical pointer order, rejects overlapping source/destination slots and repeated destinations, performs the native copy only after validation, and publishes copied slot/resource metadata as one transaction.
-- Commit `0af0170` adds tests for multi-heap batch publication and rejection of overlap/repeated destinations before invoking the native-copy callback.
+- Descriptor heap creation tracks heap state/CPU-handle ranges and retains native heap/title-allocation lifetime.
+- Selected RTV, SRV, UAV, DSV, sampler and address-based SRV writes perform the native operation inside `WriteWith` before publishing slot/resource metadata.
+- `CopyDescriptorsSimple` uses `CopyFromWith`; general multi-range `DeviceCopyDescriptors` maps differently segmented ranges into per-slot `DescriptorCopySlot` entries and uses `CopyBatchWith` when all referenced slots are tracked. The implementation validates descriptor type, source visibility, handle alignment/bounds, destination uniqueness and source/destination overlap, then executes native copy and publishes metadata transactionally across participating heaps.
+- Commit `0af0170` adds multi-heap batch-copy and overlap/repeated-destination tests.
+- Commit `3c0cfc3` adds an `Owner` lookup to reject malformed handles belonging to tracked heaps rather than forwarding them as external handles.
+- Commit `de7ed94` rejects partially tracked copies instead of executing a native copy that would leave mirror metadata incomplete; it also takes the tracker access lock while closing a heap.
+- Microsoft documents equal aggregate source/destination descriptor counts with independently segmented ranges, matching heap types, non-shader-visible sources and CPU-visible destinations (shader-visible or not): [Copying Descriptors](https://learn.microsoft.com/en-us/windows/win32/direct3d12/copying-descriptors).
 
-Microsoft's CPU-timeline copy contract confirms that source and destination totals must match but range segmentation need not, multiple heaps may participate, source heaps must be non-shader-visible, and destinations may be shader-visible or not: [Copying Descriptors](https://learn.microsoft.com/en-us/windows/win32/direct3d12/copying-descriptors).
+### Remaining runtime gaps
 
-### Remaining integration / acceptance gaps
-
-- Current `ConsoleDevice.cpp` still has no `DescriptorHeapTracker::Acquire` call. The move-only `DescriptorSubmissionLease` exists, but command-list execution does not yet acquire/attach it.
-- No `DeviceCreateConstantBufferView` shim was found; CBV descriptor-write coverage remains a required audit item.
-- GPU descriptor handle/root-table range capture, root-signature range/volatility interpretation, command-list binding snapshots, draw/dispatch lease acquisition and queue/fence retirement remain unimplemented.
-- `Acquire(std::span<const uint32_t>)` accepts explicit slots only. A correct slot resolver must derive the complete referenced set from recorded command lists and root-signature semantics before leases can claim full GPU descriptor coverage.
-- The new `CopyBatchWith` tests cover one multi-heap success and overlap/duplicate-destination rejection. Add negative tests for bounds/type/source-visibility failures, no partial destination publication when a later mapping is invalid, and opposing concurrent copies to exercise canonical multi-heap lock ordering.
-- The implementation is partial native heap/write/copy tracking, not complete descriptor mirroring or fence-safe runtime integration.
+- Current `ConsoleDevice.cpp` has no `DescriptorHeapTracker::Acquire` call. The move-only `DescriptorSubmissionLease` is not attached to command-list submission.
+- No `DeviceCreateConstantBufferView` shim was found; CBV descriptor-write coverage remains unimplemented.
+- GPU descriptor handle/root-table resolution, root-signature range/volatility interpretation, command-list binding snapshots, draw/dispatch lease acquisition and queue/fence retirement remain unimplemented.
+- Explicit-slot `Acquire(span<const uint32_t>)` cannot provide full GPU-reference coverage without a root-table/recorded-command slot resolver.
+- Batch tests cover a multi-heap success plus overlap/repeated-destination rejection. Extend them for bounds/type/source visibility failures, no partial publication on later invalid mappings and concurrent opposing copies/lock ordering.
+- This is partial native descriptor heap/write/copy tracking, not complete GPU-safe descriptor mirroring.
 
 ### Current PR #5 exact-head CI
 
-Exact-head run [#50548150278](https://github.com/HelaFaye/SixEra/actions/runs/50548150278) targets `0af01708e4f287670c9f9c8b13f03a358cd6b84d` and completed with overall failure:
+Exact-head run [#50548387591](https://github.com/HelaFaye/SixEra/actions/runs/50548387591) on `de7ed941...` completed with failure:
 - Compatibility docs passed.
-- MSVC + Core Check failed to build; tests were skipped.
-- Clang-CL failed to build; tests were skipped.
-- clang-format failed; clang-tidy was skipped.
+- MSVC + Core Check failed to build; tests skipped.
+- Clang-CL failed to build; tests skipped.
+- clang-format failed; clang-tidy skipped.
 
-Both compiler jobs report these source errors in `src/Graphics/DescriptorHeapTracker.cpp`:
-- line 323: `D3D12_DESCRIPTOR_HEAP_FLAG_SHADER_VISIBLE` is undeclared (MSVC C2065 / Clang undeclared identifier);
-- line 395: `std::span<const DescriptorCopySlot>` has no `.at()` member (MSVC C2039 / Clang member-not-found; MSVC also reports follow-on C2530);
+Both compilers report three errors in `src/Graphics/DescriptorHeapTracker.cpp`:
+- line 323: `D3D12_DESCRIPTOR_HEAP_FLAG_SHADER_VISIBLE` undeclared (MSVC C2065 / Clang undeclared identifier);
+- line 395: `std::span<const DescriptorCopySlot>` has no `.at()` member (MSVC C2039 / Clang member-not-found; C2530 is a follow-on);
 - line 397: const `snapshot.Resources` cannot bind to the mutable vector rvalue reference expected by `Publish` (MSVC C2664 / Clang const-qualification error).
 
-The exact-head formatter job reports violations in `ConsoleDevice.cpp` (lines 235–237, 711, 2352, 2378–2379, 2540, 2610, 2645, 2693, 2725–2727, 2747, 3565, 4323–4328), `DescriptorHeapTracker.cpp` (213, 288, 320–321, 363), `DescriptorHeapTracker.h` (145), and `DescriptorHeapTrackerTests.cpp` (233). The previous C++ and formatter blockers are exact-head failures, not merely inherited predictions. Fix them, rerun, and preserve the resulting exact SHA as evidence.
-
-The prior run on `c4fa6f0` exposed the same three compiler defects before the branch advanced; the current `0af0170` run independently confirms them. Earlier C26446 on `prepared[offset]` was addressed by a later iterator-based publication loop and is not the current failure.
+The exact formatter job reports violations in `ConsoleDevice.cpp` (235–237, 711, 2352, 2378–2379, 2544, 2614, 2649, 2697, 2729–2731, 2751, 2756–2758, 3582, 4340–4345), `DescriptorHeapTracker.cpp` (213, 288, 320–321, 363), `DescriptorHeapTracker.h` (145), and `DescriptorHeapTrackerTests.cpp` (233). clang-tidy did not run because formatting failed. Keep PR #5 draft until the current compiler/style failures are corrected and all exact-head gates pass.
 
 ### Scheduler / descriptor adapter contract
 
-1. The scheduler is instantiated per native D3D12 queue; its sequence orders batches on that queue only. Cross-queue dependencies require explicit external fence coordination.
-2. `BeforeSubmit` runs once on the ordered submitter immediately before `Submit`. Resolve/validate the exact descriptor slot set and acquire/merge move-only leases there. Explicit slot acquisition without root-table/slot resolution does not cover every GPU descriptor reference.
-3. Because scheduler callbacks are stored as `std::function<void()>`, retain move-only lease state in a copyable shared holder.
-4. `Submit` must transfer heap/resource ownership to a queue/fence retirement manager before returning. `SubmissionScheduler::Wait` reports CPU callback completion, not GPU completion.
-5. Scheduler admission bytes release at CPU callback return. Add a separate fence-pending count/byte budget until every required queue fence completes.
-6. Scheduler `Cancel` is invoked after pre-submit failure and if `Submit` throws. `Submit` may throw only if no queue operation was enqueued. If execution may have reached the queue but a subsequent fence signal fails, quarantine the lease/resources until device-removal/teardown proves safety.
-7. On pre-submit lease failure, throw before queue execution so an unsubmitted lease can be cancelled. After successful execution, associate the lease with its queue's signal value and retire only after completion.
-8. Agree on lease holder, slot resolver, queue/fence retirement owner, multi-queue lifetime policy, quarantine state and shutdown behaviour before shared runtime edits. Keep Engineer 1 and Engineer 2 implementation branches separate.
+1. Instantiate one scheduler per native D3D12 queue; FIFO ordering is per queue, with explicit external fence coordination for cross-queue dependencies.
+2. `BeforeSubmit` runs in sequence immediately before `Submit`; it must resolve the complete slot set for the batch and acquire/merge the required move-only leases.
+3. Keep move-only lease state in a copyable shared holder because scheduler callbacks use `std::function<void()>`.
+4. `Submit` transfers heap/resource ownership to a queue/fence retirement manager before returning. Scheduler `Wait` reports CPU callback completion, not GPU completion.
+5. Scheduler admission bytes release at callback return; a separate GPU in-flight count/byte budget must remain held until all relevant queue fences complete.
+6. Scheduler `Cancel` runs after pre-submit failure and if `Submit` throws. `Submit` may throw only if no queue operation was enqueued. If enqueue may have occurred but fence signaling fails, quarantine lease/resources until device removal/teardown proves safety.
+7. Agree on lease holder, slot resolver, queue/fence retirement owner, cross-queue lifetime policy, quarantine and shutdown semantics before shared runtime edits.
