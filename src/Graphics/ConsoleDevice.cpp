@@ -28,6 +28,7 @@
 
 #include "Core/Logger.h"
 #include "Graphics/ConsoleFormats.h"
+#include "Graphics/DescriptorHeapTracker.h"
 #include "Graphics/DeviceDiagnostics.h"
 #include "Graphics/DxgiFactory.h"
 #include "Graphics/DxilContainer.h"
@@ -149,6 +150,20 @@ constexpr uint64_t kDescriptorHeapAllocation = 4 | (uint64_t{128} << 16);
 // creates its render targets, then checks the block was used up.
 constexpr uint64_t kResourceAllocation = (uint64_t{2} << 14) | (uint64_t{128} << 16);
 
+struct DescriptorHeapLifetime
+{
+    ComPtr<ID3D12DescriptorHeap> Heap;
+    void* TitleMemory = nullptr;
+
+    ~DescriptorHeapLifetime()
+    {
+        if (TitleMemory != nullptr)
+        {
+            Kernel::FreeThroughTitle(TitleMemory, kDescriptorHeapAllocation);
+        }
+    }
+};
+
 struct DescriptorRange
 {
     uint64_t Title = 0;
@@ -157,6 +172,13 @@ struct DescriptorRange
     // The desktop heap may be smaller (a capped view heap); handles past it have no desktop place.
     uint64_t DesktopBytes = 0;
     uint64_t Increment = 0;
+    std::shared_ptr<DescriptorHeapTracker> State;
+};
+
+struct DescriptorLocation
+{
+    std::shared_ptr<DescriptorHeapTracker> Heap;
+    uint32_t Slot = 0;
 };
 
 struct DesktopDescriptor
@@ -189,10 +211,39 @@ public:
         }
     }
 
-    void Remove(uint64_t title) noexcept
+    void Remove(uint64_t heapId) noexcept
     {
         const std::scoped_lock lock(m_lock);
-        std::erase_if(m_ranges, [&](const DescriptorRange& range) noexcept { return range.Title == title; });
+        std::erase_if(m_ranges, [&](const DescriptorRange& range) noexcept
+                      { return range.State != nullptr && range.State->Info().Id == heapId; });
+    }
+
+    // Resolves a CPU handle into a tracked heap slot. Unaligned, unbacked and
+    // unknown handles fail closed; callers still forward native D3D12 handles
+    // through ToDesktop when they are outside the title's translated ranges.
+    std::optional<DescriptorLocation> Locate(uint64_t handle)
+    {
+        const std::scoped_lock lock(m_lock);
+        for (const DescriptorRange& range : m_ranges)
+        {
+            if (handle < range.Title || handle - range.Title >= range.TitleBytes || range.Increment == 0 ||
+                range.State == nullptr)
+            {
+                continue;
+            }
+            const uint64_t offset = handle - range.Title;
+            if (offset % range.Increment != 0 || offset >= range.DesktopBytes)
+            {
+                return std::nullopt;
+            }
+            const uint64_t slot = offset / range.Increment;
+            if (slot >= range.State->Size())
+            {
+                return std::nullopt;
+            }
+            return DescriptorLocation{.Heap = range.State, .Slot = static_cast<uint32_t>(slot)};
+        }
+        return std::nullopt;
     }
 
     // The desktop handle for a title one: unchanged outside title ranges, 0 past the desktop heap.
@@ -422,6 +473,7 @@ struct StandIn
     // Resources: the GPU address the title sees, and for a buffer that's a view into a larger desktop
     // buffer, where it starts in it. Descriptor heaps: the CPU start the title sees, in its own memory.
     std::atomic<uint64_t> TitleAddress{0};
+    std::shared_ptr<DescriptorHeapTracker> DescriptorState;
     uint64_t Offset = 0;
     // TitleAddress is an exposed range (UnifiedMemory::Expose) this stand-in owns.
     std::atomic<bool> ExposedAddress{false};
@@ -467,10 +519,10 @@ struct StandIn
         {
             UnifiedMemory::Instance().Unexpose(TitleAddress);
         }
-        else if (Type == Kind::Heap && TitleAddress != 0)
+        else if (Type == Kind::Heap && DescriptorState != nullptr)
         {
-            DescriptorRanges::Instance().Remove(TitleAddress);
-            Kernel::FreeThroughTitle(std::bit_cast<void*>(TitleAddress.load()), kDescriptorHeapAllocation);
+            DescriptorState->Close();
+            DescriptorRanges::Instance().Remove(DescriptorState->Info().Id);
         }
         if (TitleMemory != nullptr)
         {
@@ -1680,29 +1732,76 @@ HRESULT STDMETHODCALLTYPE DeviceCreateFence(const StandIn* self, UINT64 initialV
                                                  StandIn& heap) noexcept
 {
     auto* const desktop = InnerAs<ID3D12DescriptorHeap>(&heap);
-    if (desktop == nullptr)
+    if (desktop == nullptr || heap.DescriptorState != nullptr)
     {
         return;
     }
-    const uint64_t increment = device.GetDescriptorHandleIncrementSize(desc.Type);
-    const uint64_t bytes = increment * desc.NumDescriptors;
-    void* const title = bytes == 0 ? nullptr : Kernel::AllocateThroughTitle(bytes, kDescriptorHeapAllocation);
-    if (title == nullptr)
+
+    try
     {
-        return;
+        const uint64_t increment = device.GetDescriptorHandleIncrementSize(desc.Type);
+        if (increment == 0 || desc.NumDescriptors > UINT64_MAX / increment)
+        {
+            Record("device::CreateDescriptorHeap", "invalid descriptor increment or logical capacity");
+            return;
+        }
+
+        const D3D12_DESCRIPTOR_HEAP_DESC nativeDesc = desktop->GetDesc();
+        const uint32_t reserved = heap.ViewTable ? ShaderMemory::kViews : 0;
+        if (nativeDesc.NumDescriptors < reserved)
+        {
+            Record("device::CreateDescriptorHeap", "native heap is smaller than reserved internal descriptor range");
+            return;
+        }
+
+        auto lifetime = std::make_shared<DescriptorHeapLifetime>();
+        lifetime->Heap = desktop;
+        const uint64_t logicalBytes = increment * desc.NumDescriptors;
+        lifetime->TitleMemory =
+            logicalBytes == 0 ? nullptr : Kernel::AllocateThroughTitle(logicalBytes, kDescriptorHeapAllocation);
+
+        const uint64_t desktopCpu = desktop->GetCPUDescriptorHandleForHeapStart().ptr;
+        const uint64_t desktopGpu = desktop->GetGPUDescriptorHandleForHeapStart().ptr;
+        const uint64_t nativeUsable = nativeDesc.NumDescriptors - reserved;
+        const uint64_t desktopBytes = increment * nativeUsable;
+        const bool translated = lifetime->TitleMemory != nullptr;
+        const uint64_t titleBase =
+            translated ? std::bit_cast<uint64_t>(lifetime->TitleMemory) : desktopCpu;
+
+        const DescriptorHeapInfo info{.Id = 0,
+                                      .LifetimeGeneration = 1,
+                                      .Type = static_cast<uint32_t>(desc.Type),
+                                      .Flags = static_cast<uint32_t>(desc.Flags),
+                                      .Increment = static_cast<uint32_t>(increment),
+                                      .LogicalCapacity = desc.NumDescriptors,
+                                      .NativeCapacity = nativeDesc.NumDescriptors,
+                                      .ReservedCapacity = reserved,
+                                      .CpuStart = desktopCpu,
+                                      .GpuStart = desktopGpu};
+        auto state = std::make_shared<DescriptorHeapTracker>(info, lifetime);
+        const DescriptorRange range{.Title = titleBase,
+                                    .TitleBytes = translated ? logicalBytes : desktopBytes,
+                                    .Desktop = desktopCpu,
+                                    .DesktopBytes = desktopBytes,
+                                    .Increment = increment,
+                                    .State = state};
+        if (!DescriptorRanges::Instance().Add(range))
+        {
+            state->Close();
+            Record("device::CreateDescriptorHeap", "descriptor heap range tracking allocation failed");
+            return;
+        }
+
+        heap.DescriptorState = std::move(state);
+        if (translated)
+        {
+            heap.TitleAddress.store(titleBase, std::memory_order_release);
+        }
     }
-    const uint64_t titleDescriptors = desktop->GetDesc().NumDescriptors - (heap.ViewTable ? ShaderMemory::kViews : 0);
-    const DescriptorRange range{.Title = std::bit_cast<uint64_t>(title),
-                                .TitleBytes = bytes,
-                                .Desktop = desktop->GetCPUDescriptorHandleForHeapStart().ptr,
-                                .DesktopBytes = increment * titleDescriptors,
-                                .Increment = increment};
-    if (!DescriptorRanges::Instance().Add(range))
+    catch (...)
     {
-        Kernel::FreeThroughTitle(title, kDescriptorHeapAllocation);
-        return;
+        Record("device::CreateDescriptorHeap", "descriptor heap tracking initialization failed");
     }
-    heap.TitleAddress.store(range.Title);
 }
 
 // device slot 14: CreateDescriptorHeap. Observed at the known call as (description, the desktop
