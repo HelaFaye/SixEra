@@ -47,6 +47,6 @@ private:
 
     uint32_t m_slotCount = 0;
     std::size_t m_wordCount = 0;
-    std::unique_ptr<std::atomic_uint64_t[]> m_words;
+    std::unique_ptr<std::atomic<std::uint64_t>[]> m_words;
 };
 } // namespace OpenEra::Graphics
