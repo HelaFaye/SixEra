@@ -119,7 +119,7 @@ These work packages are separate from OpenEra. The OpenEra main policy and sourc
 
 | PR | Current branch/head | Scope | Verified status |
 |---|---|---|---|
-| [SixEra #1](https://github.com/HelaFaye/SixEra/pull/1) | integration/victory-full-port-20261219 / 7e46a27424c02fb2a4ae3987266e0eb41a250942 | OpenEra source import, policy, source pin, full parity plan and delegated handoffs | Prior head passed all four jobs [#50535541057](https://github.com/HelaFaye/SixEra/actions/runs/50535541057); current docs refresh [#50536377242](https://github.com/HelaFaye/SixEra/actions/runs/50536377242) queued. No full VIctory runtime port in this PR. |
+| [SixEra #1](https://github.com/HelaFaye/SixEra/pull/1) | integration/victory-full-port-20261219 / current head is documentation-only beyond tested content `f4387dd...` | OpenEra source import, policy, source pin, full parity plan and delegated handoffs | Tested content head passed all four jobs [#50535541057](https://github.com/HelaFaye/SixEra/actions/runs/50535541057). Newer handoff updates are docs-only; latest observed docs-tip validation [#50536443247](https://github.com/HelaFaye/SixEra/actions/runs/50536443247) was in progress. No full VIctory runtime port in this PR. |
 | [SixEra #2](https://github.com/HelaFaye/SixEra/pull/2) | feat/descriptor-dirty-set-20261219 / 554a9948f2740594c6e01b689a8be1b2d314e88f | Atomic descriptor dirty-slot set | Run 50532841793 passed all four CI jobs. |
 | [SixEra #3](https://github.com/HelaFaye/SixEra/pull/3) | feat/descriptor-record-table-20261219 / 3495633fc40acd235141db044571499626d8696d | Generation-keyed descriptor records and striped locks | Run 50533414407 queued at this inventory update. Earlier runs on older heads are superseded; latest code needs exact-head CI. |
 
