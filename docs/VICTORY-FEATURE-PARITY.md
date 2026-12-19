@@ -105,12 +105,22 @@ Source directory: apps/victory/src/.
 | replay.rs | Capture/replay control | Native replay tooling/runtime | Not started |
 | fsr_4k.rs | FSR presets/input/output sizing | Native FidelityFX/FSR settings | Not started |
 
+## Delegated owners and active implementation work
+
+| Owner | Work package | SixEra destination | Dependency / acceptance |
+|---|---|---|---|
+| Engineer 1 | Descriptor runtime/mirror integration | New descriptor mirror/heap owner plus D3D12 descriptor lifecycle/write/copy/draw hooks | Builds on PR #2 DescriptorDirtySet and PR #3 DescriptorRecordTable. Must cover generations, slot reuse, dirty drain, descriptor mirror/journal, fence-safe lifetime and concurrent draws. |
+| Engineer 2 | Thin command recording, bounded parallel preparation and asynchronous submission | Native command-list/queue scheduler integrated with existing TaskQueue/Async/D3D12 queue wrappers | Independent branch from integration head. Must preserve title submission order, queue/fence semantics, error propagation and shutdown; invokes Engineer 1's pre-submit descriptor hook. |
+| Engineer 2 | Pinned-source baseline and Belobug PR #9 CI triage | Belobug source handoff/progress and SixEra provenance notes | Diagnose repeated Default tests, Diagnostics tests, Clippy and check failures at exact revisions; do not change SixEra's submodule pin until source revision is reviewed and tested. |
+
+These work packages are separate from OpenEra. The OpenEra main policy and source tree are not part of the SixEra implementation task.
+
 ## Current PR implementation entries
 
 | PR | Current branch/head | Scope | Verified status |
 |---|---|---|---|
-| [SixEra #1](https://github.com/HelaFaye/SixEra/pull/1) | integration/victory-full-port-20261219 / 31f2e3d2ff592c2aa7f908fce230319b1fdadfe1 | OpenEra source import, policy, source pin and full parity plan | Baseline exact-head CI run 50530775935 passed all four jobs. No full VIctory runtime port in this PR. |
-| [SixEra #2](https://github.com/HelaFaye/SixEra/pull/2) | feat/descriptor-dirty-set-20261219 / 554a9948f2740594c6e01b689a8be1b2d314e88f | Atomic descriptor dirty-slot set | Run 50532841793: Clang-CL build/CTest and compatibility docs passed; MSVC/Core Check and clang-tidy were still running at this inventory update. |
+| [SixEra #1](https://github.com/HelaFaye/SixEra/pull/1) | integration/victory-full-port-20261219 / b352af5da2042cfb4a2724dc65c1d71c6806b0a6 | OpenEra source import, policy, source pin and full parity plan | Exact-head CI run 50534352034 passed all four jobs. No full VIctory runtime port in this PR. |
+| [SixEra #2](https://github.com/HelaFaye/SixEra/pull/2) | feat/descriptor-dirty-set-20261219 / 554a9948f2740594c6e01b689a8be1b2d314e88f | Atomic descriptor dirty-slot set | Run 50532841793 passed all four CI jobs. |
 | [SixEra #3](https://github.com/HelaFaye/SixEra/pull/3) | feat/descriptor-record-table-20261219 / 3495633fc40acd235141db044571499626d8696d | Generation-keyed descriptor records and striped locks | Run 50533414407 queued at this inventory update. Earlier runs on older heads are superseded; latest code needs exact-head CI. |
 
 ## Blockers and acceptance gates

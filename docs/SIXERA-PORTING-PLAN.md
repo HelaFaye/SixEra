@@ -77,3 +77,27 @@ No stage is complete merely because its documentation or source reference exists
 - Tests validate queue/fence ordering, descriptor/memory coherence, resource lifetime, shader semantics, format handling, input mapping and error paths.
 - All source licences/notices are preserved. Belobug's stated-unlicensed BCPack table is not redistributed.
 - GTA VI boot, frame rate, visual or ray-tracing claims are tied to reproducible runs on explicitly recorded hardware/software.
+
+
+## Delegated engineering work packages
+
+## Delegated engineering ownership
+
+Two parallel work packages are assigned. The names below are role labels; map them to the two engineer accounts outside the repository.
+
+- **Engineer 1 — descriptor runtime integration:** owns the successor to PR #3: compose the dirty-slot and generation-record primitives into the native D3D12 descriptor heap/mirror lifecycle, write/copy interception, draw-time synchronization, fence-safe reuse and descriptor tests. Handoff: [HANDOFF-ENGINEER-1-DESCRIPTORS-2026-12-19.md](HANDOFF-ENGINEER-1-DESCRIPTORS-2026-12-19.md).
+- **Engineer 2 — submission pipeline and source validation:** owns the independent thin-list/parallel-preparation/asynchronous-submit workstream, D3D12 queue/fence ordering, and diagnosis of Belobug PR #9's repeated CI failures at the exact revisions. Handoff: [HANDOFF-ENGINEER-2-SUBMISSION-2026-12-19.md](HANDOFF-ENGINEER-2-SUBMISSION-2026-12-19.md).
+
+**Shared contract:** Engineer 1 defines the descriptor pre-submit synchronization API; Engineer 2 owns the scheduler insertion point and invokes it before submitting the matching command batch. Agree on its signature, thread/lifetime guarantees and failure behavior before editing shared runtime files. Keep the two feature branches independent; neither may amend PR #2/#3.
+
+
+
+Implementation order and interface dependency:
+
+1. Engineer 1 integrates descriptors on a successor branch based on PR #3's feature head; do not amend PR #2/#3.
+2. Engineer 2 develops command recording and asynchronous submission from the SixEra integration head independently.
+3. Agree on the descriptor pre-submit hook before merging the two runtime streams. The scheduler must preserve title submission order and call the hook before the matching command batch is submitted.
+4. After both focused PRs pass host CI, run combined integration tests for descriptor generation, queue/fence ordering, resource lifetime and concurrent submission.
+5. Continue with unified-memory guards/landing and card-side steps, then texture upload/readback/residency, shader/pipeline parity and game-specific work.
+
+Source-side CI diagnosis for Belobug PR #9 is assigned to Engineer 2 but is a separate source-repository task; no SixEra submodule pin change is allowed until an independently reviewed source revision and its tests are green.
