@@ -219,11 +219,22 @@ public:
                       { return range.State != nullptr && range.State->Info().Id == heapId; });
     }
 
-    [[nodiscard]] bool Owns(uint64_t handle)
+    [[nodiscard]] std::shared_ptr<DescriptorHeapTracker> Owner(uint64_t handle)
     {
         const std::scoped_lock lock(m_lock);
-        return std::ranges::any_of(m_ranges, [&](const DescriptorRange& range) noexcept
-                                   { return handle >= range.Title && handle - range.Title < range.TitleBytes; });
+        for (const DescriptorRange& range : m_ranges)
+        {
+            if (handle >= range.Title && handle - range.Title < range.TitleBytes)
+            {
+                return range.State;
+            }
+        }
+        return nullptr;
+    }
+
+    [[nodiscard]] bool Owns(uint64_t handle)
+    {
+        return Owner(handle) != nullptr;
     }
 
     // Resolves a CPU handle into a tracked heap slot. Unaligned, unbacked and
@@ -292,6 +303,12 @@ void TrackDescriptorWrite(D3D12_CPU_DESCRIPTOR_HANDLE handle, D3D12_DESCRIPTOR_H
     }
     if (!location)
     {
+        if (auto owner = DescriptorRanges::Instance().Owner(handle.ptr))
+        {
+            owner->Poison();
+            Record(method, "tracked descriptor handle is unaligned or outside native backing; write rejected");
+            return;
+        }
         try
         {
             std::forward<NativeWrite>(nativeWrite)();
@@ -2460,6 +2477,22 @@ D3D12_SAMPLER_DESC DesktopSampler(const ConsoleSamplerDesc& console) noexcept
     {
         const auto sourceLocation = DescriptorRanges::Instance().Locate(source.ptr);
         const auto destinationLocation = DescriptorRanges::Instance().Locate(destination.ptr);
+        const auto sourceOwner = sourceLocation ? nullptr : DescriptorRanges::Instance().Owner(source.ptr);
+        const auto destinationOwner =
+            destinationLocation ? nullptr : DescriptorRanges::Instance().Owner(destination.ptr);
+        if ((!sourceLocation && sourceOwner) || (!destinationLocation && destinationOwner))
+        {
+            if (sourceOwner)
+            {
+                sourceOwner->Poison();
+            }
+            if (destinationOwner)
+            {
+                destinationOwner->Poison();
+            }
+            Record("device::CopyDescriptorsSimple", "tracked descriptor handle is unaligned or outside native backing");
+            return;
+        }
         if (sourceLocation && destinationLocation)
         {
             const auto& sourceInfo = sourceLocation->Heap->Info();
@@ -2580,9 +2613,11 @@ DeviceCopyDescriptors(const StandIn* self, UINT destinationRanges, const D3D12_C
 
         std::vector<std::optional<DescriptorLocation>> sourceLocations;
         std::vector<std::optional<DescriptorLocation>> destinationLocations;
+        std::vector<std::shared_ptr<DescriptorHeapTracker>> trackedDestinationHeaps;
         std::vector<DescriptorCopySlot> copySlots;
         sourceLocations.reserve(static_cast<size_t>(sourceTotal));
         destinationLocations.reserve(static_cast<size_t>(destinationTotal));
+        trackedDestinationHeaps.reserve(static_cast<size_t>(destinationTotal));
         copySlots.reserve(static_cast<size_t>(destinationTotal));
         bool allTracked = true;
         bool invalidOwnedHandle = false;
@@ -2624,9 +2659,14 @@ DeviceCopyDescriptors(const StandIn* self, UINT destinationRanges, const D3D12_C
                     else
                     {
                         allTracked = false;
-                        if (DescriptorRanges::Instance().Owns(handle))
+                        auto owner = DescriptorRanges::Instance().Owner(handle);
+                        if (owner)
                         {
                             invalidOwnedHandle = true;
+                            if (isDestination)
+                            {
+                                trackedDestinationHeaps.push_back(std::move(owner));
+                            }
                         }
                         locations.push_back(std::nullopt);
                     }
@@ -2645,6 +2685,10 @@ DeviceCopyDescriptors(const StandIn* self, UINT destinationRanges, const D3D12_C
                 {
                     location->Heap->Poison();
                 }
+            }
+            for (const auto& heap : trackedDestinationHeaps)
+            {
+                heap->Poison();
             }
             Record("device::CopyDescriptors", "descriptor range has invalid alignment, heap type, visibility or backing");
             return;
