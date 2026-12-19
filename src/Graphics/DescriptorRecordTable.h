@@ -64,7 +64,12 @@ public:
     [[nodiscard]] uint32_t Size() const noexcept { return m_slotCount; }
 
 private:
-    [[nodiscard]] static constexpr uint32_t StripeIndex(uint32_t slot) noexcept;
+    [[nodiscard]] static constexpr uint32_t StripeIndex(uint32_t slot) noexcept
+    {
+        constexpr uint32_t kMultiplier = 0x9E37'79B1U;
+        constexpr uint32_t kShift = 32U - 14U;
+        return (slot * kMultiplier) >> kShift;
+    }
 
     uint32_t m_slotCount = 0;
     std::vector<std::atomic<std::uint64_t>> m_keys;
