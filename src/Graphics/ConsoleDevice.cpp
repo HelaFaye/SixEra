@@ -883,7 +883,6 @@ void TrackDescriptorWrite(DescriptorWriteContext& write, D3D12_DESCRIPTOR_HEAP_T
     TrackDescriptorWrite(write.Destination, expectedType, resources, method, &ExecuteDescriptorWrite, &write);
 }
 
-
 // Records `clear` on the resource behind `view`, in `needed` for it and back to its state after, unless it's in
 // a state with `needed` already. The desktop clears only what's in the state.
 template <typename Clear>
@@ -2433,8 +2432,8 @@ DeviceCreateRenderTargetView(const StandIn* self, void* resource, const D3D12_RE
         write.Destination = *desktop;
         write.Rtv = view ? &*view : nullptr;
         write.Format = view ? view->Format : DXGI_FORMAT_UNKNOWN;
-        TrackDescriptorWrite(write, D3D12_DESCRIPTOR_HEAP_TYPE_RTV, {nativeResource},
-                             "device::CreateRenderTargetView");
+        TrackDescriptorWrite(write, D3D12_DESCRIPTOR_HEAP_TYPE_RTV,
+                             {nativeResource}, "device::CreateRenderTargetView");
     }
 }
 
@@ -3691,8 +3690,8 @@ DeviceCreateDepthStencilView(const StandIn* self, void* resource, const D3D12_DE
         write.Destination = *desktop;
         write.Dsv = view ? &*view : nullptr;
         write.Format = view ? view->Format : DXGI_FORMAT_UNKNOWN;
-        TrackDescriptorWrite(write, D3D12_DESCRIPTOR_HEAP_TYPE_DSV, {nativeResource},
-                             "device::CreateDepthStencilView");
+        TrackDescriptorWrite(write, D3D12_DESCRIPTOR_HEAP_TYPE_DSV,
+                             {nativeResource}, "device::CreateDepthStencilView");
     }
 }
 
