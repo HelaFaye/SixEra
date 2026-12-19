@@ -2,7 +2,7 @@
 
 #include <atomic>
 #include <cstdint>
-#include <memory>
+#include <vector>
 #include <mutex>
 #include <optional>
 #include <vector>
@@ -65,6 +65,6 @@ private:
 
     uint32_t m_slotCount = 0;
     std::vector<std::atomic<std::uint64_t>> m_keys;
-    std::unique_ptr<std::mutex[]> m_locks;
+    std::vector<std::mutex> m_locks;
 };
 } // namespace OpenEra::Graphics
