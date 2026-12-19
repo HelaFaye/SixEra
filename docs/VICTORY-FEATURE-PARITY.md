@@ -122,8 +122,8 @@ These work packages are separate from OpenEra. The OpenEra main policy and sourc
 |---|---|---|---|
 | [SixEra #1](https://github.com/HelaFaye/SixEra/pull/1) | integration/victory-full-port-20261219 / `1a6170b34add5c65ccaa0e028c467a1f6682b8e7` | OpenEra source import, policy, source pin, full parity plan and delegated handoffs | Exact-head CI [#50536613267](https://github.com/HelaFaye/SixEra/actions/runs/50536613267) passed all four jobs. No full VIctory runtime port in this PR. |
 | [SixEra #2](https://github.com/HelaFaye/SixEra/pull/2) | feat/descriptor-dirty-set-20261219 / 554a9948f2740594c6e01b689a8be1b2d314e88f | Atomic descriptor dirty-slot set | Run 50532841793 passed all four CI jobs. |
-| [SixEra #4](https://github.com/HelaFaye/SixEra/pull/4) | `feat/async-command-submit-20261219` / code fix `e5d39a6`; pre-refresh docs tip `57fabf3` | Bounded worker-preparation and FIFO submit primitive with tests | Draft; exact-head CI absent. Latest available run on older `da88a76` failed builds and clang-format; compatibility docs passed. Not a D3D12 queue adapter or completed runtime integration. |
-| [SixEra #3](https://github.com/HelaFaye/SixEra/pull/3) | feat/descriptor-record-table-20261219 / 3495633fc40acd235141db044571499626d8696d | Generation-keyed descriptor records and striped locks | Run 50533414407 queued at this inventory update. Earlier runs on older heads are superseded; latest code needs exact-head CI. |
+| [SixEra #4](https://github.com/HelaFaye/SixEra/pull/4) | `feat/async-command-submit-20261219` / `b6503893d8a970abf6758eef35775af42ab96963` | Bounded worker-preparation and FIFO submit primitive with tests | Draft; exact-head checks absent. Last available run `#50545144978` on older `da88a76` failed builds and clang-format; compatibility docs passed. PR is dirty against integration (32 ahead/4 behind). Not a D3D12 queue adapter or completed runtime integration. |
+| [SixEra #3](https://github.com/HelaFaye/SixEra/pull/3) | feat/descriptor-record-table-20261219 / 3495633fc40acd235141db044571499626d8696d | Generation-keyed descriptor records and striped locks | Base for draft PR #5; descriptor implementation remains separate. |
 
 ## Blockers and acceptance gates
 
@@ -135,7 +135,11 @@ These work packages are separate from OpenEra. The OpenEra main policy and sourc
 
 The port is incomplete until every VIctory source module, API, command, title-specific switch and test family has a native disposition and supporting evidence.
 
+## Descriptor and scheduler validation refresh — 2026-12-19
 
-## Scheduler validation refresh — 2026-12-19
+| PR | Exact branch/head | Current scope | Verified status |
+|---|---|---|---|
+| [SixEra #4](https://github.com/HelaFaye/SixEra/pull/4) | `feat/async-command-submit-20261219` / `b6503893d8a970abf6758eef35775af42ab96963` | Bounded worker-preparation and FIFO ordered submit primitive | Draft; exact-head CI absent; integration branch diverged 32 ahead / 4 behind and GitHub reports dirty merge state. No D3D12 runtime/fence integration. |
+| [SixEra #5](https://github.com/HelaFaye/SixEra/pull/5) | `feat/descriptor-mirror-runtime-20261219` / `0af01708e4f287670c9f9c8b13f03a358cd6b84d` | Tracked heap lifetime, selected native descriptor writes, simple and segmented CPU descriptor copies, explicit-slot lease primitive | Draft. Exact-head run [#50548150278](https://github.com/HelaFaye/SixEra/actions/runs/50548150278) failed MSVC, Clang-CL and clang-format; compatibility docs passed; clang-tidy/tests skipped. No command-list `Acquire` or queue/fence retirement. |
 
-The scheduler primitive remains an isolated Stage 1 building block. The API-verified pre-refresh branch tip `57fabf34b35176ee60f834a0ef6ba52d4317b344` has no check runs, statuses, or `pull_request` workflow runs; the compiler-fix commit `e5d39a6` also has no workflow run. The most recent run [#50545144978](https://github.com/HelaFaye/SixEra/actions/runs/50545144978) ran against older `da88a76`: both build jobs and clang-format failed, compatibility docs passed, and tests/clang-tidy were skipped. Exact-head validation remains outstanding. See [the Engineer 2 handoff](HANDOFF-ENGINEER-2-SUBMISSION-2026-12-19.md) for CI workflow/default-branch constraints and the ordered completion gates.
+PR #5 now covers general `DeviceCopyDescriptors` segmentation and adds multi-heap batch-copy tests, but the current branch still lacks CBV interception and command-list/root-table lease acquisition. See the Engineer 2 handoff for exact compiler/format diagnostics and the cross-engineer queue/fence contract.
