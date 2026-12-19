@@ -16,7 +16,8 @@ using OpenEra::Graphics::DescriptorResourceRef;
 namespace
 {
 DescriptorHeapInfo HeapInfo(uint32_t logical = 8, uint32_t native = 8,
-                             uint32_t reserved = 0, uint32_t type = 0, uint32_t flags = 0) noexcept
+                             uint32_t reserved = 0, uint32_t type = 0,
+                             uint32_t flags = 0) noexcept
 {
     return DescriptorHeapInfo{.Id = 0,
                               .LifetimeGeneration = 1,
