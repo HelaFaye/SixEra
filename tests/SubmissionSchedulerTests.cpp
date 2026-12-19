@@ -3,6 +3,7 @@
 #include <future>
 #include <mutex>
 #include <stdexcept>
+#include <string>
 #include <thread>
 #include <vector>
 
@@ -122,7 +123,7 @@ TEST_CASE("Submission scheduler applies batch and byte backpressure", "[graphics
     CHECK(producerWasBlocked);
     REQUIRE(second);
     CHECK(scheduler.Wait(*first) == SubmissionScheduler::WaitResult::Submitted);
-    CHECK(scheduler.Wait(**second) == SubmissionScheduler::WaitResult::Submitted);
+    CHECK(scheduler.Wait(*second) == SubmissionScheduler::WaitResult::Submitted);
     CHECK_FALSE(scheduler.Enqueue(9, [](std::stop_token) { return EmptySubmission(); }));
     scheduler.Shutdown(SubmissionScheduler::ShutdownMode::Drain);
 }
