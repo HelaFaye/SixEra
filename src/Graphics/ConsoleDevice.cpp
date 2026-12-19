@@ -585,7 +585,7 @@ bool DescriptorHeapTypeForRange(D3D12_DESCRIPTOR_RANGE_TYPE type, D3D12_DESCRIPT
 }
 
 template <typename Range>
-bool AppendDescriptorRange(RootParameterLayout& parameter, const Range& range, uint64_t& appendOffset) noexcept
+bool AppendDescriptorRange(RootParameterLayout& parameter, const Range& range, uint64_t& appendOffset)
 {
     D3D12_DESCRIPTOR_HEAP_TYPE heapType = D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV;
     if (!DescriptorHeapTypeForRange(range.RangeType, heapType))
@@ -1443,12 +1443,14 @@ void InvalidateRootTables(RootArguments& arguments,
     {
         return;
     }
-    for (size_t index = 0; index < layout->Parameters.size(); ++index)
+    uint32_t index = 0;
+    for (const RootParameterLayout& parameter : layout->Parameters)
     {
-        if (layout->Parameters[index].Type == D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE)
+        if (parameter.Type == D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE)
         {
-            arguments.erase(static_cast<uint32_t>(index));
+            arguments.erase(index);
         }
+        ++index;
     }
 }
 
