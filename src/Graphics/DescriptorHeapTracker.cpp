@@ -35,12 +35,12 @@ bool DescriptorSubmissionLease::Merge(DescriptorSubmissionLease&& other) noexcep
 {
     try
     {
-        m_heaps.reserve(m_heaps.size() + other.m_heaps.size());
-        m_slots.reserve(m_slots.size() + other.m_slots.size());
-        m_heaps.insert(m_heaps.end(), std::make_move_iterator(other.m_heaps.begin()),
-                       std::make_move_iterator(other.m_heaps.end()));
-        m_slots.insert(m_slots.end(), std::make_move_iterator(other.m_slots.begin()),
-                       std::make_move_iterator(other.m_slots.end()));
+        auto combinedHeaps = m_heaps;
+        auto combinedSlots = m_slots;
+        combinedHeaps.insert(combinedHeaps.end(), other.m_heaps.begin(), other.m_heaps.end());
+        combinedSlots.insert(combinedSlots.end(), other.m_slots.begin(), other.m_slots.end());
+        m_heaps.swap(combinedHeaps);
+        m_slots.swap(combinedSlots);
         other.m_heaps.clear();
         other.m_slots.clear();
         return true;
@@ -312,13 +312,16 @@ bool DescriptorHeapTracker::CopyBatchOperation(std::span<const DescriptorCopySlo
     {
         sourceKeys.reserve(slots.size());
         destinationKeys.reserve(slots.size());
+        if (slots.size() > heaps.max_size() / 2)
+        {
+            return false;
+        }
         heaps.reserve(slots.size() * 2);
         snapshots.reserve(slots.size());
 
         for (const DescriptorCopySlot& slot : slots)
         {
-            if (slot.Source == nullptr || slot.Destination == nullptr ||
-                slot.SourceSlot >= slot.Source->Size() ||
+            if (slot.Source == nullptr || slot.Destination == nullptr || slot.SourceSlot >= slot.Source->Size() ||
                 slot.DestinationSlot >= slot.Destination->Size() ||
                 slot.Source->m_info.Type != slot.Destination->m_info.Type)
             {
@@ -359,10 +362,11 @@ bool DescriptorHeapTracker::CopyBatchOperation(std::span<const DescriptorCopySlo
 
         std::ranges::sort(heaps, [](const auto& left, const auto& right) noexcept
                           { return std::less<const DescriptorHeapTracker*>{}(left.get(), right.get()); });
-        heaps.erase(
-            std::unique(heaps.begin(), heaps.end(),
-                        [](const auto& left, const auto& right) noexcept { return left.get() == right.get(); }),
-            heaps.end());
+        const auto sameHeap = [](const auto& left, const auto& right) noexcept
+        {
+            return left.get() == right.get();
+        };
+        heaps.erase(std::unique(heaps.begin(), heaps.end(), sameHeap), heaps.end());
 
         std::vector<std::unique_lock<std::shared_mutex>> accessLocks;
         accessLocks.reserve(heaps.size());
@@ -399,9 +403,9 @@ bool DescriptorHeapTracker::CopyBatchOperation(std::span<const DescriptorCopySlo
 
         for (std::size_t index = 0; index < slots.size(); ++index)
         {
-            const DescriptorCopySlot& slot = slots[index];
-            const DescriptorSlotSnapshot& snapshot = snapshots[index];
-            if (!slot.Destination->Publish(slot.DestinationSlot, snapshot.Valid, std::move(prepared[index])))
+            const DescriptorCopySlot& slot = slots.at(index);
+            const DescriptorSlotSnapshot& snapshot = snapshots.at(index);
+            if (!slot.Destination->Publish(slot.DestinationSlot, snapshot.Valid, std::move(prepared.at(index))))
             {
                 for (const DescriptorCopySlot& affected : slots)
                 {
