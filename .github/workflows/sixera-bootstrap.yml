@@ -30,41 +30,36 @@ jobs:
           fi
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git checkout -b "$IMPORT_BRANCH"
           git remote add openera https://github.com/HelaFaye/OpenEra.git
           git fetch --no-tags openera "$OPEN_ERA_SHA" || exit 1
-          git merge --no-ff --allow-unrelated-histories -m "Import OpenEra baseline $OPEN_ERA_SHA" "$OPEN_ERA_SHA" || exit 1
-          cat > README.md <<'EOF'
+          # Build one two-parent import commit. Keep OpenEra's exact commit as
+          # parent 2 while omitting GitHub workflow files from this initial
+          # tree; the app integration will add the CI workflow after push.
+          git read-tree "$OPEN_ERA_SHA" || exit 1
+          git checkout "$GITHUB_SHA" -- AGENTS.md SIXERA-IMPORT-RECEIPT.md docs/SIXERA-PORTING-PLAN.md docs/SIXERA-PORTING-PROGRESS.md docs/PORTING-DECISIONS.md docs/ASSET-POLICY.md docs/HANDOFF-2026-12-19.md || exit 1
+          git rm -rq .github/workflows || exit 1
+          cat > /tmp/sixera-intro.md <<'EOF'
           # SixEra
 
-          GTA VI-focused optimization fork based on [HelaFaye/OpenEra](https://github.com/HelaFaye/OpenEra), with the engineering audit and optimization reference in [HelaFaye/Belobug-HUD-Audit-Handoff](https://github.com/HelaFaye/Belobug-HUD-Audit-Handoff).
+          GTA VI-focused optimization fork based on [HelaFaye/OpenEra](https://github.com/HelaFaye/OpenEra), informed by the engineering audit in [HelaFaye/Belobug-HUD-Audit-Handoff](https://github.com/HelaFaye/Belobug-HUD-Audit-Handoff).
 
-          The initial source baseline is OpenEra commit `4512c123b1c4330e91daa361ebd2cc5c04b63573`. SixEra preserves OpenEra's C++20 / Windows x64 / D3D12 architecture and GPL-3.0 license. Belobug's GPL-3.0-or-later code may be ported selectively where provenance and clean-room rules permit it.
+          Base commit: OpenEra `4512c123b1c4330e91daa361ebd2cc5c04b63573`. SixEra preserves the OpenEra C++20 / Windows x64 / D3D12 architecture and GPL-3.0 license. Eligible GPL-3.0-or-later Belobug work will be ported selectively with file-level provenance.
 
-          > SixEra is a development fork. This baseline does not demonstrate that GTA VI boots, renders correctly, or reaches a playable frame rate.
+          > Development fork only. No GTA VI boot, rendering, performance or playability result is claimed.
 
-          ## Scope and safeguards
+          **SixEra records:** [plan](docs/SIXERA-PORTING-PLAN.md) · [progress](docs/SIXERA-PORTING-PROGRESS.md) · [porting decisions](docs/PORTING-DECISIONS.md) · [asset policy](docs/ASSET-POLICY.md) · [handoff](docs/HANDOFF-2026-12-19.md)
 
-          - OpenEra remains the general GameCore compatibility layer; GTA VI-specific work belongs in SixEra.
-          - Keep game executables, assets, shader dumps, memory dumps, screenshots, captures with game pixels, proprietary binaries, firmware, SDK contents, keys, and certificates out of Git and CI.
-          - Do not copy undocumented reverse-engineered IDs, interfaces, vtables, calling conventions, game structures, runtime maps, or hook offsets from VIctory/Belobug. Re-establish undocumented behavior independently.
-          - Port eligible renderer/runtime engineering into OpenEra's C++ architecture; do not transplant the Rust workspace wholesale.
+          ---
 
-          ## SixEra documentation
-
-          - [Porting plan](docs/SIXERA-PORTING-PLAN.md)
-          - [Progress](docs/SIXERA-PORTING-PROGRESS.md)
-          - [Porting decisions and provenance](docs/PORTING-DECISIONS.md)
-          - [Asset policy](docs/ASSET-POLICY.md)
-          - [Handoff](docs/HANDOFF-2026-12-19.md)
-
-          ## OpenEra baseline
-
-          The inherited OpenEra source, build instructions, compatibility matrix, and source history are retained. Executable/namespace names may remain OpenEra until a separate rebrand is reviewed.
           EOF
-          git rm .github/workflows/sixera-bootstrap.yml || exit 1
-          git add README.md
-          git commit -m "docs: identify SixEra as GTA VI optimization fork" || exit 1
-          git push origin "HEAD:refs/heads/$IMPORT_BRANCH" || exit 1
+          cat /tmp/sixera-intro.md README.md > /tmp/README.md || exit 1
+          mv /tmp/README.md README.md
+          git add README.md AGENTS.md SIXERA-IMPORT-RECEIPT.md docs || exit 1
+          tree=$(git write-tree) || exit 1
+          commit=$(printf 'Import OpenEra baseline %s into SixEra\n' "$OPEN_ERA_SHA" | git commit-tree "$tree" -p "$GITHUB_SHA" -p "$OPEN_ERA_SHA") || exit 1
+          git push origin "$commit:refs/heads/$IMPORT_BRANCH" || exit 1
+          echo "IMPORT_BRANCH=$IMPORT_BRANCH" >> "$GITHUB_STEP_SUMMARY"
+          echo "OPEN_ERA_SHA=$OPEN_ERA_SHA" >> "$GITHUB_STEP_SUMMARY"
+          echo "IMPORT_COMMIT=$commit" >> "$GITHUB_STEP_SUMMARY"
           echo "IMPORT_BRANCH=$IMPORT_BRANCH" >> "$GITHUB_STEP_SUMMARY"
           echo "OPEN_ERA_SHA=$OPEN_ERA_SHA" >> "$GITHUB_STEP_SUMMARY"
