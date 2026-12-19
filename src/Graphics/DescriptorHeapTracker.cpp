@@ -401,11 +401,14 @@ bool DescriptorHeapTracker::CopyBatchOperation(std::span<const DescriptorCopySlo
 
         nativeCopy();
 
-        for (std::size_t index = 0; index < slots.size(); ++index)
+        auto slotEntry = slots.begin();
+        auto snapshotEntry = snapshots.begin();
+        auto preparedEntry = prepared.begin();
+        for (; slotEntry != slots.end(); ++slotEntry, ++snapshotEntry, ++preparedEntry)
         {
-            const DescriptorCopySlot& slot = slots.at(index);
-            const DescriptorSlotSnapshot& snapshot = snapshots.at(index);
-            if (!slot.Destination->Publish(slot.DestinationSlot, snapshot.Valid, std::move(prepared.at(index))))
+            const DescriptorCopySlot& slot = *slotEntry;
+            const DescriptorSlotSnapshot& snapshot = *snapshotEntry;
+            if (!slot.Destination->Publish(slot.DestinationSlot, snapshot.Valid, std::move(*preparedEntry)))
             {
                 for (const DescriptorCopySlot& affected : slots)
                 {
