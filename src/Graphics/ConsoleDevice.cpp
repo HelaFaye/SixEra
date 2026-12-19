@@ -10,6 +10,7 @@
 #include <cstdint>
 #include <cstring>
 #include <format>
+#include <initializer_list>
 #include <memory>
 #include <mutex>
 #include <optional>
@@ -266,6 +267,57 @@ private:
     std::mutex m_lock;
     std::vector<DescriptorRange> m_ranges;
 };
+
+void TrackDescriptorWrite(D3D12_CPU_DESCRIPTOR_HANDLE handle, D3D12_DESCRIPTOR_HEAP_TYPE expectedType,
+                          std::initializer_list<ID3D12Resource*> resources, std::string_view method) noexcept
+{
+    std::optional<DescriptorLocation> location;
+    try
+    {
+        location = DescriptorRanges::Instance().Locate(handle.ptr);
+    }
+    catch (...)
+    {
+        Record(method, "descriptor heap lookup failed");
+        return;
+    }
+    if (!location)
+    {
+        return;
+    }
+    if (location->Heap->Info().Type != static_cast<uint32_t>(expectedType))
+    {
+        location->Heap->Poison();
+        Record(method, "descriptor heap type does not match the write operation");
+        return;
+    }
+
+    try
+    {
+        std::vector<DescriptorResourceRef> retained;
+        retained.reserve(resources.size());
+        for (ID3D12Resource* const resource : resources)
+        {
+            if (resource == nullptr)
+            {
+                continue;
+            }
+            auto reference = std::make_shared<ComPtr<ID3D12Resource>>();
+            *reference = resource;
+            retained.emplace_back(std::move(reference));
+        }
+        if (!location->Heap->Write(location->Slot, retained))
+        {
+            location->Heap->Poison();
+            Record(method, "descriptor slot generation could not be published; heap tracking poisoned");
+        }
+    }
+    catch (...)
+    {
+        location->Heap->Poison();
+        Record(method, "descriptor resource retention failed; heap tracking poisoned");
+    }
+}
 
 // Logs why the desktop device was removed, once.
 void ReportRemoval(ID3D12Device& device) noexcept
@@ -2191,8 +2243,11 @@ DeviceCreateRenderTargetView(const StandIn* self, void* resource, const D3D12_RE
         {
             view->Format = ToDesktopFormat(view->Format);
         }
-        device->CreateRenderTargetView(Unwrap<ID3D12Resource>(resource), view ? &*view : nullptr, *desktop);
-        ViewTargets::Instance().Set(*desktop, Unwrap<ID3D12Resource>(resource),
+        ID3D12Resource* const nativeResource = Unwrap<ID3D12Resource>(resource);
+        device->CreateRenderTargetView(nativeResource, view ? &*view : nullptr, *desktop);
+        TrackDescriptorWrite(handle, D3D12_DESCRIPTOR_HEAP_TYPE_RTV, {nativeResource},
+                             "device::CreateRenderTargetView");
+        ViewTargets::Instance().Set(*desktop, nativeResource,
                                     view ? view->Format : DXGI_FORMAT_UNKNOWN);
     }
 }
@@ -2210,7 +2265,10 @@ DeviceCreateShaderResourceView(const StandIn* self, void* resource, const D3D12_
         {
             view->Format = ToDesktopFormat(view->Format);
         }
-        device->CreateShaderResourceView(Unwrap<ID3D12Resource>(resource), view ? &*view : nullptr, *desktop);
+        ID3D12Resource* const nativeResource = Unwrap<ID3D12Resource>(resource);
+        device->CreateShaderResourceView(nativeResource, view ? &*view : nullptr, *desktop);
+        TrackDescriptorWrite(handle, D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV, {nativeResource},
+                             "device::CreateShaderResourceView");
     }
 }
 
@@ -2222,6 +2280,8 @@ DeviceCreateShaderResourceView(const StandIn* self, void* resource, const D3D12_
     if (auto* const device = InnerAs<ID3D12Device>(self); device != nullptr && desc != nullptr && desktop)
     {
         device->CreateSampler(desc, *desktop);
+        TrackDescriptorWrite(handle, D3D12_DESCRIPTOR_HEAP_TYPE_SAMPLER, {},
+                             "device::CreateSampler");
     }
 }
 
@@ -2475,6 +2535,7 @@ DeviceCreateShaderResourceViewAtAddress(const StandIn* self, const D3D12_RESOURC
     }
     desc.Buffer.FirstElement = element == 0 ? 0 : range->Offset / element;
     device->CreateShaderResourceView(range->Buffer.Get(), &desc, *desktop);
+    TrackDescriptorWrite(handle, D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV, {range->Buffer.Get()}, kMethod);
 }
 
 // Console root signatures carry flags in the top byte (0x01000000 and 0x02000000 observed, in a retail title's
@@ -3141,8 +3202,11 @@ DeviceCreateDepthStencilView(const StandIn* self, void* resource, const D3D12_DE
         {
             view->Format = ToDesktopFormat(view->Format);
         }
-        device->CreateDepthStencilView(Unwrap<ID3D12Resource>(resource), view ? &*view : nullptr, *desktop);
-        ViewTargets::Instance().Set(*desktop, Unwrap<ID3D12Resource>(resource),
+           ID3D12Resource* const nativeResource = Unwrap<ID3D12Resource>(resource);
+        device->CreateDepthStencilView(nativeResource, view ? &*view : nullptr, *desktop);
+        TrackDescriptorWrite(handle, D3D12_DESCRIPTOR_HEAP_TYPE_DSV, {nativeResource},
+                             "device::CreateDepthStencilView");
+        ViewTargets::Instance().Set(*desktop, nativeResource,
                                     view ? view->Format : DXGI_FORMAT_UNKNOWN);
     }
 }
@@ -3892,8 +3956,11 @@ constexpr bool IsShaderSubobject(uint32_t type) noexcept
         {
             view->Format = ToDesktopFormat(view->Format);
         }
-        device->CreateUnorderedAccessView(Unwrap<ID3D12Resource>(resource), Unwrap<ID3D12Resource>(counter),
-                                          view ? &*view : nullptr, *desktop);
+        ID3D12Resource* const nativeResource = Unwrap<ID3D12Resource>(resource);
+        ID3D12Resource* const nativeCounter = Unwrap<ID3D12Resource>(counter);
+        device->CreateUnorderedAccessView(nativeResource, nativeCounter, view ? &*view : nullptr, *desktop);
+        TrackDescriptorWrite(handle, D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV, {nativeResource, nativeCounter},
+                             "device::CreateUnorderedAccessView");
     }
 }
 
