@@ -284,3 +284,12 @@ Do not wire shared `ConsoleDevice.cpp` paths until Engineer 1 and Engineer 2 agr
 ## Source handoff PR #9 current validation status — 2026-12-19
 
 Belobug PR #9 remains draft at `b44fefd98c97b6106859ba6e0940248aa2680b31`. Documentation-only run [#50548849812](https://github.com/HelaFaye/Belobug-HUD-Audit-Handoff/actions/runs/50548849812) completed with Clippy, Default tests, Diagnostics tests and aggregate `check` marked failed; all four job records exposed no steps or log URLs, and no exact cause was established. The billing/spending-limit annotation was verified only on older runs #50535652005 and #50536484484; do not infer it for #50548849812. The VIctory pin remains unchanged.
+## Descriptor lease API update — 69422f52eb9078619127de2faae47d5d862608e2
+
+Engineer 1's current draft [PR #5](https://github.com/HelaFaye/SixEra/pull/5) is at [69422f52eb9078619127de2faae47d5d862608e2](https://github.com/HelaFaye/SixEra/commit/69422f52eb9078619127de2faae47d5d862608e2). Exact-head [workflow #50555242433](https://github.com/HelaFaye/SixEra/actions/runs/50555242433) is in progress: Compatibility docs and clang-format passed; clang-tidy and both compiler builds are still running.
+
+The descriptor API now preserves root-signature flags, rejects directly indexed heap modes and unparsed non-null root signatures during lease preparation, and captures resolved graphics/compute root-table ranges through one coherent multi-heap `AcquireRanges` snapshot. `PrepareDescriptorLease()` is still not called by queue submission.
+
+Your owned source boundary remains `QueueExecuteCommandLists` around `src/Graphics/ConsoleDevice.cpp:6058–6096`, with `QueueExecuteCommandListsConsole` delegating to it around `6100–6105`, and `QueueSignal` around `6108`. Required sequence remains: preflight/merge every list lease before native execution; reserve pending queue retention before enqueue; skip the native batch and CPU-write post-loop if preflight fails; associate retained leases with a successful same-queue fence value; retire only after completion; quarantine after uncertain enqueue plus signal failure/device removal.
+
+Engineer 1 owns descriptor validation/snapshots. Engineer 2 owns queue serialization, retention, same-queue fence association, completion retirement, and failure quarantine. No queue integration is implemented or claimed yet.

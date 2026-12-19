@@ -117,10 +117,11 @@ Source-side CI diagnosis for Belobug PR #9 is assigned to Engineer 2 but is a se
 
 
 
+
 ## Current submission / descriptor integration status — 2026-12-19
 
-- Engineer 2 scheduler PR #4 is draft at `ac3450422ee5b30b5bd963405bf639b6c69b0d7c`, has no exact-head CI and is diverged 44 ahead / 9 behind integration tip `bc02f766a394d08a279e47da3c08aac66004ee44` (last confirmed comparison).
-- Engineer 1 descriptor PR #5 is draft at `d9886bf293185f0857719cf09bbd8e827bc1833b`. It adds root-signature 1.0/1.1/1.2 table parsing, GPU root-table slot-range resolution, and atomic multi-heap lease preparation over the currently bound graphics/compute tables.
-- Exact-head run [#50554433387](https://github.com/HelaFaye/SixEra/actions/runs/50554433387): clang-format passed, clang-tidy is running, compatibility docs passed, MSVC and Clang-CL builds are in progress.
-- `PrepareDescriptorLease()` is not called from queue submission. No leases are attached to queue execution or fence retirement yet; CBV coverage, closed-heap resolver rejection, static/volatile policy and quarantine remain open.
-- Keep both PRs draft until exact-head CI passes and shared runtime ownership contracts are agreed.
+- Engineer 2 scheduler PR #4 is draft at `9220821c8a6215aaea37f84764736a0c22a00ff8`, has no exact-head CI, and is 45 ahead / 11 behind integration tip `cca8c81ebcbc89c31fb208a6bd1113273241bbbd` (merge base `1a6170b34add5c65ccaa0e028c467a1f6682b8e7`). Keep the two implementation branches separate; shared docs are reconciled in this refresh, but the PR remains dirty.
+- Engineer 1 descriptor PR #5 is draft at `69422f52eb9078619127de2faae47d5d862608e2`. It preserves root-signature flags, rejects direct heap-indexing modes/unparsed signatures, and prepares coherent multi-heap leases from root-table ranges.
+- Exact-head run [#50555242433](https://github.com/HelaFaye/SixEra/actions/runs/50555242433) is in progress: compatibility docs and clang-format passed; clang-tidy is running; MSVC and Clang-CL builds are running. No exact-head test result yet.
+- `PrepareDescriptorLease()` is not called from queue submission; queue-owned lease retention/fence retirement/quarantine remain Engineer 2's unfinished integration. Descriptor-range volatility enforcement, opaque mirror population/versioning, direct title-memory write-watch, CBV interception and Windows runtime tests remain open.
+- Keep both PRs draft until exact-head CI passes and the queue/descriptor ownership contract is implemented and tested.

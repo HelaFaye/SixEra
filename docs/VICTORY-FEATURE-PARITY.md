@@ -122,7 +122,7 @@ These work packages are separate from OpenEra. The OpenEra main policy and sourc
 |---|---|---|---|
 | [SixEra #1](https://github.com/HelaFaye/SixEra/pull/1) | integration/victory-full-port-20261219 / `1a6170b34add5c65ccaa0e028c467a1f6682b8e7` | OpenEra source import, policy, source pin, full parity plan and delegated handoffs | Exact-head CI [#50536613267](https://github.com/HelaFaye/SixEra/actions/runs/50536613267) passed all four jobs. No full VIctory runtime port in this PR. |
 | [SixEra #2](https://github.com/HelaFaye/SixEra/pull/2) | feat/descriptor-dirty-set-20261219 / 554a9948f2740594c6e01b689a8be1b2d314e88f | Atomic descriptor dirty-slot set | Run 50532841793 passed all four CI jobs. |
-| [SixEra #4](https://github.com/HelaFaye/SixEra/pull/4) | `feat/async-command-submit-20261219` / `3c72eacfa0d950ceb7071ae549048459bd37c736` | Bounded worker-preparation and FIFO submit primitive | Draft; no exact-head CI; 35 ahead / 9 behind integration; dirty merge state. Not descriptor/fence integrated. |
+| [SixEra #4](https://github.com/HelaFaye/SixEra/pull/4) | `feat/async-command-submit-20261219` / `9220821c8a6215aaea37f84764736a0c22a00ff8` | Bounded worker-preparation and FIFO ordered-submit primitive | Draft; no exact-head C++ checks; integration tip `cca8c81` is 11 commits ahead; branch 45 ahead / 11 behind and dirty. Not descriptor/fence integrated. |
 | [SixEra #3](https://github.com/HelaFaye/SixEra/pull/3) | feat/descriptor-record-table-20261219 / 3495633fc40acd235141db044571499626d8696d | Generation-keyed descriptor records and striped locks | Base for draft PR #5; descriptor implementation remains separate. |
 
 ## Blockers and acceptance gates
@@ -142,11 +142,12 @@ The port is incomplete until every VIctory source module, API, command, title-sp
 
 
 
+
 ## Descriptor and scheduler validation refresh — 2026-12-19
 
 | PR | Exact branch/head | Scope | Verified state |
 |---|---|---|---|
-| [SixEra #4](https://github.com/HelaFaye/SixEra/pull/4) | `feat/async-command-submit-20261219` / `ac3450422ee5b30b5bd963405bf639b6c69b0d7c` | Bounded worker-preparation and FIFO ordered-submit primitive | Draft; no exact-head checks; integration 9 documentation-only commits ahead, branch 44 ahead / 9 behind and dirty. Not descriptor/fence integrated. |
-| [SixEra #5](https://github.com/HelaFaye/SixEra/pull/5) | `feat/descriptor-mirror-runtime-20261219` / `d9886bf293185f0857719cf09bbd8e827bc1833b` | Native descriptor heap/write/copy tracking; root-signature parsing; GPU root-table slot-range resolution; atomic multi-heap lease-preparation helper | Draft; exact-head run [#50554433387](https://github.com/HelaFaye/SixEra/actions/runs/50554433387) in progress: clang-format and compatibility docs passed; clang-tidy running; MSVC/Clang-CL builds running. |
+| [SixEra #4](https://github.com/HelaFaye/SixEra/pull/4) | `feat/async-command-submit-20261219` / `9220821c8a6215aaea37f84764736a0c22a00ff8` | Bounded worker-preparation and FIFO ordered-submit primitive | Draft; no exact-head C++ checks; integration tip `cca8c81` is 11 commits ahead; branch 45 ahead / 11 behind and dirty. Scheduler is not wired to `ConsoleDevice.cpp`. |
+| [SixEra #5](https://github.com/HelaFaye/SixEra/pull/5) | `feat/descriptor-mirror-runtime-20261219` / `69422f52eb9078619127de2faae47d5d862608e2` | Native descriptor heap/write/copy tracking; root-signature 1.0/1.1/1.2 layouts with flags; GPU root-table slot resolution; coherent multi-heap lease preparation | Draft; exact-head [run #50555242433](https://github.com/HelaFaye/SixEra/actions/runs/50555242433) in progress: compatibility docs and clang-format passed; clang-tidy and MSVC/Clang-CL builds running. No exact-head tests yet. |
 
-PR #5 can now assemble one combined lease across graphics/compute table ranges and participating heaps, but `PrepareDescriptorLease()` is not invoked by queue submission and no fence retirement exists. Closed-heap resolver rejection, strict invalid-slot range policy, CBV write coverage and static/volatile lifetime policy remain open.
+PR #5 rejects direct heap-indexing modes and unparsed non-null root signatures during lease preparation. The helper is not yet called from queue submission; queue/fence retention, volatility policy, CBV writes, mirror population/versioning and direct title-memory write-watch remain open.
