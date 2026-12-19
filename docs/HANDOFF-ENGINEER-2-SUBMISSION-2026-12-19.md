@@ -209,8 +209,8 @@ Source PR #9 is still draft at `b44fefd98c97b6106859ba6e0940248aa2680b31`. Exact
 
 ### Belobug source validation
 
-- Source PR #9 remains open/draft at `31aa26e8165cd4f294cd67b3f9d44d8ba1b5ce52`.
-- Exact-head run [#50546888340](https://github.com/HelaFaye/Belobug-HUD-Audit-Handoff/actions/runs/50546888340) marks Clippy, Default tests, Diagnostics tests and aggregate `check` failed. The job records expose no step summaries or log URLs; the exact annotation was not independently available. Do not attribute this run to a specific billing or source-code cause.
+- Source PR #9 remains open/draft at `b44fefd98c97b6106859ba6e0940248aa2680b31`.
+- Exact-head run [#50548849812](https://github.com/HelaFaye/Belobug-HUD-Audit-Handoff/actions/runs/50548849812) marks Clippy, Default tests, Diagnostics tests and aggregate `check` failed. All four jobs expose `steps: null` and `logs_url: null`; the cause is unknown. Earlier billing annotations do not establish the cause of this run.
 - The billing/spending-limit annotation was independently observed on earlier source runs [#50535652005](https://github.com/HelaFaye/Belobug-HUD-Audit-Handoff/actions/runs/50535652005) and [#50536484484](https://github.com/HelaFaye/Belobug-HUD-Audit-Handoff/actions/runs/50536484484); those jobs did not allocate runners or execute Rust steps. No current source regression is demonstrated.
 - Keep the VIctory source pin `8f27949d74de1da2caf8aa597fdcd328b85ea906` unchanged until source CI can execute and pass, or a concrete source defect is reproduced and approved for correction.
 
@@ -220,57 +220,59 @@ Source PR #9 is still draft at `b44fefd98c97b6106859ba6e0940248aa2680b31`. Exact
 
 
 
+
 ## Integration-base drift — 2026-12-19
 
-- Integration branch tip at this update: `1caf3a2702a70ae07c7ddfec36a89a5fe5fb73b6`. Scheduler branch prior to this docs refresh: `1dcddd82875c3c7aba4437d9291e028d0cebd4b4`.
-- GitHub compare reports the scheduler branch diverged 34 commits ahead and 5 behind, merge base `1a6170b34add5c65ccaa0e028c467a1f6682b8e7`.
-- The five integration-only commits are `07a92864f54676f79bae5adea4b841101d63ef4d`, `5eb73df235ac671844b6dc9af877a95b5f93ee94`, `abac7551f418684f3cabdb7b4ac4044a3cd15ce6`, `850feb78a28d5797f44b385c60a176d12ee551c8`, and `1caf3a2702a70ae07c7ddfec36a89a5fe5fb73b6`. The latest commit documents native descriptor heap write/copy integration; the full integration-only diff is docs/handoff/policy only, with no scheduler C++ or test path.
-- Shared docs include Engineer 2's handoff, porting plan, progress log, parity matrix and porting decisions. The integration side also updates `AGENTS.md`, `docs/ENGINE-INTEGRATION.md` and Engineer 1's descriptor handoff.
-- GitHub reports PR #4 `mergeable_state=dirty`. No merge, rebase, reset, force update or overwrite was performed. Reconcile the overlapping documentation deliberately; preserve the new Engineer 1 descriptor status and queue/fence requirements.
-- PR #4 remains draft and has no exact-head CI.
+- Current integration branch tip: `bc02f766a394d08a279e47da3c08aac66004ee44`. Scheduler branch before this documentation refresh: `9ef2f0d09391d64e3c7cfc4d14b8794ff48ba006`.
+- GitHub compare reports integration 9 commits ahead of the original PR base and the scheduler branch diverged 35 ahead / 9 behind; merge base is `1a6170b34add5c65ccaa0e028c467a1f6682b8e7`.
+- The nine integration-only commits are `07a92864f54676f79bae5adea4b841101d63ef4d`, `5eb73df235ac671844b6dc9af877a95b5f93ee94`, `abac7551f418684f3cabdb7b4ac4044a3cd15ce6`, `850feb78a28d5797f44b385c60a176d12ee551c8`, `1caf3a2702a70ae07c7ddfec36a89a5fe5fb73b6`, `2925d783d236f62eb0a6ec2b9ee4a84c8a8b8a66`, `dfbfb590f7121fe929900fc4ac396fbc22fdef73`, `dfa17f128d9265b043adab59b623205aa0d86998`, and `bc02f766a394d08a279e47da3c08aac66004ee44`. They contain documentation/policy/handoff updates only; no scheduler implementation/test path appears in the integration-only diff.
+- Shared documents include Engineer 2's handoff, porting plan, progress log, parity matrix and decisions. Integration also updates `AGENTS.md`, `docs/ENGINE-INTEGRATION.md`, and Engineer 1's descriptor handoff with root-signature, copy and lease acceptance requirements.
+- GitHub reports PR #4 `mergeable_state=dirty`. No merge, rebase, reset, force update or overwrite was performed. Deliberately reconcile these documents before synchronizing. Preserve Engineer 1's descriptor/queue-fence requirements and the scheduler ownership boundary.
+- PR #4 remains draft and unvalidated at exact head.
 
 
 ## Engineer 1 descriptor implementation — current interface and exact-head CI
 
-Engineer 1's draft [PR #5](https://github.com/HelaFaye/SixEra/pull/5) is at `b4fb617c3586d78b19f661a7f8830af18f6770f2` on `feat/descriptor-mirror-runtime-20261219`, based on PR #3 head `3495633fc40acd235141db044571499626d8696d`. It remains open/draft and GitHub reports it mergeable with state `unstable`.
+Engineer 1's draft [PR #5](https://github.com/HelaFaye/SixEra/pull/5) is at `ea1534853e042d1406c74c7695b69ffdeffc07a4` on `feat/descriptor-mirror-runtime-20261219`, based on PR #3 head `3495633fc40acd235141db044571499626d8696d`. GitHub reports PR #5 open/draft and clean against its own base.
 
 ### Current implementation
 
 - Descriptor heap creation tracks heap state/CPU-handle ranges and retains native heap/title-allocation lifetime.
-- Selected RTV, SRV, UAV, DSV, sampler and address-based SRV writes run the native operation inside `WriteWith`, then publish slot/resource metadata.
-- `CopyDescriptorsSimple` uses `CopyFromWith`; general multi-range `DeviceCopyDescriptors` expands source/destination ranges into per-slot mappings and uses `CopyBatchWith` for fully tracked copies. It supports differently segmented ranges with equal totals and multiple heaps, validates matching descriptor type, non-shader-visible source heaps, bounds and alignment in the native adapter, rejects overlap and repeated destinations, locks participating heaps in stable order, and publishes metadata transactionally.
-- Commit `3c0cfc3` rejects malformed handles owned by tracked heaps rather than treating them as unrelated external handles; commit `de7ed94` rejects partially tracked copy operations and serializes heap close with tracker access.
-- Microsoft documents equal aggregate source/destination descriptor counts with potentially different range segmentation, matching heap types, non-shader-visible source heaps and shader-visible or non-shader-visible destinations: [Copying Descriptors](https://learn.microsoft.com/en-us/windows/win32/direct3d12/copying-descriptors).
+- Selected RTV, SRV, UAV, DSV, sampler and address-based SRV writes execute the native D3D12 operation inside tracker write transactions and publish retained resource references/generations.
+- Commit `2b7158a` replaced per-call templated lambdas with `DescriptorNativeWrite` and `DescriptorWriteContext`; `WriteWithContext` invokes the typed callback while holding the exclusive tracker lock. Commit `ea15348` adds a `TrackDescriptorWrite(DescriptorWriteContext&...)` convenience overload and rewrites the call sites.
+- `CopyDescriptorsSimple` uses `CopyFromWith`; general multi-range `DeviceCopyDescriptors` expands ranges into per-slot mappings and uses `CopyBatchWith` for fully tracked copies. It supports differently segmented ranges with equal totals and multiple heaps, validates heap type/source visibility/increment/bounds, rejects overlap, duplicate destinations and partial-tracking cases, locks participating heaps in stable order, performs the native operation, then publishes metadata.
+- Commit `3c0cfc3` rejects malformed handles owned by tracked heaps rather than treating them as unrelated external handles. Commit `de7ed94` rejects partially tracked copies and synchronizes heap close. Commit `f49600d` adds allocation-overflow checks and limits `ViewTargets` propagation to RTV/DSV heaps. Commit `7f43b5d` changes batch publication to iterator-based traversal to satisfy span/bounds constraints.
+- Microsoft documents equal aggregate source/destination descriptor totals with potentially different range segmentation, matching heap types, non-shader-visible sources, and destinations that may be shader-visible or not: [Copying Descriptors](https://learn.microsoft.com/en-us/windows/win32/direct3d12/copying-descriptors).
 
-### Latest corrective changes and current CI
+### Exact-head CI and current blockers
 
-- Commit `fb1394adc811791609bba925ad766385e3c9081f` addresses the three compiler errors observed on head `de7ed94`: removes the D3D12 heap-flag constant from the tracker compilation unit (the `ConsoleDevice.cpp` adapter performs the source-visibility check), replaces `.at()` on `std::span` with indexed access, and copies resource references into mutable prepared vectors before `Publish`.
-- Formatting-only follow-up is `b4fb617c3586d78b19f661a7f8830af18f6770f2`.
-- Exact-head run [#50548904528](https://github.com/HelaFaye/SixEra/actions/runs/50548904528) targets `b4fb617...` and remains in progress at this update:
-  - Compatibility docs: passed.
-  - clang-format: failed; clang-tidy was skipped.
-  - MSVC + Core Check: build in progress.
-  - Clang-CL: build in progress.
-- Current clang-format diagnostics are in `ConsoleDevice.cpp` lines 2346, 2351, 2370–2374, 3580, 3585, 4337–4342, and `DescriptorHeapTracker.cpp` lines 320, 362–364.
-- The previous exact-head run [#50548387591](https://github.com/HelaFaye/SixEra/actions/runs/50548387591) on `de7ed94...` failed both compilers on the three source errors now changed by `fb1394a`, and failed clang-format. The current exact-head compiler run is the proof required for those fixes.
-- Tests have not run on the current head yet. Keep PR #5 draft until both builds, tests, clang-format, clang-tidy and compatibility docs pass on one exact SHA.
+- Current head `ea1534853e042d1406c74c7695b69ffdeffc07a4` has new workflow [#50550599577](https://github.com/HelaFaye/SixEra/actions/runs/50550599577) queued/pending. No gate result is established yet for this exact SHA.
+- Immediate predecessor run [#50550380123](https://github.com/HelaFaye/SixEra/actions/runs/50550380123) on `2b7158a...` was cancelled when the branch advanced. Its MSVC + Core Check job had failed C26415/C26418 in `DescriptorHeapTracker.cpp:396`: the `SameHeap` functor takes `shared_ptr` references but only calls `.get()`. The vector is already sorted by tracker pointer, so default `std::unique(heaps.begin(), heaps.end())` should compare the stored pointers without this custom smart-pointer-only comparator. The current `ea15348` commit changes `ConsoleDevice.cpp` call-site shape only; it does not modify that comparator, so the warnings are a known carry-forward risk until the new exact-head run says otherwise.
+- The same predecessor run passed compatibility docs, failed clang-format with eight remaining `ConsoleDevice.cpp` locations (2428–2429, 2464–2466, 3684–3685), skipped clang-tidy, and had Clang-CL still building when cancelled. The current `ea15348` commit specifically shortens the call-site initialization/invocation shape to address formatting; the current formatter job must confirm.
+- Prior run [#50549877744](https://github.com/HelaFaye/SixEra/actions/runs/50549877744) on `c2e1ad4...` passed Clang-CL build and tests, passed compatibility docs, but failed MSVC with C26440 (missing `noexcept` on the then-current comparator lambda) and failed clang-format. The new explicit `noexcept` comparator in `2b7158a` resolves that specific C26440 warning, although C26415/C26418 became the next Core Check error.
+- Earlier compile errors on `de7ed94` (undeclared D3D12 heap flag in tracker, invalid `std::span::at()`, and const vector passed to mutable-rvalue `Publish`) were corrected by `fb1394a` and iterator publication in `7f43b5d`. Do not conflate those superseded diagnostics with the current C26415/C26418 warning.
+- Keep PR #5 draft until MSVC + Core Check, Clang-CL, tests, clang-format, clang-tidy and compatibility docs all pass on one exact SHA.
+
+### Review hardening item
+
+`WriteWithContext` currently publishes metadata if `nativeWrite == nullptr`; `ExecuteDescriptorWrite` also returns without signaling failure when its context/device is null. All current internal tracked call sites pass the executor, but a missing callback/context must not be reported as a successful native descriptor write. Reject a null callback at the tracker boundary or make callback execution return an explicit success value, and add a synthetic test that verifies callback-before-publication plus fail-closed missing-callback behavior.
 
 ### Remaining runtime gaps
 
-- Current `ConsoleDevice.cpp` still has no `DescriptorHeapTracker::Acquire` call. The move-only `DescriptorSubmissionLease` is not attached to command-list submission.
-- No `DeviceCreateConstantBufferView` shim was found; CBV write coverage remains unimplemented.
-- GPU descriptor handle/root-table resolution, root-signature range/volatility interpretation, command-list binding snapshots, draw/dispatch lease acquisition and queue/fence retirement remain unimplemented.
-- Explicit-slot `Acquire(span<const uint32_t>)` requires a resolver that derives every referenced descriptor from recorded command lists/root-signature semantics.
-- Extend `CopyBatchWith` tests for invalid bounds/type/source visibility, no partial metadata publication after a later invalid mapping, and opposing concurrent multi-heap copies to exercise lock ordering.
+- Current `ConsoleDevice.cpp` has no `DescriptorHeapTracker::Acquire` call; `DescriptorSubmissionLease` is not attached to command-list submission.
+- No `DeviceCreateConstantBufferView` shim was found; CBV write coverage remains a required audit item.
+- Public root-signature v1.0/v1.1 descriptor-table range/static/volatile metadata parsing, graphics/compute bound-heap/root-table capture and GPU-handle resolution, complete slot-set derivation, actual mirror population/versioning, direct title-memory descriptor write-watch and queue/fence lease retirement remain unimplemented.
+- Extend `CopyBatchWith` tests for invalid bounds/type/source visibility, no partial publication after later invalid mappings, and concurrent opposing multi-heap copies/lock ordering.
+- This is partial native heap/write/copy tracking, not complete descriptor mirroring or GPU-safe submission.
 
 ### Scheduler / descriptor adapter contract
 
 1. Instantiate one scheduler per native D3D12 queue; FIFO ordering is per queue and cross-queue dependencies require explicit fence coordination.
-2. `BeforeSubmit` executes in sequence immediately before `Submit`; it must resolve the complete slot set and acquire/merge move-only leases.
+2. `BeforeSubmit` executes in sequence immediately before `Submit`; it must resolve the complete descriptor slot set and acquire/merge move-only leases.
 3. Keep move-only lease state in a copyable shared holder because scheduler callbacks use `std::function<void()>`.
-4. `Submit` transfers resource/heap ownership to a per-queue fence-retirement manager before returning. Scheduler `Wait` indicates CPU callback completion, not GPU completion.
-5. Scheduler admission bytes release on CPU callback return; a separate GPU in-flight count/byte budget must remain held until all queue fences complete.
-6. Scheduler `Cancel` runs after pre-submit failure and if `Submit` throws. `Submit` may throw only if no queue operation was enqueued. If enqueue may have occurred but fence signalling fails, quarantine lease/resources until device removal/teardown proves safety.
+4. `Submit` transfers resource/heap ownership to a per-queue fence-retirement manager before returning. Scheduler `Wait` reports CPU callback completion, not GPU completion.
+5. Scheduler admission bytes release on CPU callback return; a separate GPU in-flight count/byte budget remains held until all relevant queue fences complete.
+6. Scheduler `Cancel` runs after pre-submit failure and if `Submit` throws. `Submit` may throw only if no queue operation was enqueued; after uncertain enqueue plus failed fence signal, quarantine lease/resources until device removal/teardown proves safe.
 7. Agree on lease holder, slot resolver, queue/fence retirement owner, multi-queue lifetime, quarantine and shutdown semantics before shared runtime edits.
 
 ## Final acceptance boundary
