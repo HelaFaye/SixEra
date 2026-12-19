@@ -1,4 +1,5 @@
 #include <algorithm>
+#include <atomic>
 #include <cstdint>
 #include <thread>
 #include <vector>
@@ -11,6 +12,11 @@ using OpenEra::Graphics::DescriptorDirtySet;
 
 TEST_CASE("Descriptor dirty slots are marked, removed and drained", "[graphics][descriptors]")
 {
+    DescriptorDirtySet empty(0);
+    CHECK(empty.Size() == 0);
+    CHECK_FALSE(empty.Mark(0));
+    CHECK(empty.Take().empty());
+
     DescriptorDirtySet slots(130);
     CHECK(slots.Size() == 130);
     CHECK_FALSE(slots.Mark(130));
@@ -51,16 +57,20 @@ TEST_CASE("Descriptor dirty slot tracking retains marks made by concurrent write
     constexpr uint32_t kSlots = 4096;
     constexpr uint32_t kWorkers = 8;
     DescriptorDirtySet slots(kSlots);
+    std::atomic<bool> invalidSlot{false};
     std::vector<std::thread> workers;
     workers.reserve(kWorkers);
 
     for (uint32_t worker = 0; worker < kWorkers; ++worker)
     {
-        workers.emplace_back([worker, &slots]
+        workers.emplace_back([worker, &slots, &invalidSlot]
         {
             for (uint32_t slot = worker; slot < kSlots; slot += kWorkers)
             {
-                REQUIRE(slots.Mark(slot));
+                if (!slots.Mark(slot))
+                {
+                    invalidSlot.store(true, std::memory_order_relaxed);
+                }
             }
         });
     }
@@ -69,6 +79,7 @@ TEST_CASE("Descriptor dirty slot tracking retains marks made by concurrent write
         worker.join();
     }
 
+    CHECK_FALSE(invalidSlot.load(std::memory_order_relaxed));
     const auto dirty = slots.Take();
     REQUIRE(dirty.size() == kSlots);
     for (uint32_t slot = 0; slot < kSlots; ++slot)
