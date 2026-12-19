@@ -2,35 +2,42 @@
 
 Last updated: 2026-12-19
 
-## State at handoff
-- SixEra was an empty public repository at the start.
-- A bootstrap receipt is committed. The OpenEra source import is being staged as a history-preserving integration branch/PR; until merged, SixEra main is not yet the full OpenEra fork.
-- AGENTS, asset policy, port matrix, plan, progress and handoff are established before runtime changes.
-- No Belobug runtime code has yet been ported or wired into the target runtime.
-- No game files, captures, shader dumps or memory dumps were imported.
-- No GTA VI boot, rendering, ray-tracing, performance or playability result is claimed.
+## Repository state
 
-## Pinned sources
-| Source | Revision | Status |
-|---|---|---|
-| OpenEra | 4512c123b1c4330e91daa361ebd2cc5c04b63573 | Intended source baseline |
-| Belobug handoff | 8f27949d74de1da2caf8aa597fdcd328b85ea906 | Read as reference; eligible work classified |
-| OpenEra PR #22 | e8bfac353779d4bb6e95e1916d9599f379332912 | Not imported; aggregate draft candidate |
-| OpenEra PR #23 | 94e48a0d2f6069d0a3ca714c72f24d60de7393de | Not imported; draft profile/save work |
-| OpenEra PR #24 | ec02362ab7ad21146ff866202d77c284ac6db488 | Not imported; draft DirectStorage work |
+- SixEra was initially empty. OpenEra's source tree was imported via a two-parent commit; the import commit's second parent is the pinned OpenEra base.
+- Current work branch: `integration/victory-full-port-20261219`.
+- Current branch tip before this documentation update: `8f6617d86ac89be0ffdd97369c028a58ece7f56a`.
+- `vendor/VIctory` is a Git submodule pinned to Belobug `8f27949d74de1da2caf8aa597fdcd328b85ea906`, not a copied or flattened source tree.
+- The source repo is private. Engineers and CI runners need authorized access to fetch it.
+- A prior attempt to clone the private source from GitHub Actions failed with repository-not-found. Do not claim that workflow imported source code.
+- A temporary API copy of a handful of source files was superseded by the exact submodule pointer. The authoritative vendor state is the submodule pointer only.
 
-Refs are an audit snapshot. Verify current PR heads and CI before syncing.
+## What is done
+- OpenEra source ancestry is preserved.
+- VIctory source provenance is pinned by exact submodule commit.
+- OpenEra's CONTRIBUTING boundary and SixEra's separate scope are documented.
+- Full feature parity has been adopted as the goal, including GTA VI-specific work.
+- A subsystem inventory and implementation order are documented in `docs/SIXERA-PORTING-PLAN.md`.
+- No VIctory runtime feature has yet been ported into the native C++ SixEra runtime.
+- No game data, screenshots, shader dumps or memory dumps have been copied into SixEra.
 
-## Verification
-- Repository metadata and source reads: complete.
-- OpenEra CONTRIBUTING and compatibility status: inspected.
-- Belobug AGENTS, architecture, findings, replay, ray-tracing and asset-policy docs: inspected.
-- Source ancestry and SixEra CI: pending import branch/PR.
-- Windows build, runtime, title boot and physical GPU behavior: unverified.
+## CI/build state
+- SixEra OpenEra baseline import workflow: run #6, success, exact import branch commit `a83810f9ef736629687f7ec74dcf0fa93549808d`. This job verified the source import branch creation and ancestry only; it is not an OpenEra MSVC/Clang-CL build.
+- VIctory source import workflow run #1: failed at private-repository clone. No source code was integrated by that workflow.
+- The VIctory submodule pointer exists in the current integration branch; no submodule-aware CI has yet run.
+- No C++ Windows build, Rust build, workspace tests, title boot, GPU run, ray-tracing run or controlled performance benchmark has been run in SixEra during this session.
 
-## Next
-1. Verify import PR ancestry and inherited CI.
-2. Review OpenEra PR #22/#23/#24 before syncing.
-3. Add synthetic-only metrics and replay.
-4. Port one small scheduling/coherence feature with tests and attribution.
-5. Keep title-specific BVH structures and all game-derived data excluded.
+## Source and policy findings
+- OpenEra `CONTRIBUTING.md` permits compatibly licensed open-source code with attribution but prohibits copying undocumented console interface layouts from other reverse-engineering projects. Its rules govern OpenEra contributions.
+- SixEra is a separate title-specific fork. It may port GPL-compatible VIctory code with attribution and notices; this does not authorize backporting the same material into OpenEra.
+- Belobug's asset policy explicitly says `crates/victory-formats/src/bcpack-tables.bin` is not covered by its repository licence. It must not be redistributed or built into SixEra absent a separate permission/licence.
+- Belobug's benchmark data describes one Windows 11 / i9-12900K / RX 7900 XTX system. Those timings are reference history, not SixEra results.
+
+## Next actions
+1. Give engineers authorized access to the private Belobug submodule; initialize and verify the pinned commit.
+2. Run Belobug's Rust formatting, tests and diagnostics build as the reference baseline; ensure the unlicensed BCPack table is not redistributed or linked in any SixEra deliverable.
+3. Run OpenEra's Windows MSVC + C++ Core Check, Clang-CL, CTest, formatting, clang-tidy and docs checks on the imported base.
+4. Create the full module/feature crosswalk for every VIctory crate/app and each OpenEra C++ subsystem.
+5. Start native C++ integration with the highest-impact gaps, preserving source attribution and regression tests.
+6. Add root SixEra CI that builds/test the C++ runtime and, when authorized submodule access exists, runs reference Rust checks.
+7. Progress through GPU, shader, GTA VI, ray-tracing, replay and release parity gates; update this file after each gate.
