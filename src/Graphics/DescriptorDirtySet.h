@@ -20,6 +20,9 @@ public:
 
     DescriptorDirtySet(const DescriptorDirtySet&) = delete;
     DescriptorDirtySet& operator=(const DescriptorDirtySet&) = delete;
+    DescriptorDirtySet(DescriptorDirtySet&&) = delete;
+    DescriptorDirtySet& operator=(DescriptorDirtySet&&) = delete;
+    ~DescriptorDirtySet() = default;
 
     // Marks a descriptor slot as changed. False means that slot is out of range.
     [[nodiscard]] bool Mark(uint32_t slot) noexcept;
