@@ -41,20 +41,21 @@ TEST_CASE("Descriptor record guards serialize updates to one slot", "[graphics][
 
     for (uint32_t worker = 0; worker < kWorkers; ++worker)
     {
-        workers.emplace_back([&records, &invalidGuard]
-        {
-            for (uint32_t update = 0; update < kUpdatesPerWorker; ++update)
+        workers.emplace_back(
+            [&records, &invalidGuard]
             {
-                auto guard = records.Lock(0);
-                if (!guard)
+                for (uint32_t update = 0; update < kUpdatesPerWorker; ++update)
                 {
-                    invalidGuard.store(true, std::memory_order_relaxed);
-                    continue;
+                    auto guard = records.Lock(0);
+                    if (!guard)
+                    {
+                        invalidGuard.store(true, std::memory_order_relaxed);
+                        continue;
+                    }
+                    const uint64_t current = guard->Get();
+                    guard->Set(current + 1);
                 }
-                const uint64_t current = guard->Get();
-                guard->Set(current + 1);
-            }
-        });
+            });
     }
 
     for (auto& worker : workers)
