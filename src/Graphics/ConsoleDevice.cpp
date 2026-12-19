@@ -189,6 +189,15 @@ struct DescriptorLocation
     uint32_t Slot = 0;
 };
 
+[[gsl::suppress("type.1")]] std::optional<uint32_t> CheckedDescriptorSlot(uint64_t slot, uint32_t capacity) noexcept
+{
+    if (slot >= capacity)
+    {
+        return std::nullopt;
+    }
+    return static_cast<uint32_t>(slot);
+}
+
 struct DesktopDescriptor
 {
     uint64_t Handle = 0;
@@ -278,11 +287,12 @@ public:
                 return std::nullopt;
             }
             const uint64_t slot = offset / range.Increment;
-            if (slot >= range.State->Size())
+            const auto checkedSlot = CheckedDescriptorSlot(slot, range.State->Size());
+            if (!checkedSlot)
             {
                 return std::nullopt;
             }
-            return DescriptorLocation{.Heap = range.State, .Slot = static_cast<uint32_t>(slot)};
+            return DescriptorLocation{.Heap = range.State, .Slot = *checkedSlot};
         }
         return std::nullopt;
     }
@@ -571,6 +581,7 @@ struct RootParameterLayout
 struct RootSignatureLayout
 {
     D3D_ROOT_SIGNATURE_VERSION Version = D3D_ROOT_SIGNATURE_VERSION_1_0;
+    D3D12_ROOT_SIGNATURE_FLAGS Flags = D3D12_ROOT_SIGNATURE_FLAG_NONE;
     std::vector<RootParameterLayout> Parameters;
 };
 
@@ -735,6 +746,8 @@ struct ListBindings
     std::optional<uint32_t> ComputeMemory;
     std::shared_ptr<const RootSignatureLayout> GraphicsLayout;
     std::shared_ptr<const RootSignatureLayout> ComputeLayout;
+    bool GraphicsLayoutUnavailable = false;
+    bool ComputeLayoutUnavailable = false;
     std::shared_ptr<DescriptorHeapTracker> ViewHeap;
     std::shared_ptr<DescriptorHeapTracker> SamplerHeap;
     std::map<uint32_t, BoundDescriptorTable> GraphicsTables;
@@ -757,8 +770,13 @@ std::optional<DescriptorSubmissionLease> ListBindings::PrepareDescriptorLease() 
         std::vector<DescriptorHeapRange> ranges;
         const auto appendTables = [&](const RootArguments& arguments,
                                       const std::shared_ptr<const RootSignatureLayout>& layout,
-                                      const std::map<uint32_t, BoundDescriptorTable>& tables)
+                                      const std::map<uint32_t, BoundDescriptorTable>& tables,
+                                      bool layoutUnavailable)
         {
+            if (layoutUnavailable)
+            {
+                return false;
+            }
             if (layout == nullptr)
             {
                 for (const auto& [parameter, argument] : arguments)
@@ -770,6 +788,14 @@ std::optional<DescriptorSubmissionLease> ListBindings::PrepareDescriptorLease() 
                     }
                 }
                 return tables.empty();
+            }
+
+            constexpr UINT kDirectHeapIndexingFlags =
+                D3D12_ROOT_SIGNATURE_FLAG_CBV_SRV_UAV_HEAP_DIRECTLY_INDEXED |
+                D3D12_ROOT_SIGNATURE_FLAG_SAMPLER_HEAP_DIRECTLY_INDEXED;
+            if ((layout->Flags & kDirectHeapIndexingFlags) != 0)
+            {
+                return false;
             }
 
             uint32_t parameterIndex = 0;
@@ -794,8 +820,8 @@ std::optional<DescriptorSubmissionLease> ListBindings::PrepareDescriptorLease() 
             return true;
         };
 
-        if (!appendTables(Graphics, GraphicsLayout, GraphicsTables) ||
-            !appendTables(Compute, ComputeLayout, ComputeTables))
+        if (!appendTables(Graphics, GraphicsLayout, GraphicsTables, GraphicsLayoutUnavailable) ||
+            !appendTables(Compute, ComputeLayout, ComputeTables, ComputeLayoutUnavailable))
         {
             return std::nullopt;
         }
@@ -1471,6 +1497,8 @@ void ResetBindings(const StandIn* list, void* allocator, const void* pipeline) n
         bindings->ComputeMemory.reset();
         bindings->GraphicsLayout.reset();
         bindings->ComputeLayout.reset();
+        bindings->GraphicsLayoutUnavailable = false;
+        bindings->ComputeLayoutUnavailable = false;
         bindings->ViewHeap.reset();
         bindings->SamplerHeap.reset();
         bindings->GraphicsTables.clear();
@@ -1507,6 +1535,8 @@ void NoteRootSignature(const StandIn* list, bool compute, const void* signature)
         const std::optional<uint32_t> memory = root == nullptr ? std::nullopt : root->MemoryParameter;
         (compute ? bindings->ComputeMemory : bindings->GraphicsMemory) = memory;
         (compute ? bindings->ComputeLayout : bindings->GraphicsLayout) = root == nullptr ? nullptr : root->RootLayout;
+        (compute ? bindings->ComputeLayoutUnavailable : bindings->GraphicsLayoutUnavailable) =
+            signature != nullptr && (root == nullptr || root->RootLayout == nullptr);
     }
 }
 
@@ -3485,12 +3515,15 @@ std::shared_ptr<const RootSignatureLayout> ParseRootSignatureLayout(const void* 
         switch (versioned->Version)
         {
         case D3D_ROOT_SIGNATURE_VERSION_1_0:
+            layout->Flags = versioned->Desc_1_0.Flags;
             parsed = AppendRootParameters(*layout, versioned->Desc_1_0.NumParameters, versioned->Desc_1_0.pParameters);
             break;
         case D3D_ROOT_SIGNATURE_VERSION_1_1:
+            layout->Flags = versioned->Desc_1_1.Flags;
             parsed = AppendRootParameters(*layout, versioned->Desc_1_1.NumParameters, versioned->Desc_1_1.pParameters);
             break;
         case D3D_ROOT_SIGNATURE_VERSION_1_2:
+            layout->Flags = versioned->Desc_1_2.Flags;
             parsed = AppendRootParameters(*layout, versioned->Desc_1_2.NumParameters, versioned->Desc_1_2.pParameters);
             break;
         default:
