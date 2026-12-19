@@ -139,11 +139,12 @@ The port is incomplete until every VIctory source module, API, command, title-sp
 
 
 
+
 ## Descriptor and scheduler validation refresh — 2026-12-19
 
 | PR | Exact branch/head | Scope | Verified state |
 |---|---|---|---|
-| [SixEra #4](https://github.com/HelaFaye/SixEra/pull/4) | `feat/async-command-submit-20261219` / `3c72eacfa0d950ceb7071ae549048459bd37c736` | Bounded worker-preparation and FIFO ordered-submit primitive | Draft; no exact-head checks; integration 9 documentation-only commits ahead, branch 35 ahead / 9 behind and dirty. Not descriptor/fence integrated. |
-| [SixEra #5](https://github.com/HelaFaye/SixEra/pull/5) | `feat/descriptor-mirror-runtime-20261219` / `593417dc1f79d5a604b6c54165358b0cfe7d468f` | Native descriptor heap/write/copy tracking; root-signature 1.0/1.1/1.2 parsing; GPU root-table handle to slot-range resolution | Draft; exact-head run [#50552352039](https://github.com/HelaFaye/SixEra/actions/runs/50552352039) in progress: docs passed, clang-format failed at seven locations, MSVC/Clang-CL still building, clang-tidy skipped. |
+| [SixEra #4](https://github.com/HelaFaye/SixEra/pull/4) | `feat/async-command-submit-20261219` / `479c7bfd6087e9499588dd3f628394866455fed5` | Bounded worker-preparation and FIFO ordered-submit primitive | Draft; no exact-head checks; integration 9 documentation-only commits ahead, branch 41 ahead / 9 behind and dirty. Not descriptor/fence integrated. |
+| [SixEra #5](https://github.com/HelaFaye/SixEra/pull/5) | `feat/descriptor-mirror-runtime-20261219` / `126dd95cfb4ac3a1d7b273c83485f2e89e708352` | Native descriptor heap/write/copy tracking; root-signature parsing; GPU root-table slot-range resolution; lease-preparation helper | Draft; exact-head run [#50553254811](https://github.com/HelaFaye/SixEra/actions/runs/50553254811) in progress: docs passed, clang-format failed at eight locations, MSVC/Clang-CL building, clang-tidy skipped. |
 
-PR #5 stores resolved descriptor-table slot ranges but still has no `DescriptorHeapTracker::Acquire` call in command-list submission. Closed-heap rejection, CBV interception, static/volatile policy and per-queue fence retirement remain open.
+PR #5 can prepare/merge leases for resolved graphics/compute table ranges, but `PrepareDescriptorLease()` is not invoked by queue submission and there is no queue-fence retirement. Closed-heap resolver rejection, strict invalid-slot range policy, CBV write coverage and static/volatile lifetime policy remain open.

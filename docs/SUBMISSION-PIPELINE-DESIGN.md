@@ -96,10 +96,11 @@ Clang-format 22.1.8 reports 114 violations across the three scheduler/test files
 
 
 
+
 ## Current scheduler PR #4 verification — 2026-12-19
 
-- PR #4 remains open and draft at branch head `6a82a200d0b205220735333a37dd60b973df2644`, targeting `integration/victory-full-port-20261219`; recorded base SHA `1a6170b34add5c65ccaa0e028c467a1f6682b8e7`.
-- Exact-head checks on the previous docs tip showed zero check runs and zero commit statuses. This documentation refresh does not validate scheduler C++.
+- PR #4 remains open and draft at branch head `479c7bfd6087e9499588dd3f628394866455fed5`, targeting `integration/victory-full-port-20261219`; recorded base SHA `1a6170b34add5c65ccaa0e028c467a1f6682b8e7`.
+- Exact-head checks on the prior docs tip `6a82a200d0b205220735333a37dd60b973df2644` showed zero check runs and zero commit statuses. This documentation refresh does not validate scheduler C++.
 - Last scheduler workflow with implementation results remains [#50545144978](https://github.com/HelaFaye/SixEra/actions/runs/50545144978) on older `da88a76...`, not compiler-fix `e5d39a6`. MSVC + Core Check, Clang-CL and clang-format failed; compatibility docs passed; tests and clang-tidy were skipped. It reported 114 clang-format 22.1.8 diagnostics.
 - Compiler-fix `e5d39a69463e37a0e0e272227d1af729153fea5e` has no exact-head Windows workflow run. No later formatter/build/test pass establishes scheduler code as clean.
 - `.github/workflows/ci.yml` exists on integration but not default `main`, whose workflow directory contains only `sixera-bootstrap.yml`. The connected GitHub API has no workflow-dispatch action; no change was made to `main`.
@@ -110,7 +111,7 @@ Clang-format 22.1.8 reports 114 violations across the three scheduler/test files
 
 ## Integration-base drift — 2026-12-19
 
-- Integration tip: `bc02f766a394d08a279e47da3c08aac66004ee44`; scheduler branch at this docs refresh: `6a82a200d0b205220735333a37dd60b973df2644`.
+- Integration tip: `bc02f766a394d08a279e47da3c08aac66004ee44`; scheduler branch at this docs refresh: `479c7bfd6087e9499588dd3f628394866455fed5`.
 - PR #4 is 41 ahead / 9 behind integration; merge base `1a6170b34add5c65ccaa0e028c467a1f6682b8e7`.
 - Nine integration-only commits update docs/policy/handoffs, including AGENTS, ENGINE-INTEGRATION, both engineer handoffs, plan, decisions, progress and parity. No scheduler C++ or tests appear in the base-only diff.
 - PR #4 remains `mergeable_state=dirty`; no merge, rebase, reset, force update or overwrite was performed. Synchronize only after deliberate three-way reconciliation.
@@ -119,7 +120,7 @@ Clang-format 22.1.8 reports 114 violations across the three scheduler/test files
 
 ## Engineer 1 descriptor implementation — current interface and exact-head CI
 
-Engineer 1's draft [PR #5](https://github.com/HelaFaye/SixEra/pull/5) is at `96f5ec080e2ca03e6140cc7bb52c27411ee18eba` on `feat/descriptor-mirror-runtime-20261219`, based on PR #3 head `3495633fc40acd235141db044571499626d8696d`. It remains open/draft and mergeable against its own base.
+Engineer 1's draft [PR #5](https://github.com/HelaFaye/SixEra/pull/5) is at `126dd95cfb4ac3a1d7b273c83485f2e89e708352` on `feat/descriptor-mirror-runtime-20261219`, based on PR #3 head `3495633fc40acd235141db044571499626d8696d`. It remains open/draft and mergeable against its own base.
 
 ### Current implementation coverage
 
@@ -127,16 +128,19 @@ Engineer 1's draft [PR #5](https://github.com/HelaFaye/SixEra/pull/5) is at `96f
 - Selected RTV, SRV, UAV, DSV, sampler and address-based SRV writes execute the native D3D12 operation inside tracker write transactions and publish retained resource references/generations. The typed path uses `DescriptorNativeWrite` and `DescriptorWriteContext`; `WriteWithContext` invokes the native operation under the tracker exclusive lock.
 - `CopyDescriptorsSimple` uses `CopyFromWith`; general multi-range `DeviceCopyDescriptors` expands ranges into per-slot mappings and uses `CopyBatchWith` for fully tracked copies. It validates heap type, source visibility, increment/alignment/bounds; rejects overlap, duplicate destinations and partial tracking; locks participating heaps in stable order and publishes copied metadata transactionally.
 - Root-signature metadata parsing supports versions 1.0, 1.1 and 1.2, retaining table range type, descriptor count, register/space, explicit/APPEND offset and v1.1+ range flags. Graphics/compute root-signature layouts, root-table GPU addresses and bound shader-visible CBV/SRV/UAV/sampler heaps are tracked.
-- `ResolveGpuHandle` validates heap type, required visibility flags, GPU base, increment alignment and usable capacity; root table ranges are expanded into heap-relative `FirstSlot/Count` ranges.
-- Commit `3aae825` adds `DescriptorHeapTracker::AcquireRange` and `ListBindings::PrepareDescriptorLease`, which snapshot/merge leases for the resolved graphics and compute table ranges. Commit `96f5ec0` restores the helper definition to the correct source location after the previous patch malformed the include region.
-- This is lease preparation only. The helper is declared and defined but is not invoked from `QueueExecuteCommandLists`; leases are not transferred to queue in-flight state or associated with a fence value.
-- Microsoft documents equal aggregate source/destination descriptor totals with potentially different range segmentation, matching heap types, non-shader-visible sources, and destinations that may be shader-visible or not: [Copying Descriptors](https://learn.microsoft.com/en-us/windows/win32/direct3d12/copying-descriptors).
+- `ResolveGpuHandle` validates heap type, required visibility flags, GPU base, increment alignment and usable capacity; table ranges are expanded into heap-relative `FirstSlot/Count` ranges.
+- Commit `3aae825` adds `DescriptorHeapTracker::AcquireRange` and `ListBindings::PrepareDescriptorLease`, which snapshot and merge leases for the resolved graphics and compute table ranges. Commit `96f5ec0` restores the helper definition to the correct source location. Commit `126dd95` is a formatting-only follow-up to resolver and lease signatures.
+- This remains lease preparation only. `PrepareDescriptorLease()` is declared and defined but is not invoked from `QueueExecuteCommandLists`; leases are not transferred to queue in-flight state or associated with fence values.
 
 ### Current exact-head CI
 
-- Exact-head run [#50552970347](https://github.com/HelaFaye/SixEra/actions/runs/50552970347) targets `96f5ec0...` and remains in progress: compatibility docs passed; clang-format failed at eight locations (`ConsoleDevice.cpp:776, 1499`; `DescriptorHeapTracker.cpp:76, 516, 519–520`; `DescriptorHeapTrackerTests.cpp:18–19`); clang-tidy skipped; MSVC + Core Check and Clang-CL are still building.
-- The previous run [#50552681476](https://github.com/HelaFaye/SixEra/actions/runs/50552681476) on `3aae825...` failed Clang-CL; compatibility docs passed; clang-format and clang-tidy failed/skipped; MSVC was still building when the branch advanced. The `96f5ec0` commit restores the lease-preparation helper to the correct location, and the new run must verify it.
-- Earlier resolver-only runs were cancelled as the branch advanced; do not use cancelled runs as validation.
+- Exact-head run [#50553254811](https://github.com/HelaFaye/SixEra/actions/runs/50553254811) targets `126dd95...` and is in progress:
+  - Compatibility docs: passed.
+  - clang-format: failed at eight locations (`ConsoleDevice.cpp:1498–1499`; `DescriptorHeapTracker.cpp:76–77, 516–517`; `DescriptorHeapTrackerTests.cpp:18–19`).
+  - clang-tidy: skipped because formatting failed.
+  - MSVC + Core Check and Clang-CL: still building.
+  - No exact-head test result is available yet.
+- The immediately previous run [#50552970347](https://github.com/HelaFaye/SixEra/actions/runs/50552970347) on `96f5ec0...` passed compatibility docs, failed clang-format at eight locations, and had both compilers still building when the branch advanced. The current run is on `126dd95`; do not reuse predecessor results as current-head validation.
 - Keep PR #5 draft until MSVC + Core Check, Clang-CL, tests, clang-format, clang-tidy and compatibility docs all pass on one exact SHA.
 
 ### Review hardening and remaining gates

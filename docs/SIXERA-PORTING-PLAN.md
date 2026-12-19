@@ -114,10 +114,11 @@ Source-side CI diagnosis for Belobug PR #9 is assigned to Engineer 2 but is a se
 
 
 
+
 ## Current submission / descriptor integration status — 2026-12-19
 
-- Engineer 2 scheduler PR #4 is draft at `6a82a200d0b205220735333a37dd60b973df2644`, has no exact-head CI and is diverged 41 ahead / 9 behind integration tip `bc02f766a394d08a279e47da3c08aac66004ee44`. Keep it separate and reconcile overlapping docs before base synchronization.
-- Engineer 1 descriptor PR #5 is draft at `96f5ec080e2ca03e6140cc7bb52c27411ee18eba`. It adds root-signature 1.0/1.1/1.2 table parsing, GPU root-table slot-range resolution, and a helper that prepares leases for current graphics/compute tables.
-- Exact-head run [#50552970347](https://github.com/HelaFaye/SixEra/actions/runs/50552970347): compatibility docs passed; clang-format failed at eight locations; clang-tidy skipped; MSVC and Clang-CL builds still running.
+- Engineer 2 scheduler PR #4 is draft at `479c7bfd6087e9499588dd3f628394866455fed5`, has no exact-head CI and is diverged 41 ahead / 9 behind integration tip `bc02f766a394d08a279e47da3c08aac66004ee44`. Keep it separate and reconcile overlapping docs before base synchronization.
+- Engineer 1 descriptor PR #5 is draft at `126dd95cfb4ac3a1d7b273c83485f2e89e708352`. It adds root-signature 1.0/1.1/1.2 table parsing, GPU root-table slot-range resolution, and a helper that prepares leases for current graphics/compute tables.
+- Exact-head run [#50553254811](https://github.com/HelaFaye/SixEra/actions/runs/50553254811): compatibility docs passed; clang-format failed at eight locations; clang-tidy skipped; MSVC and Clang-CL builds still running.
 - `PrepareDescriptorLease()` is not called from queue submission. No leases are attached to queue execution or fence retirement yet; CBV coverage, closed-heap rejection, static/volatile policy and quarantine remain open.
 - Keep both PRs draft until exact-head CI passes and shared runtime ownership contracts are agreed.
