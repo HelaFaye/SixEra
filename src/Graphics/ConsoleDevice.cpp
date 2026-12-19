@@ -154,6 +154,12 @@ constexpr uint64_t kResourceAllocation = (uint64_t{2} << 14) | (uint64_t{128} <<
 
 struct DescriptorHeapLifetime
 {
+    DescriptorHeapLifetime() = default;
+    DescriptorHeapLifetime(const DescriptorHeapLifetime&) = delete;
+    DescriptorHeapLifetime& operator=(const DescriptorHeapLifetime&) = delete;
+    DescriptorHeapLifetime(DescriptorHeapLifetime&&) = delete;
+    DescriptorHeapLifetime& operator=(DescriptorHeapLifetime&&) = delete;
+
     ComPtr<ID3D12DescriptorHeap> Heap;
     void* TitleMemory = nullptr;
 
@@ -1495,9 +1501,8 @@ void InvalidateRootTables(RootArguments& arguments, const std::shared_ptr<const 
     }
 }
 
-std::optional<BoundDescriptorTable>
-ResolveDescriptorTable(const RootParameterLayout& parameter, uint64_t gpuHandle,
-                       const std::shared_ptr<DescriptorHeapTracker>& heap) noexcept
+std::optional<BoundDescriptorTable> ResolveDescriptorTable(const RootParameterLayout& parameter, uint64_t gpuHandle,
+                                                           const std::shared_ptr<DescriptorHeapTracker>& heap) noexcept
 {
     if (parameter.Type != D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE || !parameter.HeapType || heap == nullptr)
     {
