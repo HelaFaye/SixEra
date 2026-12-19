@@ -214,12 +214,40 @@ Source PR #9 is still draft at `2354994d6976a9d70dd30321ea2c22ef25e57a76`. Its e
 - The billing/spending-limit annotation was independently observed on earlier source runs [#50535652005](https://github.com/HelaFaye/Belobug-HUD-Audit-Handoff/actions/runs/50535652005) and [#50536484484](https://github.com/HelaFaye/Belobug-HUD-Audit-Handoff/actions/runs/50536484484); those jobs did not allocate runners or execute Rust steps. No current source regression is demonstrated.
 - Keep the VIctory source pin `8f27949d74de1da2caf8aa597fdcd328b85ea906` unchanged until source CI can execute and pass, or a concrete source defect is reproduced and approved for correction.
 
+
 ## Integration-base drift — 2026-12-19
 
-- Current integration branch tip: `abac7551f418684f3cabdb7b4ac4044a3cd15ce6`. Scheduler branch tip when checked: `d0570a0a5adfee0223d1c10fdd8a245b267110a4`.
-- The merge base remains `1a6170b34add5c65ccaa0e028c467a1f6682b8e7`. GitHub's compare endpoint reports the scheduler branch as diverged: 27 commits ahead and 3 commits behind the current integration tip.
-- The three integration-only commits are `07a92864f54676f79bae5adea4b841101d63ef4d`, `5eb73df235ac671844b6dc9af877a95b5f93ee94`, and `abac7551f418684f3cabdb7b4ac4044a3cd15ce6`. Their changes are documentation and policy only; no scheduler C++ or test source path appears in that base-branch change set.
-- Shared modified documentation paths include `docs/HANDOFF-ENGINEER-2-SUBMISSION-2026-12-19.md`, `docs/PORTING-DECISIONS.md`, `docs/SIXERA-PORTING-PLAN.md`, `docs/SIXERA-PORTING-PROGRESS.md`, and `docs/VICTORY-FEATURE-PARITY.md`. The integration commits also update `AGENTS.md`, `docs/ENGINE-INTEGRATION.md`, and Engineer 1's descriptor handoff.
-- GitHub currently reports PR #4 `mergeable_state=dirty`. The compare result and shared-file overlap require deliberate three-way reconciliation; the exact conflicting hunks have not been individually resolved.
-- No merge, rebase, reset, or force update was performed. Preserve both engineer workstreams. Before PR #4 can be reviewed against the current integration tip, reconcile the overlapping documentation while retaining Engineer 1's descriptor lease and policy updates. The scheduler implementation files themselves are not among the three new integration-base changes.
-- PR #4 remains draft. Its latest scheduler head still has no check runs, statuses, or workflow run; base synchronization does not substitute for exact-head CI.
+- Current integration branch tip at verification: `850feb78a28d5797f44b385c60a176d12ee551c8`. Scheduler branch head at verification: `007ebbc6762edc6cf1da9d93b80dd51adcbe42b3`.
+- GitHub compare reports the scheduler branch as 28 commits ahead and 4 behind, diverged from the integration branch; merge base remains `1a6170b34add5c65ccaa0e028c467a1f6682b8e7`.
+- The four integration-only commits are `07a92864f54676f79bae5adea4b841101d63ef4d`, `5eb73df235ac671844b6dc9af877a95b5f93ee94`, `abac7551f418684f3cabdb7b4ac4044a3cd15ce6`, and `850feb78a28d5797f44b385c60a176d12ee551c8`. Their changes are docs/policy/handoff updates; no scheduler C++ or scheduler test source file appears in those integration-only commits.
+- Overlapping docs include Engineer 2's handoff, porting plan, progress, parity matrix and porting decisions. The integration branch also updates Engineer 1's handoff, `AGENTS.md`, and `docs/ENGINE-INTEGRATION.md`. The exact dirty/conflict hunks have not been individually reconciled.
+- GitHub reports PR #4 `mergeable_state=dirty`. No merge, rebase, reset, force update or overwrite was performed. Keep both engineering branches intact and explicitly reconcile shared docs before integrating; do not overwrite the new descriptor lease/fence requirements.
+- PR #4 stays draft and has no exact-head CI. Base synchronization and documentation work do not validate the scheduler implementation.
+## Engineer 1 descriptor lease — current interface and handoff
+
+Engineer 1's draft [PR #5](https://github.com/HelaFaye/SixEra/pull/5) currently points to `0a899182c359d7c60638aed531e072e6dbe4f72e` on `feat/descriptor-mirror-runtime-20261219`, based on PR #3 head `3495633fc40acd235141db044571499626d8696d`.
+
+The current tracker interface in `src/Graphics/DescriptorHeapTracker.h` provides:
+- move-only `DescriptorSubmissionLease`, retaining shared references to heap trackers and per-slot resource snapshots;
+- `DescriptorHeapTracker::Acquire(std::span<const uint32_t> slots)`, which captures explicitly identified slots and fails closed for invalid/unallocated slots;
+- `DescriptorSubmissionLease::Merge(DescriptorSubmissionLease&&)`, to combine leases from multiple heaps;
+- `Close()` and `Poison()` to stop new writes/snapshots or block further lease acquisition after tracker inconsistency.
+
+Important limitation: `Acquire` currently accepts explicit slot indices. Root-table handle decoding, root-signature range/volatility interpretation, command-list binding capture and conversion from recorded command lists to the exact slot sets are not part of this tracker PR. The current code is a tracker/lease foundation, not a native D3D12 descriptor mirror.
+
+PR #5 exact-head workflow [#50546912493](https://github.com/HelaFaye/SixEra/actions/runs/50546912493) on `0a899...` is still in progress at this handoff update. Compatibility docs passed and clang-format passed. MSVC + Core Check failed at `src/Graphics/DescriptorHeapTracker.cpp:250`: C26446 flags unchecked `prepared[offset]` indexing in the metadata copy-publication loop; the build stops with C2220 because warnings are errors, and the test step is skipped. The checked expression `snapshots->at(offset)` beside it already uses bounds-checked access. This finding belongs to Engineer 1; no change was made to PR #5. Clang-CL build and clang-tidy were still running at last inspection. Recheck the run before deciding whether additional diagnostics appeared.
+
+### Scheduler adapter contract to agree with Engineer 1
+
+1. The scheduler is instantiated per native D3D12 queue; its monotonically assigned sequence orders batches on that queue only. Cross-queue dependencies require explicit external fence coordination.
+2. `BeforeSubmit` runs once on the ordered submitter immediately before `Submit`. Use it to resolve/validate the exact descriptor slot set for the batch and acquire/merge the required move-only lease(s). Until root-table/slot resolution is implemented, do not pretend explicit slot acquisition covers every GPU descriptor reference.
+3. Because callbacks are stored as `std::function<void()>`, keep move-only lease state in a copyable shared holder (for example, a `shared_ptr` to a submission-state object holding the lease). `BeforeSubmit` fills that state; `Submit` consumes/transfers the lease.
+4. `Submit` must transfer heap/resource ownership to a queue/fence retirement manager before it returns. `SubmissionScheduler::Wait` reports only that the CPU submit callback returned; it is not GPU completion.
+5. Scheduler admission bytes are released as soon as the CPU submit callback returns. They do not bound fence-pending GPU resources. The retirement manager therefore needs its own count/byte budget and backpressure that remains in force until all relevant queue fence points complete.
+6. The scheduler invokes `Cancel` after preparation or pre-submit failure, and also when `Submit` throws. Therefore the `Submit` callback may throw only when it is certain no queue operation was enqueued. If execution may have reached the queue but a subsequent fence signal fails, quarantine the lease/resources until device-removal/teardown proves safety; do not let `Cancel` release them. The fence-failure policy and ownership transfer must be explicit in the adapter contract.
+7. On pre-submit acquisition failure, throw before queue execution; this prevents `Submit` and allows `Cancel` to release an unsubmitted lease. On successful queue execution, associate the lease with the queue's signalled fence value and retire it only after completion.
+8. Before shared runtime edits, agree in writing on the lease holder, slot-resolution source, queue/fence retirement owner, multi-queue lifetime policy, failure/quarantine state and shutdown behavior. Keep the scheduler and descriptor implementation branches separate; do not edit Engineer 1's branch.
+
+## Final acceptance boundary
+
+Do not wire shared `ConsoleDevice.cpp` paths until Engineer 1 and Engineer 2 agree the pre-submit lease contract in writing. A CPU callback return is not fence completion; a failed fence signal after possible GPU enqueue must quarantine, not release, the lease. The descriptor tracker currently exposes explicit-slot acquisition only, so root-table resolution remains a required predecessor to complete descriptor-safe submission.
