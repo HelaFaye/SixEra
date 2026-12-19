@@ -119,7 +119,7 @@ These work packages are separate from OpenEra. The OpenEra main policy and sourc
 
 | PR | Current branch/head | Scope | Verified status |
 |---|---|---|---|
-| [SixEra #1](https://github.com/HelaFaye/SixEra/pull/1) | integration/victory-full-port-20261219 / b352af5da2042cfb4a2724dc65c1d71c6806b0a6 | OpenEra source import, policy, source pin and full parity plan | Exact-head CI run 50534352034 passed all four jobs. No full VIctory runtime port in this PR. |
+| [SixEra #1](https://github.com/HelaFaye/SixEra/pull/1) | integration/victory-full-port-20261219 / f4387dd8b425611125d7dd6171ca29f04f8ec7de | OpenEra source import, policy, source pin, full parity plan and delegated handoffs | Exact-head CI [#50535541057](https://github.com/HelaFaye/SixEra/actions/runs/50535541057) passed all four jobs. No full VIctory runtime port in this PR. |
 | [SixEra #2](https://github.com/HelaFaye/SixEra/pull/2) | feat/descriptor-dirty-set-20261219 / 554a9948f2740594c6e01b689a8be1b2d314e88f | Atomic descriptor dirty-slot set | Run 50532841793 passed all four CI jobs. |
 | [SixEra #3](https://github.com/HelaFaye/SixEra/pull/3) | feat/descriptor-record-table-20261219 / 3495633fc40acd235141db044571499626d8696d | Generation-keyed descriptor records and striped locks | Run 50533414407 queued at this inventory update. Earlier runs on older heads are superseded; latest code needs exact-head CI. |
 

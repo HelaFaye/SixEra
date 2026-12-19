@@ -10,7 +10,7 @@ Turn the two already-tested descriptor primitives into a working native D3D12 de
 
 ## Exact starting state
 
-- SixEra integration PR [#1](https://github.com/HelaFaye/SixEra/pull/1), branch `integration/victory-full-port-20261219`, head `b352af5da2042cfb4a2724dc65c1d71c6806b0a6`. Exact-head workflow [#50534352034](https://github.com/HelaFaye/SixEra/actions/runs/50534352034) passed all four jobs.
+- SixEra integration PR [#1](https://github.com/HelaFaye/SixEra/pull/1), branch `integration/victory-full-port-20261219`, head `f4387dd8b425611125d7dd6171ca29f04f8ec7de`. Exact-head workflow [#50535541057](https://github.com/HelaFaye/SixEra/actions/runs/50535541057) passed all four jobs.
 - Descriptor dirty-set PR [#2](https://github.com/HelaFaye/SixEra/pull/2), head `554a9948f2740594c6e01b689a8be1b2d314e88f`; [workflow #50532841793](https://github.com/HelaFaye/SixEra/actions/runs/50532841793) passed all four jobs.
 - Descriptor-record PR [#3](https://github.com/HelaFaye/SixEra/pull/3), head `3495633fc40acd235141db044571499626d8696d`; [workflow #50533414407](https://github.com/HelaFaye/SixEra/actions/runs/50533414407) passed all four jobs. PR #3 is stacked on PR #2.
 - Source reference: private submodule `vendor/VIctory`, pinned to `8f27949d74de1da2caf8aa597fdcd328b85ea906`. Authorized submodule access is required.

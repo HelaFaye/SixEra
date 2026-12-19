@@ -14,14 +14,14 @@ This work runs in parallel with Engineer 1's descriptor heap/mirror integration.
 
 ### SixEra
 
-- Integration branch `integration/victory-full-port-20261219`, head `b352af5da2042cfb4a2724dc65c1d71c6806b0a6`; PR [#1](https://github.com/HelaFaye/SixEra/pull/1). Exact-head run [#50534352034](https://github.com/HelaFaye/SixEra/actions/runs/50534352034) passed all four jobs.
+- Integration branch `integration/victory-full-port-20261219`, head `f4387dd8b425611125d7dd6171ca29f04f8ec7de`; PR [#1](https://github.com/HelaFaye/SixEra/pull/1). Exact-head run [#50535541057](https://github.com/HelaFaye/SixEra/actions/runs/50535541057) passed all four jobs.
 - Descriptor primitives are staged separately: [PR #2](https://github.com/HelaFaye/SixEra/pull/2), head `554a9948f2740594c6e01b689a8be1b2d314e88f`, run [#50532841793](https://github.com/HelaFaye/SixEra/actions/runs/50532841793) green; [PR #3](https://github.com/HelaFaye/SixEra/pull/3), head `3495633fc40acd235141db044571499626d8696d`, run [#50533414407](https://github.com/HelaFaye/SixEra/actions/runs/50533414407) green.
 - Start a separate scheduler branch from the integration head, not from Engineer 1's descriptor branch. Suggested name: `feat/async-command-submit-20261219`. This avoids an accidental dependency on descriptor implementation before the interface is agreed.
 
 ### Belobug / VIctory source
 
-- Private source handoff PR [#9](https://github.com/HelaFaye/Belobug-HUD-Audit-Handoff/pull/9), branch `docs/sixera-source-handoff-20261219`, head `d184b11db6e709234a394e8f7e26c211549b803f`.
-- Three observed CI runs fail in the same four jobs: [#50530906986](https://github.com/HelaFaye/Belobug-HUD-Audit-Handoff/actions/runs/50530906986), [#50533747359](https://github.com/HelaFaye/Belobug-HUD-Audit-Handoff/actions/runs/50533747359), and [#50534044666](https://github.com/HelaFaye/Belobug-HUD-Audit-Handoff/actions/runs/50534044666). Jobs: Default tests, Diagnostics tests, Clippy and the aggregate `check`. The connected log download returned `BlobNotFound`; the root cause is unknown. Do not assume the documentation change caused it.
+- Private source handoff PR [#9](https://github.com/HelaFaye/Belobug-HUD-Audit-Handoff/pull/9), branch `docs/sixera-source-handoff-20261219`, head `b0ec9b8bbae497db1fb17754c28e98fe907f3cb6`.
+- Four observed CI runs fail in the same four jobs: [#50530906986](https://github.com/HelaFaye/Belobug-HUD-Audit-Handoff/actions/runs/50530906986), [#50533747359](https://github.com/HelaFaye/Belobug-HUD-Audit-Handoff/actions/runs/50533747359), [#50534044666](https://github.com/HelaFaye/Belobug-HUD-Audit-Handoff/actions/runs/50534044666), and exact-current-head run [#50535652005](https://github.com/HelaFaye/Belobug-HUD-Audit-Handoff/actions/runs/50535652005). Jobs: Default tests, Diagnostics tests, Clippy and aggregate `check`. Connected log downloads returned `BlobNotFound`; the root cause is unknown. Do not assume the documentation change caused it.
 - The exact VIctory source pin consumed by SixEra is `8f27949d74de1da2caf8aa597fdcd328b85ea906` in the private submodule `vendor/VIctory`. Obtain explicit read access before source inspection. Do not change the submodule pin as part of this handoff.
 
 ## Authoritative reading
@@ -32,7 +32,7 @@ For the source repository, read its `AGENTS.md`, `README.md`, `docs/architecture
 
 ## Work package A — diagnose Belobug CI on the exact handoff/source revisions
 
-1. With authorized access, open the GitHub Actions UI for the three failed run IDs above and capture the actual first compiler/test/lint error from each job. If log retention has expired, reproduce on a clean checkout of PR #9 head `d184b11...` and separately on the pinned source commit `8f27949...`.
+1. With authorized access, open the GitHub Actions UI for the three failed run IDs above and capture the actual first compiler/test/lint error from each job. If log retention has expired, reproduce on a clean checkout of current PR #9 head `b0ec9b8...` and separately on the pinned source commit `8f27949...`.
 2. Record exact Windows runner/toolchain details: `rustc --version --verbose`, `cargo --version`, the pinned toolchain, target and failing crate/test.
 3. Reproduce the workflow's gates independently:
    - `cargo fmt --check`
