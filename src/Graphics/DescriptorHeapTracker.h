@@ -70,6 +70,15 @@ private:
     std::vector<DescriptorSlotSnapshot> m_slots;
 };
 
+class DescriptorHeapTracker;
+struct DescriptorCopySlot
+{
+    std::shared_ptr<DescriptorHeapTracker> Source;
+    uint32_t SourceSlot = 0;
+    std::shared_ptr<DescriptorHeapTracker> Destination;
+    uint32_t DestinationSlot = 0;
+};
+
 class DescriptorHeapTracker : public std::enable_shared_from_this<DescriptorHeapTracker>
 {
 public:
@@ -129,6 +138,31 @@ public:
         }
     }
 
+    // Atomically copies an arbitrarily segmented descriptor mapping. All involved
+    // heaps are exclusively locked in stable order while the native copy and slot
+    // metadata publication run; source/destination overlap is rejected.
+    template <typename NativeCopy>
+    [[nodiscard]] static bool CopyBatchWith(std::span<const DescriptorCopySlot> slots,
+                                            NativeCopy&& nativeCopy) noexcept
+    {
+        try
+        {
+            const std::function<void()> operation(std::forward<NativeCopy>(nativeCopy));
+            return CopyBatchOperation(slots, operation);
+        }
+        catch (...)
+        {
+            for (const DescriptorCopySlot& slot : slots)
+            {
+                if (slot.Destination != nullptr)
+                {
+                    slot.Destination->Poison();
+                }
+            }
+            return false;
+        }
+    }
+
     // Captures the state of a range. Invalid/unallocated slots are included as invalid
     // snapshots for copy propagation; out-of-range requests fail.
     [[nodiscard]] std::optional<std::vector<DescriptorSlotSnapshot>> SnapshotRange(uint32_t start,
@@ -164,6 +198,8 @@ private:
     [[nodiscard]] bool CopyFromOperation(const DescriptorHeapTracker& source, uint32_t sourceStart,
                                          uint32_t destinationStart, uint32_t count,
                                          const std::function<void()>& nativeCopy) noexcept;
+    [[nodiscard]] static bool CopyBatchOperation(std::span<const DescriptorCopySlot> slots,
+                                                 const std::function<void()>& nativeCopy) noexcept;
     [[nodiscard]] bool Publish(uint32_t slot, bool valid, std::vector<DescriptorResourceRef>&& resources) noexcept;
 
     DescriptorHeapInfo m_info;
