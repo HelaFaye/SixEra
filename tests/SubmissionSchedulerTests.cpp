@@ -145,7 +145,7 @@ TEST_CASE("Submission scheduler cancels pending work and joins an active prepara
     const auto first = scheduler.Enqueue(
         8, [&](std::stop_token stopToken)
         {
-            std::stop_callback onStop(stopToken, [&] { stopRequested.set_value(); });
+            [[maybe_unused]] std::stop_callback onStop(stopToken, [&] { stopRequested.set_value(); });
             preparationStarted.set_value();
             releasePreparationFuture.wait();
             SubmissionScheduler::PreparedSubmission submission;
