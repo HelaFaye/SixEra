@@ -20,7 +20,7 @@ OpenEra remains a separate general GameCore project governed by its original `CO
 
 | PR | Branch / exact head | Scope | Exact-head CI |
 |---|---|---|---|
-| [#1](https://github.com/HelaFaye/SixEra/pull/1) | `integration/victory-full-port-20261219` / `f4387dd8b425611125d7dd6171ca29f04f8ec7de` | OpenEra ancestry, policies, VIctory pin, parity inventory and engineer handoffs | Exact-head [#50535541057](https://github.com/HelaFaye/SixEra/actions/runs/50535541057): all four jobs passed. |
+| [#1](https://github.com/HelaFaye/SixEra/pull/1) | `integration/victory-full-port-20261219` / `7e46a27424c02fb2a4ae3987266e0eb41a250942` | OpenEra ancestry, policies, VIctory pin, parity inventory and engineer handoffs | Prior integration/doc head `f4387dd...` passed all four jobs in [#50535541057](https://github.com/HelaFaye/SixEra/actions/runs/50535541057); latest documentation refresh exact-head run [#50536377242](https://github.com/HelaFaye/SixEra/actions/runs/50536377242) is queued. |
 | [#2](https://github.com/HelaFaye/SixEra/pull/2) | `feat/descriptor-dirty-set-20261219` / `554a9948f2740594c6e01b689a8be1b2d314e88f` | Atomic dirty-slot bitmap and synthetic concurrency/bounds tests | [#50532841793](https://github.com/HelaFaye/SixEra/actions/runs/50532841793): all four jobs passed. |
 | [#3](https://github.com/HelaFaye/SixEra/pull/3) | `feat/descriptor-record-table-20261219` / `3495633fc40acd235141db044571499626d8696d` | Generation-keyed descriptor records and 16,384 striped locks | [#50533414407](https://github.com/HelaFaye/SixEra/actions/runs/50533414407): all four jobs passed. |
 
@@ -29,7 +29,7 @@ All three SixEra PRs are currently open drafts and reported mergeable. Keep the 
 ## Cross-repository handoff state
 
 - OpenEra boundary handoff: [PR #25](https://github.com/HelaFaye/OpenEra/pull/25), currently open/draft/mergeable. Its latest update has CI run [#50535088710](https://github.com/HelaFaye/OpenEra/actions/runs/50535088710); at the last inspection clang-format/clang-tidy and compatibility-doc jobs were green, while MSVC and Clang-CL were still running. OpenEra's original contribution policy remains unchanged.
-- Belobug source handoff: [PR #9](https://github.com/HelaFaye/Belobug-HUD-Audit-Handoff/pull/9), current head `d184b11db6e709234a394e8f7e26c211549b803f`. Runs [#50530906986](https://github.com/HelaFaye/Belobug-HUD-Audit-Handoff/actions/runs/50530906986), [#50533747359](https://github.com/HelaFaye/Belobug-HUD-Audit-Handoff/actions/runs/50533747359) and [#50534044666](https://github.com/HelaFaye/Belobug-HUD-Audit-Handoff/actions/runs/50534044666) fail in Default tests, Diagnostics tests, Clippy and aggregate `check`. The connected log download returned `BlobNotFound`; root cause remains unknown. Do not infer the documentation caused the failures.
+- Belobug source handoff: [PR #9](https://github.com/HelaFaye/Belobug-HUD-Audit-Handoff/pull/9), current head `b0ec9b8bbae497db1fb17754c28e98fe907f3cb6`. Exact-head workflow [#50535652005](https://github.com/HelaFaye/Belobug-HUD-Audit-Handoff/actions/runs/50535652005) failed Default tests, Diagnostics tests, Clippy and aggregate `check`; prior runs [#50535555013](https://github.com/HelaFaye/Belobug-HUD-Audit-Handoff/actions/runs/50535555013), #50534044666, #50533747359 and #50530906986 fail the same job set. Connected log downloads returned `BlobNotFound`; root cause remains unknown. Engineer 2 owns source reproduction/triage.
 
 ## Delegated ownership
 
