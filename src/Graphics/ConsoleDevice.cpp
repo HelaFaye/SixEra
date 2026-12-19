@@ -219,6 +219,13 @@ public:
                       { return range.State != nullptr && range.State->Info().Id == heapId; });
     }
 
+    [[nodiscard]] bool Owns(uint64_t handle)
+    {
+        const std::scoped_lock lock(m_lock);
+        return std::ranges::any_of(m_ranges, [&](const DescriptorRange& range) noexcept
+                                   { return handle >= range.Title && handle - range.Title < range.TitleBytes; });
+    }
+
     // Resolves a CPU handle into a tracked heap slot. Unaligned, unbacked and
     // unknown handles fail closed; callers still forward native D3D12 handles
     // through ToDesktop when they are outside the title's translated ranges.
@@ -2497,35 +2504,219 @@ D3D12_SAMPLER_DESC DesktopSampler(const ConsoleSamplerDesc& console) noexcept
 }
 
 // device slot 23: CopyDescriptors (desktop slot), each range's start made the desktop's.
-[[gsl::suppress("f.6")]] void STDMETHODCALLTYPE
+[[gsl::suppress("f.6")] ] void STDMETHODCALLTYPE
 DeviceCopyDescriptors(const StandIn* self, UINT destinationRanges, const D3D12_CPU_DESCRIPTOR_HANDLE* destinationStarts,
                       const UINT* destinationSizes, UINT sourceRanges, const D3D12_CPU_DESCRIPTOR_HANDLE* sourceStarts,
                       const UINT* sourceSizes, D3D12_DESCRIPTOR_HEAP_TYPE type) noexcept
 {
     auto* const device = InnerAs<ID3D12Device>(self);
-    if (device == nullptr || destinationStarts == nullptr || sourceStarts == nullptr)
+    if (device == nullptr || destinationRanges == 0 || sourceRanges == 0 || destinationStarts == nullptr ||
+        sourceStarts == nullptr)
     {
         return;
     }
+
     try
     {
-        const auto desktop = [](std::span<const D3D12_CPU_DESCRIPTOR_HANDLE> starts)
+        const uint32_t increment = device->GetDescriptorHandleIncrementSize(type);
+        if (increment == 0)
         {
-            std::vector<D3D12_CPU_DESCRIPTOR_HANDLE> handles;
-            handles.reserve(starts.size());
-            for (const auto start : starts)
+            Record("device::CopyDescriptors", "descriptor increment is zero");
+            return;
+        }
+
+        std::vector<D3D12_CPU_DESCRIPTOR_HANDLE> to;
+        std::vector<D3D12_CPU_DESCRIPTOR_HANDLE> from;
+        to.reserve(destinationRanges);
+        from.reserve(sourceRanges);
+        for (UINT range = 0; range < destinationRanges; ++range)
+        {
+            const auto desktop = DesktopHandle(destinationStarts[range], "device::CopyDescriptors");
+            if (!desktop)
             {
-                handles.push_back(DesktopHandle(start, "device::CopyDescriptors").value_or(start));
+                Record("device::CopyDescriptors", "destination range is outside the native heap");
+                return;
             }
-            return handles;
+            to.push_back(*desktop);
+        }
+        for (UINT range = 0; range < sourceRanges; ++range)
+        {
+            const auto desktop = DesktopHandle(sourceStarts[range], "device::CopyDescriptors");
+            if (!desktop)
+            {
+                Record("device::CopyDescriptors", "source range is outside the native heap");
+                return;
+            }
+            from.push_back(*desktop);
+        }
+
+        uint64_t destinationTotal = 0;
+        uint64_t sourceTotal = 0;
+        for (UINT range = 0; range < destinationRanges; ++range)
+        {
+            const uint64_t count = destinationSizes == nullptr ? 1 : destinationSizes[range];
+            if (count > UINT64_MAX - destinationTotal)
+            {
+                Record("device::CopyDescriptors", "destination descriptor count overflow");
+                return;
+            }
+            destinationTotal += count;
+        }
+        for (UINT range = 0; range < sourceRanges; ++range)
+        {
+            const uint64_t count = sourceSizes == nullptr ? 1 : sourceSizes[range];
+            if (count > UINT64_MAX - sourceTotal)
+            {
+                Record("device::CopyDescriptors", "source descriptor count overflow");
+                return;
+            }
+            sourceTotal += count;
+        }
+        if (destinationTotal != sourceTotal || destinationTotal > std::vector<DescriptorCopySlot>{}.max_size())
+        {
+            Record("device::CopyDescriptors", "source and destination descriptor totals differ or exceed addressable size");
+            return;
+        }
+
+        std::vector<std::optional<DescriptorLocation>> sourceLocations;
+        std::vector<std::optional<DescriptorLocation>> destinationLocations;
+        std::vector<DescriptorCopySlot> copySlots;
+        sourceLocations.reserve(static_cast<size_t>(sourceTotal));
+        destinationLocations.reserve(static_cast<size_t>(destinationTotal));
+        copySlots.reserve(static_cast<size_t>(destinationTotal));
+        bool allTracked = true;
+        bool invalidOwnedHandle = false;
+
+        const auto expand = [&](UINT rangeCount, const D3D12_CPU_DESCRIPTOR_HANDLE* starts, const UINT* sizes,
+                                bool isDestination, std::vector<std::optional<DescriptorLocation>>& locations)
+        {
+            for (UINT range = 0; range < rangeCount; ++range)
+            {
+                const uint64_t count = sizes == nullptr ? 1 : sizes[range];
+                const uint64_t start = starts[range].ptr;
+                for (uint64_t offset = 0; offset < count; ++offset)
+                {
+                    if (offset > (UINT64_MAX - start) / increment)
+                    {
+                        invalidOwnedHandle = true;
+                        continue;
+                    }
+                    const uint64_t handle = start + offset * increment;
+                    auto location = DescriptorRanges::Instance().Locate(handle);
+                    if (location)
+                    {
+                        const auto& info = location->Heap->Info();
+                        if (info.Type != static_cast<uint32_t>(type) || info.Increment != increment ||
+                            (!isDestination &&
+                             (info.Flags & D3D12_DESCRIPTOR_HEAP_FLAG_SHADER_VISIBLE) != 0))
+                        {
+                            invalidOwnedHandle = true;
+                        }
+                        if (isDestination)
+                        {
+                            locations.push_back(location);
+                        }
+                        else
+                        {
+                            locations.push_back(location);
+                        }
+                    }
+                    else
+                    {
+                        allTracked = false;
+                        if (DescriptorRanges::Instance().Owns(handle))
+                        {
+                            invalidOwnedHandle = true;
+                        }
+                        locations.push_back(std::nullopt);
+                    }
+                }
+            }
         };
-        const auto to = desktop(std::span(destinationStarts, destinationRanges));
-        const auto from = desktop(std::span(sourceStarts, sourceRanges));
-        device->CopyDescriptors(destinationRanges, to.data(), destinationSizes, sourceRanges, from.data(), sourceSizes,
-                                type);
+
+        expand(sourceRanges, sourceStarts, sourceSizes, false, sourceLocations);
+        expand(destinationRanges, destinationStarts, destinationSizes, true, destinationLocations);
+
+        if (invalidOwnedHandle)
+        {
+            for (const auto& location : destinationLocations)
+            {
+                if (location)
+                {
+                    location->Heap->Poison();
+                }
+            }
+            Record("device::CopyDescriptors", "descriptor range has invalid alignment, heap type, visibility or backing");
+            return;
+        }
+
+        if (allTracked)
+        {
+            for (size_t index = 0; index < sourceLocations.size(); ++index)
+            {
+                const auto& sourceLocation = sourceLocations.at(index);
+                const auto& destinationLocation = destinationLocations.at(index);
+                if (!sourceLocation || !destinationLocation)
+                {
+                    allTracked = false;
+                    break;
+                }
+                copySlots.push_back(DescriptorCopySlot{.Source = sourceLocation->Heap,
+                                                       .SourceSlot = sourceLocation->Slot,
+                                                       .Destination = destinationLocation->Heap,
+                                                       .DestinationSlot = destinationLocation->Slot});
+            }
+        }
+
+        const auto nativeCopy = [&]
+        {
+            device->CopyDescriptors(destinationRanges, to.data(), destinationSizes, sourceRanges, from.data(),
+                                    sourceSizes, type);
+            if (allTracked)
+            {
+                for (size_t index = 0; index < sourceLocations.size(); ++index)
+                {
+                    const auto& sourceLocation = sourceLocations.at(index);
+                    const auto& destinationLocation = destinationLocations.at(index);
+                    const D3D12_CPU_DESCRIPTOR_HANDLE sourceHandle{
+                        .ptr = sourceLocation->Heap->Info().CpuStart +
+                               static_cast<uint64_t>(sourceLocation->Slot) * increment};
+                    const D3D12_CPU_DESCRIPTOR_HANDLE destinationHandle{
+                        .ptr = destinationLocation->Heap->Info().CpuStart +
+                               static_cast<uint64_t>(destinationLocation->Slot) * increment};
+                    ViewTargets::Instance().CopyRange(sourceHandle, destinationHandle, 1, increment);
+                }
+            }
+        };
+
+        if (allTracked && !copySlots.empty())
+        {
+            if (!DescriptorHeapTracker::CopyBatchWith(copySlots, nativeCopy))
+            {
+                for (const auto& location : destinationLocations)
+                {
+                    if (location)
+                    {
+                        location->Heap->Poison();
+                    }
+                }
+                Record("device::CopyDescriptors", "invalid overlapping ranges or descriptor tracker publication failed");
+            }
+            return;
+        }
+
+        for (const auto& location : destinationLocations)
+        {
+            if (location)
+            {
+                location->Heap->Poison();
+            }
+        }
+        nativeCopy();
     }
-    catch (...) // NOLINT(bugprone-empty-catch): nothing is copied if the handles can't be gathered.
+    catch (...)
     {
+        Record("device::CopyDescriptors", "descriptor range expansion or tracking failed");
     }
 }
 
