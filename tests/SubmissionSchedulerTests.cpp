@@ -106,7 +106,7 @@ TEST_CASE("Submission scheduler applies batch and byte backpressure", "[graphics
 
     const bool submitEntered = submitStartedFuture.wait_for(2s) == std::future_status::ready;
     std::promise<std::optional<SubmissionScheduler::Sequence>> secondTicket;
-    const auto secondTicketFuture = secondTicket.get_future();
+    auto secondTicketFuture = secondTicket.get_future();
     std::thread producer(
         [&]
         {
@@ -235,7 +235,7 @@ TEST_CASE("Submission scheduler enforces the retained-byte limit independently",
 
     const bool submitEntered = submitStartedFuture.wait_for(2s) == std::future_status::ready;
     std::promise<std::optional<SubmissionScheduler::Sequence>> secondTicket;
-    const auto secondTicketFuture = secondTicket.get_future();
+    auto secondTicketFuture = secondTicket.get_future();
     std::thread producer(
         [&]
         {

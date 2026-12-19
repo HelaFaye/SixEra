@@ -34,6 +34,8 @@ public:
 
     ActiveSchedulerScope(const ActiveSchedulerScope&) = delete;
     ActiveSchedulerScope& operator=(const ActiveSchedulerScope&) = delete;
+    ActiveSchedulerScope(ActiveSchedulerScope&&) = delete;
+    ActiveSchedulerScope& operator=(ActiveSchedulerScope&&) = delete;
 
 private:
     const void* m_previous;
