@@ -168,3 +168,17 @@ Only changes independently compliant with OpenEra's original `CONTRIBUTING.md` m
 - Exact-head CI: Exact-head [workflow #50548904528](https://github.com/HelaFaye/SixEra/actions/runs/50548904528) is in_progress/pending. Build and test (MSVC + Core Check): completed/failure; Build and test (Clang-CL): in_progress; clang-format and clang-tidy: completed/failure; Compatibility docs: completed/success
 - This does not yet constitute full descriptor parity. Outstanding: actual opaque descriptor mirror population/versioning; root signature descriptor range/static/volatile metadata and root-table binding capture; direct descriptor-store write-watch for title-memory modifications; descriptor lease submission/retirement integration with Engineer 2, including multiple queues and failed-signal/device-removal quarantine; Windows D3D12 shim integration tests.
 - No actual GPU/title test, GTA VI compatibility claim, benchmark or performance claim is made.
+
+<!-- descriptor-runtime-checkpoint:c98b0c860a7763d7b826af8f83736b3cfbf55bdc -->
+## Descriptor runtime checkpoint — c98b0c860a7763d7b826af8f83736b3cfbf55bdc
+
+- Draft successor PR [#5](https://github.com/HelaFaye/SixEra/pull/5), branch `feat/descriptor-mirror-runtime-20261219`, based on PR #3 head `3495633fc40acd235141db044571499626d8696d`.
+- Native heap lifetime is connected to the existing D3D12 stand-in path; shared lifetime ownership retains the real descriptor heap COM reference and title allocation until outstanding leases release it.
+- Mapped API descriptor writes (SRV/UAV/RTV/DSV/sampler, including buffer SRV-at-address) update tracked slot generations/dirty state and retain referenced COM resources. No CBV slot is invented; CBV support remains unverified in the current console slot map.
+- CPU simple/ranged descriptor copies expand logical ranges independently, honor null-size-array defaults, validate totals/type/increment/visibility/backing, reject source/destination overlap and duplicate destinations, and fail closed on partially tracked operations. Multi-heap copies execute and publish under a stable ordered set of heap locks.
+- Native writes/copies and metadata publication share tracker transactions; snapshots/drains use shared heap access and writes/copies use exclusive access. `ViewTargets` metadata follows RTV/DSV copies and is not altered for other heap types.
+- Synthetic tests cover actual-backed capacity, generations, resource/heap lease retention, concurrency/drains, simple copies, multi-heap copies, overlap and duplicate-destination rejection.
+- Exact-head CI: [Workflow #50549303123](https://github.com/HelaFaye/SixEra/actions/runs/50549303123) in_progress/pending; Build and test (MSVC + Core Check)=in_progress/pending; Build and test (Clang-CL)=in_progress/pending; clang-format and clang-tidy=in_progress/pending; Compatibility docs=completed/success.
+- Still outstanding before descriptor parity: parse and retain public root-signature descriptor table layouts and static/volatile flags; capture graphics/compute root table bindings and bound heap identities; materialize/version the native mirror descriptors; directly observe title-memory descriptor stores with an evidence-based write-watch; define and integrate E2's pre-submit move-only lease/fence association, multi-queue retirement and failed-signal/device-removal quarantine; add Windows D3D12 integration tests.
+- No GTA VI run, GPU hardware test, performance measurement or compatibility claim is made.
+
