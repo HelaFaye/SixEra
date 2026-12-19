@@ -302,7 +302,7 @@ private:
 };
 
 void TrackDescriptorWrite(D3D12_CPU_DESCRIPTOR_HANDLE handle, D3D12_DESCRIPTOR_HEAP_TYPE expectedType,
-                          std::initializer_list<ID3D12Resource*> resources, std::string_view method,
+                          std::span<ID3D12Resource* const> resources, std::string_view method,
                           DescriptorNativeWrite nativeWrite, void* context) noexcept
 {
     std::optional<DescriptorLocation> location;
@@ -845,6 +845,10 @@ struct DescriptorWriteContext
     const D3D12_DEPTH_STENCIL_VIEW_DESC* Dsv = nullptr;
     const D3D12_SAMPLER_DESC* Sampler = nullptr;
     DXGI_FORMAT Format = DXGI_FORMAT_UNKNOWN;
+    D3D12_DESCRIPTOR_HEAP_TYPE HeapType = D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV;
+    std::string_view Method;
+    std::array<ID3D12Resource*, 2> Resources{};
+    size_t ResourceCount = 0;
 };
 
 void ExecuteDescriptorWrite(void* opaque) noexcept
@@ -882,6 +886,14 @@ void TrackDescriptorWrite(DescriptorWriteContext& write, D3D12_DESCRIPTOR_HEAP_T
 {
     TrackDescriptorWrite(write.Destination, expectedType, resources, method, &ExecuteDescriptorWrite, &write);
 }
+
+void TrackDescriptorWrite(DescriptorWriteContext& write) noexcept
+{
+    TrackDescriptorWrite(write.Destination, write.HeapType,
+                         std::span<ID3D12Resource* const>(write.Resources.data(), write.ResourceCount),
+                         write.Method, &ExecuteDescriptorWrite, &write);
+}
+
 
 // Records `clear` on the resource behind `view`, in `needed` for it and back to its state after, unless it's in
 // a state with `needed` already. The desktop clears only what's in the state.
@@ -2432,8 +2444,11 @@ DeviceCreateRenderTargetView(const StandIn* self, void* resource, const D3D12_RE
         write.Destination = *desktop;
         write.Rtv = view ? &*view : nullptr;
         write.Format = view ? view->Format : DXGI_FORMAT_UNKNOWN;
-        TrackDescriptorWrite(write,
-                             D3D12_DESCRIPTOR_HEAP_TYPE_RTV, {nativeResource}, "device::CreateRenderTargetView");
+        write.HeapType = D3D12_DESCRIPTOR_HEAP_TYPE_RTV;
+        write.Method = "device::CreateRenderTargetView";
+        write.Resources[0] = nativeResource;
+        write.ResourceCount = 1;
+        TrackDescriptorWrite(write);
     }
 }
 
@@ -2457,8 +2472,11 @@ DeviceCreateShaderResourceView(const StandIn* self, void* resource, const D3D12_
         write.Resource = nativeResource;
         write.Destination = *desktop;
         write.Srv = view ? &*view : nullptr;
-        TrackDescriptorWrite(write, D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV, {nativeResource},
-                             "device::CreateShaderResourceView");
+        write.HeapType = D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV;
+        write.Method = "device::CreateShaderResourceView";
+        write.Resources[0] = nativeResource;
+        write.ResourceCount = 1;
+        TrackDescriptorWrite(write);
     }
 }
 
@@ -2474,7 +2492,9 @@ DeviceCreateShaderResourceView(const StandIn* self, void* resource, const D3D12_
         write.Device = device;
         write.Destination = *desktop;
         write.Sampler = desc;
-        TrackDescriptorWrite(write, D3D12_DESCRIPTOR_HEAP_TYPE_SAMPLER, {}, "device::CreateSampler");
+        write.HeapType = D3D12_DESCRIPTOR_HEAP_TYPE_SAMPLER;
+        write.Method = "device::CreateSampler";
+        TrackDescriptorWrite(write);
     }
 }
 
@@ -3015,7 +3035,11 @@ DeviceCreateShaderResourceViewAtAddress(const StandIn* self, const D3D12_RESOURC
     write.Resource = range->Buffer.Get();
     write.Destination = *desktop;
     write.Srv = &desc;
-    TrackDescriptorWrite(write, D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV, {range->Buffer.Get()}, kMethod);
+    write.HeapType = D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV;
+    write.Method = kMethod;
+    write.Resources[0] = range->Buffer.Get();
+    write.ResourceCount = 1;
+    TrackDescriptorWrite(write);
 }
 
 // Console root signatures carry flags in the top byte (0x01000000 and 0x02000000 observed, in a retail title's
@@ -3690,8 +3714,11 @@ DeviceCreateDepthStencilView(const StandIn* self, void* resource, const D3D12_DE
         write.Destination = *desktop;
         write.Dsv = view ? &*view : nullptr;
         write.Format = view ? view->Format : DXGI_FORMAT_UNKNOWN;
-        TrackDescriptorWrite(write,
-                             D3D12_DESCRIPTOR_HEAP_TYPE_DSV, {nativeResource}, "device::CreateDepthStencilView");
+        write.HeapType = D3D12_DESCRIPTOR_HEAP_TYPE_DSV;
+        write.Method = "device::CreateDepthStencilView";
+        write.Resources[0] = nativeResource;
+        write.ResourceCount = 1;
+        TrackDescriptorWrite(write);
     }
 }
 
@@ -4449,8 +4476,11 @@ constexpr bool IsShaderSubobject(uint32_t type) noexcept
         write.Counter = nativeCounter;
         write.Destination = *desktop;
         write.Uav = view ? &*view : nullptr;
-        TrackDescriptorWrite(write, D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV, {nativeResource, nativeCounter},
-                             "device::CreateUnorderedAccessView");
+        write.HeapType = D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV;
+        write.Method = "device::CreateUnorderedAccessView";
+        write.Resources = {nativeResource, nativeCounter};
+        write.ResourceCount = write.Resources.size();
+        TrackDescriptorWrite(write);
     }
 }
 
