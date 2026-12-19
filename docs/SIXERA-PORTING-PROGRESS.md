@@ -1,6 +1,6 @@
 # SixEra porting progress
 
-Last updated: 2026-12-19 (delegated-work snapshot)
+Last updated: 2026-12-19 (Engineer 2 CI and source-triage update)
 
 ## Mission and architecture
 
@@ -20,16 +20,26 @@ OpenEra remains a separate general GameCore project governed by its original `CO
 
 | PR | Branch / exact head | Scope | Exact-head CI |
 |---|---|---|---|
-| [#1](https://github.com/HelaFaye/SixEra/pull/1) | `integration/victory-full-port-20261219` / current branch tip (docs-only updates after `f4387dd...`) | OpenEra ancestry, policies, VIctory pin, parity inventory and engineer handoffs | Last fully completed validation on `f4387dd...`: [#50535541057](https://github.com/HelaFaye/SixEra/actions/runs/50535541057), all four jobs passed. Docs-only update at `98dfbb4...` had [#50536443247](https://github.com/HelaFaye/SixEra/actions/runs/50536443247) in progress before this final docs consolidation; validate the resulting branch tip as well. |
+| [#1](https://github.com/HelaFaye/SixEra/pull/1) | `integration/victory-full-port-20261219` / `1a6170b34add5c65ccaa0e028c467a1f6682b8e7` | OpenEra ancestry, policies, VIctory pin, parity inventory and engineer handoffs | Exact-head run [#50536613267](https://github.com/HelaFaye/SixEra/actions/runs/50536613267): all four jobs passed (MSVC + Core Check, Clang-CL, clang-format/clang-tidy, compatibility docs). |
 | [#2](https://github.com/HelaFaye/SixEra/pull/2) | `feat/descriptor-dirty-set-20261219` / `554a9948f2740594c6e01b689a8be1b2d314e88f` | Atomic dirty-slot bitmap and synthetic concurrency/bounds tests | [#50532841793](https://github.com/HelaFaye/SixEra/actions/runs/50532841793): all four jobs passed. |
 | [#3](https://github.com/HelaFaye/SixEra/pull/3) | `feat/descriptor-record-table-20261219` / `3495633fc40acd235141db044571499626d8696d` | Generation-keyed descriptor records and 16,384 striped locks | [#50533414407](https://github.com/HelaFaye/SixEra/actions/runs/50533414407): all four jobs passed. |
+| [#4](https://github.com/HelaFaye/SixEra/pull/4) | `feat/async-command-submit-20261219` / `be642e88e144a2a59ac8452c816088c3bfa8a5f2` | Bounded parallel-preparation and ordered-submit primitive | [#50544744185](https://github.com/HelaFaye/SixEra/actions/runs/50544744185): compatibility docs passed; clang-format failed; clang-tidy skipped; MSVC and Clang-CL build/test jobs were still running at the latest check. |
 
-All three SixEra PRs are currently open drafts and reported mergeable. Keep the integration sequence #1 → #2 → #3. PR #2/#3 are host-CI-verified data structures only; they are not a wired descriptor mirror, D3D12 heap lifecycle implementation or demonstrated optimization.
+SixEra PRs #1–#4 are open drafts. Keep the integration sequence #1 → #2 → #3; PR #4 is an independent scheduler branch based on the PR #1 integration head, not on Engineer 1's descriptor branch. PR #2/#3 are host-CI-verified data structures only. PR #4 adds an isolated scheduling primitive, not a wired descriptor mirror, D3D12 queue adapter, GPU-retirement implementation or demonstrated optimization.
 
 ## Cross-repository handoff state
 
 - OpenEra boundary handoff: [PR #25](https://github.com/HelaFaye/OpenEra/pull/25), currently open/draft/mergeable. Its latest update has CI run [#50535088710](https://github.com/HelaFaye/OpenEra/actions/runs/50535088710); at the last inspection clang-format/clang-tidy and compatibility-doc jobs were green, while MSVC and Clang-CL were still running. OpenEra's original contribution policy remains unchanged.
-- Belobug source handoff: [PR #9](https://github.com/HelaFaye/Belobug-HUD-Audit-Handoff/pull/9), current head `b0ec9b8bbae497db1fb17754c28e98fe907f3cb6`. Exact-head workflow [#50535652005](https://github.com/HelaFaye/Belobug-HUD-Audit-Handoff/actions/runs/50535652005) failed Default tests, Diagnostics tests, Clippy and aggregate `check`; prior runs [#50535555013](https://github.com/HelaFaye/Belobug-HUD-Audit-Handoff/actions/runs/50535555013), #50534044666, #50533747359 and #50530906986 fail the same job set. Connected log downloads returned `BlobNotFound`; root cause remains unknown. Engineer 2 owns source reproduction/triage.
+- Belobug source handoff: [PR #9](https://github.com/HelaFaye/Belobug-HUD-Audit-Handoff/pull/9), draft at exact head `f309097f829155873a8351a66f0ffa06bc0e6630`. The two runs directly inspected in the authenticated Actions UI, [#50535652005](https://github.com/HelaFaye/Belobug-HUD-Audit-Handoff/actions/runs/50535652005) and [#50536484484](https://github.com/HelaFaye/Belobug-HUD-Audit-Handoff/actions/runs/50536484484), carried the account billing/spending-limit annotation and were blocked before runner allocation. The newer exact-head run [#50543790636](https://github.com/HelaFaye/Belobug-HUD-Audit-Handoff/actions/runs/50543790636) on `f309097...` also reports all four jobs failed, but its annotation was not individually verified; do not state its exact cause as independently confirmed. No source regression has been demonstrated. Keep PR #9 draft until Actions eligibility is restored and the source gates actually execute.
+
+## Engineer 2 active workstream
+
+- Scheduler branch: `feat/async-command-submit-20261219`, created from integration head `1a6170b34add5c65ccaa0e028c467a1f6682b8e7` (not Engineer 1's descriptor branch). Draft [PR #4](https://github.com/HelaFaye/SixEra/pull/4) targets the integration branch.
+- Design/source map: `docs/SUBMISSION-PIPELINE-DESIGN.md`, commit `475c7cbc4dfc59520ba13a2c76ca3099bac1badd`. The native baseline is synchronous at list methods and queue Execute/Signal/Wait; the GDK `TaskQueue` is not suitable as a GPU scheduler.
+- Initial native primitive now exists in `src/Graphics/SubmissionScheduler.h/.cpp`, registered in Graphics CMake. It bounds outstanding batches and retained bytes, provides parallel preparation, per-instance FIFO sequence submission, an injected pre-submit hook, explicit cancel/failure outcomes, and drain/cancel shutdown. Synthetic tests are registered in `tests/SubmissionSchedulerTests.cpp`.
+- Exact VIctory source mapping and GPL-3.0-or-later notices are in the scheduler header/implementation. SixEra requires both batch-count and retained-byte limits rather than transplanting VIctory's dynamically growing chunk/ready queues.
+- Scope remains partial: no list method recording/replay yet; no `ConsoleDevice.cpp` changes; no D3D12 queue/fence adapter or fence-safe retirement; Engineer 1's actual descriptor hook signature/lifetime contract is still pending. This is a scheduling primitive, not a finished GPU submit pipeline.
+- Exact-head run [#50544744185](https://github.com/HelaFaye/SixEra/actions/runs/50544744185) is still in progress. The `clang-format` job failed with 114 formatting diagnostics across `SubmissionScheduler.cpp` (22), `SubmissionScheduler.h` (2) and `SubmissionSchedulerTests.cpp` (90); `clang-tidy` was skipped. The compatibility-doc job passed. MSVC + Core Check and Clang-CL build/test jobs were still running at the latest inspection. Do not claim the scheduler tests or Windows builds pass until the branch is formatted and a subsequent exact-head run completes green.
 
 ## Delegated ownership
 
@@ -62,7 +72,7 @@ Engineer 1 owns the descriptor synchronization hook and descriptor state contrac
 - Belobug identifies `crates/victory-formats/src/bcpack-tables.bin` (77,982 bytes) as outside its repository licence. Do not copy, redistribute or link it into SixEra absent separate permission or a lawful replacement.
 - Do not commit game executables, assets, shader dumps, memory dumps, screenshots, proprietary binaries, private SDK material, firmware, keys or certificates.
 - FSR runtime binaries remain external unless redistribution rights are separately verified.
-- SixEra's title-specific work does not relax OpenEra's original clean-room rules. No blanket backport is authorized.
+- SixEra's title-specific work does not relax OpenEra's original clean-room rules. A backport to `HelaFaye/OpenEra` is allowed only after a separate per-change review against its unchanged original `CONTRIBUTING.md`; a compatible licence alone is insufficient. Facts/API behaviour must be grounded in public documentation or observations from titles the contributor owns, and undocumented console layouts must not be copied from VIctory/Belobug or another reverse-engineering project. Until proven compliant, keep SixEra work SixEra-only.
 
 ## Verification limits
 
@@ -77,9 +87,9 @@ Engineer 1 owns the descriptor synchronization hook and descriptor state contrac
 
 1. Maintainers review PR #1, then PR #2, then PR #3, preserving the stacked dependency.
 2. Engineer 1 develops the descriptor integration successor on top of PR #3 without rewriting the prior branches.
-3. Engineer 2 develops the submission pipeline from the integration branch in parallel; synchronize its pre-submit contract with Engineer 1.
+3. Engineer 2 develops the submission pipeline on `feat/async-command-submit-20261219`, based on the integration head; synchronize its pre-submit contract with Engineer 1 before common runtime edits.
 4. Merge the two new runtime paths only after individual exact-head CI is green and combined descriptor/queue/fence/lifetime tests pass.
-5. Keep Belobug PR #9 open until Engineer 2/source maintainers diagnose the repeated failures and the source checks pass.
+5. Keep Belobug PR #9 draft until the GitHub Actions billing/spending-limit block is resolved and source maintainers can run and pass all required source checks.
 6. Update the parity matrix for every port. Never equate host CI with GTA VI verification or measured performance.
 
 ## Next milestones after these two work packages
@@ -90,3 +100,16 @@ Engineer 1 owns the descriptor synchronization hook and descriptor state contrac
 4. GTA VI profiles, renderer patches, keyboard/mouse/controller mapping, ray tracing/ambient and external FSR bridge.
 5. CLI census/inspect/translate/warm/replay and diagnostics parity.
 
+
+
+## Engineer 2 CI follow-up — exact-head evidence
+
+- SixEra PR #4 head: `be642e88e144a2a59ac8452c816088c3bfa8a5f2`; exact-head run [#50544744185](https://github.com/HelaFaye/SixEra/actions/runs/50544744185).
+- Formatting job runner: Windows Server 2025, image `windows-2025-vs2026` version `20261213.340.1`; clang-format/clang-tidy package version `22.1.8`.
+- `clang-format --dry-run --Werror` returned 114 diagnostics: 22 in `src/Graphics/SubmissionScheduler.cpp`, 2 in `src/Graphics/SubmissionScheduler.h`, and 90 in `tests/SubmissionSchedulerTests.cpp`. The formatting step failed; clang-tidy was skipped.
+- Compatibility documentation check passed. MSVC + Core Check and Clang-CL build/test jobs had configured and were building but had not completed at this update.
+- The formatter executable is not available in the current editing environment. Do not hand-edit a large style-only diff; run the repository's configured clang-format 22.1.8 on the three files, commit its output, and rerun exact-head CI.
+
+## OpenEra backport gate
+
+The unchanged original `HelaFaye/OpenEra/CONTRIBUTING.md` is authoritative. SixEra changes remain SixEra-only unless a separate, per-change review proves full compliance with that document. A compatible licence alone is insufficient; public documentation or runtime observations from titles the contributor owns must ground every structure, constant and API behaviour; undocumented console layouts learned from VIctory/Belobug or other reverse-engineering projects are ineligible. All applicable OpenEra compiler, test, clang-tidy and documentation gates must pass before proposing any backport. If compliance is uncertain, do not backport.

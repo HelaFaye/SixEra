@@ -24,6 +24,8 @@ add_library(OpenEraGraphics STATIC
     ShaderMemory.cpp
     ConsoleDevice.h
     ConsoleDevice.cpp
+    SubmissionScheduler.h
+    SubmissionScheduler.cpp
     ConsoleFormats.h
     ConsoleFormats.cpp
     ShaderCache.h

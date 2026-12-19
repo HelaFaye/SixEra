@@ -24,6 +24,12 @@ This is not limited to general-purpose ideas. Every meaningful VIctory subsystem
 - Where OpenEra is demonstrably more complete or better tested, keep that implementation and port the missing VIctory semantics/optimizations into it.
 - Use a subsystem comparison and public API/behaviour contracts; do not force a Rust/C++ one-to-one translation where the ownership or execution model differs.
 
+## OpenEra backport eligibility
+
+SixEra work is SixEra-only by default. Do not backport any change to `HelaFaye/OpenEra` unless a separate, per-change review demonstrates compliance with the unchanged original OpenEra `CONTRIBUTING.md`. A compatible source licence and preserved attribution are necessary but not sufficient.
+
+For every proposed backport, verify that each structure, constant and API behaviour is grounded in public documentation or runtime observations from titles the contributor owns; do not copy undocumented console layouts or reverse-engineered mappings from VIctory, Belobug or another reverse-engineering project. The change must also satisfy OpenEra's original code-style, compiler, test, clang-tidy and documentation requirements. Do not weaken or edit `CONTRIBUTING.md` to admit a port. If any requirement is unproven, keep the change in SixEra and record the reason.
+
 ## Full parity inventory
 
 ### Runtime, loader and compatibility
