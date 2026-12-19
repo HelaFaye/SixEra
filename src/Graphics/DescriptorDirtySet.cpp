@@ -8,11 +8,11 @@ namespace OpenEra::Graphics
 DescriptorDirtySet::DescriptorDirtySet(uint32_t slotCount)
     : m_slotCount(slotCount)
     , m_wordCount((static_cast<std::size_t>(slotCount) + 63) / 64)
-    , m_words(m_wordCount == 0 ? nullptr : std::make_unique<std::atomic<std::uint64_t>[]>(m_wordCount))
+    , m_words(m_wordCount)
 {
     for (std::size_t index = 0; index < m_wordCount; ++index)
     {
-        m_words[index].store(0, std::memory_order_relaxed);
+        m_words.at(index).store(0, std::memory_order_relaxed);
     }
 }
 
@@ -25,7 +25,7 @@ bool DescriptorDirtySet::Mark(uint32_t slot) noexcept
 
     const auto word = static_cast<std::size_t>(slot / 64);
     const uint64_t bit = uint64_t{1} << (slot % 64);
-    m_words[word].fetch_or(bit, std::memory_order_acq_rel);
+    m_words.at(word).fetch_or(bit, std::memory_order_acq_rel);
     return true;
 }
 
@@ -38,7 +38,7 @@ bool DescriptorDirtySet::Remove(uint32_t slot) noexcept
 
     const auto word = static_cast<std::size_t>(slot / 64);
     const uint64_t bit = uint64_t{1} << (slot % 64);
-    return (m_words[word].fetch_and(~bit, std::memory_order_acq_rel) & bit) != 0;
+    return (m_words.at(word).fetch_and(~bit, std::memory_order_acq_rel) & bit) != 0;
 }
 
 void DescriptorDirtySet::Append(std::size_t word, uint64_t bits, std::vector<uint32_t>& slots)
@@ -57,7 +57,7 @@ std::vector<uint32_t> DescriptorDirtySet::All(uint64_t mask) const
     std::vector<uint32_t> slots;
     for (std::size_t word = 0; word < m_wordCount; ++word)
     {
-        const uint64_t bits = m_words[word].load(std::memory_order_acquire) & mask;
+        const uint64_t bits = m_words.at(word).load(std::memory_order_acquire) & mask;
         Append(word, bits, slots);
     }
     return slots;
@@ -83,7 +83,7 @@ std::vector<uint32_t> DescriptorDirtySet::Take()
     std::vector<uint32_t> slots;
     for (std::size_t word = 0; word < m_wordCount; ++word)
     {
-        const uint64_t bits = m_words[word].exchange(0, std::memory_order_acq_rel);
+        const uint64_t bits = m_words.at(word).exchange(0, std::memory_order_acq_rel);
         Append(word, bits, slots);
     }
     return slots;
