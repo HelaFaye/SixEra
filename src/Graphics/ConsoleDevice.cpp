@@ -856,12 +856,22 @@ std::optional<DescriptorSubmissionLease> ListBindings::PrepareDescriptorLease() 
         }
 
         const auto snapshots = lease->Slots();
-        for (size_t index = 0; index < expectedGenerations.size(); ++index)
+        auto snapshotEntry = snapshots.begin();
+        for (const std::optional<uint64_t>& expectedGeneration : expectedGenerations)
         {
-            if (expectedGenerations[index] && snapshots[index].Generation != *expectedGenerations[index])
+            if (snapshotEntry == snapshots.end())
             {
                 return std::nullopt;
             }
+            if (expectedGeneration && snapshotEntry->Generation != *expectedGeneration)
+            {
+                return std::nullopt;
+            }
+            ++snapshotEntry;
+        }
+        if (snapshotEntry != snapshots.end())
+        {
+            return std::nullopt;
         }
         return lease;
     }
@@ -1655,7 +1665,7 @@ std::optional<BoundDescriptorTable> ResolveDescriptorTable(const RootParameterLa
                 return std::nullopt;
             }
             const auto snapshots = baseline->Slots();
-            size_t snapshotIndex = 0;
+            auto snapshotEntry = snapshots.begin();
             for (DescriptorTableSlotRange& range : table.Ranges)
             {
                 if ((range.Flags & D3D12_DESCRIPTOR_RANGE_FLAG_DESCRIPTORS_VOLATILE) != 0)
@@ -1665,13 +1675,21 @@ std::optional<BoundDescriptorTable> ResolveDescriptorTable(const RootParameterLa
                 range.InitialGenerations.reserve(range.Count);
                 for (uint32_t offset = 0; offset < range.Count; ++offset)
                 {
-                    const DescriptorSlotSnapshot& snapshot = snapshots[snapshotIndex++];
+                    if (snapshotEntry == snapshots.end())
+                    {
+                        return std::nullopt;
+                    }
+                    const DescriptorSlotSnapshot& snapshot = *snapshotEntry++;
                     if (!snapshot.Valid)
                     {
                         return std::nullopt;
                     }
                     range.InitialGenerations.push_back(snapshot.Generation);
                 }
+            }
+            if (snapshotEntry != snapshots.end())
+            {
+                return std::nullopt;
             }
         }
         return table;
