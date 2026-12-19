@@ -1,6 +1,7 @@
 name: One-time OpenEra source import
 
 on:
+  workflow_dispatch:
   push:
     branches: [main]
     paths:
