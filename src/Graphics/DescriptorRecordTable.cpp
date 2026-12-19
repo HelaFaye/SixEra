@@ -31,14 +31,6 @@ DescriptorRecordTable::DescriptorRecordTable(uint32_t slotCount)
     }
 }
 
-uint32_t DescriptorRecordTable::StripeIndex(uint32_t slot) noexcept
-{
-    // Match VIctory's 32-bit multiplicative hash, including unsigned wraparound.
-    constexpr uint32_t kMultiplier = 0x9E37'79B1U;
-    constexpr uint32_t kShift = 32U - 14U;
-    return (slot * kMultiplier) >> kShift;
-}
-
 std::optional<uint64_t> DescriptorRecordTable::Get(uint32_t slot) const noexcept
 {
     if (slot >= m_slotCount)
