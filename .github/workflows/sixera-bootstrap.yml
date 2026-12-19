@@ -36,8 +36,10 @@ jobs:
           # parent 2 while omitting GitHub workflow files from this initial
           # tree; the app integration will add the CI workflow after push.
           git read-tree "$OPEN_ERA_SHA" || exit 1
+          git checkout-index -a -f || exit 1
           git checkout "$GITHUB_SHA" -- AGENTS.md SIXERA-IMPORT-RECEIPT.md docs/SIXERA-PORTING-PLAN.md docs/SIXERA-PORTING-PROGRESS.md docs/PORTING-DECISIONS.md docs/ASSET-POLICY.md docs/HANDOFF-2026-12-19.md || exit 1
           git rm -rq .github/workflows || exit 1
+          rm -f .github/workflows/sixera-bootstrap.yml
           cat > /tmp/sixera-intro.md <<'EOF'
           # SixEra
 
