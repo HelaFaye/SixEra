@@ -111,11 +111,11 @@ Source-side CI diagnosis for Belobug PR #9 is assigned to Engineer 2 but is a se
 
 
 
+
 ## Current submission / descriptor integration status — 2026-12-19
 
-- Engineer 2 scheduler PR #4 is draft at `c0076cea5f30b2b40c56a7ae23d4fa4b7eab5d6b`, has no exact-head CI, and is diverged 35 ahead / 9 behind integration tip `bc02f766a394d08a279e47da3c08aac66004ee44`. Keep it separate and reconcile overlapping docs before base synchronization.
-- Engineer 1 descriptor PR #5 is draft at `519f50e498f912c497be792c49f4e088fbe75382`. It includes native heap tracking, selected descriptor writes, simple/segmented CPU copies and a typed write transaction; command-list lease acquisition and queue/fence retirement remain incomplete.
-- Exact-head run [#50550968114](https://github.com/HelaFaye/SixEra/actions/runs/50550968114) is in progress on `519f50e`: compatibility docs passed; clang-format failed at `ConsoleDevice.cpp:2435` and `:3693`; clang-tidy was skipped; MSVC and Clang-CL are still running.
-- The prior `2b7158a` head exposed MSVC C26415/C26418 and eight formatting diagnostics. `0e52ca5`, `a271235` and `519f50e` target those; the current exact-head build/test result is still pending.
-- Do not claim GPU-safe descriptor lifetime until leases are attached to command-list submission, associated with queue fence points and retained through completion. A post-enqueue signal failure must quarantine resources, not release them.
-- Keep both implementation PRs draft until exact-head CI passes and shared runtime ownership contracts are agreed.
+- Engineer 2 scheduler PR #4 is draft at `59901dd591ee67c6009f136a1ee61d6de5be4fce`, has no exact-head CI and is diverged 35 ahead / 9 behind integration tip `bc02f766a394d08a279e47da3c08aac66004ee44`. Keep it separate and reconcile overlapping docs before base synchronization.
+- Engineer 1 descriptor PR #5 is draft at `1e46970bef73e1aa91f0ffb9f9de7c73bff79387`. It adds root-signature 1.0/1.1/1.2 descriptor-table layout parsing plus graphics/compute root-signature and descriptor-heap binding-state capture, atop native heap/write/copy tracking.
+- Exact-head run [#50551797692](https://github.com/HelaFaye/SixEra/actions/runs/50551797692) on `1e46970` is in progress: compatibility docs passed; clang-format failed at `ConsoleDevice.cpp:1056` and `:1431`; clang-tidy skipped; MSVC and Clang-CL are still building. Previous `b4f86a2` Clang-CL run failed because an obsolete helper overload was unused; `1e46970` removes that overload.
+- Root-table GPU addresses and bound heap identities are captured, but no GPU-handle-to-slot resolver or descriptor `Acquire()` call exists; command-list lease acquisition and queue/fence retirement remain incomplete.
+- Keep both PRs draft until exact-head CI passes and shared runtime ownership contracts are agreed.

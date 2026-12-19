@@ -224,49 +224,52 @@ Source PR #9 is still draft at `b44fefd98c97b6106859ba6e0940248aa2680b31`. Exact
 
 
 
+
 ## Integration-base drift — 2026-12-19
 
-- Integration tip: `bc02f766a394d08a279e47da3c08aac66004ee44`; scheduler branch before this documentation refresh: `c0076cea5f30b2b40c56a7ae23d4fa4b7eab5d6b`.
-- The scheduler branch is 35 commits ahead / 9 behind the current integration branch; merge base remains `1a6170b34add5c65ccaa0e028c467a1f6682b8e7`.
-- The nine integration-only commits change docs, policy and engineering handoffs. Changed paths include `AGENTS.md`, `docs/ENGINE-INTEGRATION.md`, `docs/PORTING-DECISIONS.md`, `docs/SIXERA-PORTING-PLAN.md`, `docs/SIXERA-PORTING-PROGRESS.md`, `docs/VICTORY-FEATURE-PARITY.md`, and both engineer handoffs. No scheduler C++ or scheduler tests appear in the base-only diff.
+- Integration tip: `bc02f766a394d08a279e47da3c08aac66004ee44`; scheduler branch at this docs refresh: `59901dd591ee67c6009f136a1ee61d6de5be4fce`.
+- PR #4 is 35 commits ahead / 9 behind the current integration branch; merge base remains `1a6170b34add5c65ccaa0e028c467a1f6682b8e7`.
+- Nine integration-only commits update docs, policy and engineering handoffs. Changed paths include `AGENTS.md`, `docs/ENGINE-INTEGRATION.md`, `docs/PORTING-DECISIONS.md`, `docs/SIXERA-PORTING-PLAN.md`, `docs/SIXERA-PORTING-PROGRESS.md`, `docs/VICTORY-FEATURE-PARITY.md`, and both engineer handoffs. No scheduler C++ or tests appear in the base-only diff.
 - GitHub reports PR #4 `mergeable_state=dirty`. No merge, rebase, reset, force update or overwrite was performed. Synchronize only after a deliberate three-way reconciliation of shared documentation.
-- PR #4 stays draft and has no exact-head CI.
+- PR #4 remains draft and has no exact-head CI.
 
 
 ## Engineer 1 descriptor implementation — current interface and exact-head CI
 
-Engineer 1's draft [PR #5](https://github.com/HelaFaye/SixEra/pull/5) is at `519f50e498f912c497be792c49f4e088fbe75382` on `feat/descriptor-mirror-runtime-20261219`, based on PR #3 head `3495633fc40acd235141db044571499626d8696d`. It remains open/draft.
+Engineer 1's draft [PR #5](https://github.com/HelaFaye/SixEra/pull/5) is at `1e46970bef73e1aa91f0ffb9f9de7c73bff79387` on `feat/descriptor-mirror-runtime-20261219`, based on PR #3 head `3495633fc40acd235141db044571499626d8696d`. It remains open/draft and clean against its own base.
 
 ### Current implementation coverage
 
 - Descriptor heap creation tracks heap state/CPU-handle ranges and retains native heap/title-allocation lifetime.
-- Selected RTV, SRV, UAV, DSV, sampler and address-based SRV writes execute the native D3D12 operation inside tracker write transactions and publish retained resource references/generations.
-- The typed write path uses `DescriptorNativeWrite` and `DescriptorWriteContext`; `WriteWithContext` executes native writes under the tracker exclusive lock. `ea15348` adds a convenience wrapper and rewrites the call sites.
-- `CopyDescriptorsSimple` uses `CopyFromWith`; general multi-range `DeviceCopyDescriptors` expands ranges into per-slot mappings and uses `CopyBatchWith` for fully tracked copies. It validates matching heap type, source visibility, increment/alignment/bounds; rejects overlap, duplicate destinations and partially tracked cases; locks participating heaps in stable order and publishes copied metadata transactionally.
-- Fail-closed changes reject malformed handles inside tracked heaps and partially tracked copies. Heap close is synchronized with tracker access; `ViewTargets` metadata propagates only for RTV/DSV copies.
-- `0e52ca5` replaces the heap-dedup functor with a generic `noexcept` equality predicate; `a271235`/`519f50e` adjust comparator and write call-site formatting.
-- Microsoft documents equal aggregate source/destination descriptor totals with potentially different range segmentation, matching heap types, non-shader-visible sources, and destinations that may be shader-visible or not: [Copying Descriptors](https://learn.microsoft.com/en-us/windows/win32/direct3d12/copying-descriptors).
+- Selected RTV, SRV, UAV, DSV, sampler and address-based SRV writes execute the native D3D12 operation inside tracker write transactions and publish retained resource references/generations. The typed path uses `DescriptorNativeWrite` and `DescriptorWriteContext`; `WriteWithContext` invokes the native operation while holding the tracker exclusive lock.
+- `CopyDescriptorsSimple` uses `CopyFromWith`; general multi-range `DeviceCopyDescriptors` expands ranges into per-slot mappings and uses `CopyBatchWith` for fully tracked copies. It validates matching heap type, non-shader-visible source, increment/alignment/bounds, rejects overlap, duplicate destinations and partial tracking, locks participating heaps in stable order, and publishes metadata transactionally.
+- Malformed handles inside tracked heaps fail closed; partially tracked copies are rejected; heap close is synchronized with tracker access; `ViewTargets` metadata propagates only for RTV/DSV copies.
+- New root-signature metadata parsing handles descriptor table parameters and ranges for D3D12 root-signature versions 1.0, 1.1 and 1.2. It retains range type, descriptor count, base shader register, register space, table offset and v1.1+ range flags. The `RootSignatureLayout` is stored with the root-signature stand-in and selected for graphics/compute root-signature bindings.
+- Command-list binding state now records graphics/compute root-table GPU addresses, the bound shader-visible CBV/SRV/UAV heap and sampler heap, and removes descriptor-table root arguments when `SetDescriptorHeaps` rebinds heaps. This is root-layout and binding-state capture only: no descriptor-table GPU-handle-to-slot resolver or lease acquisition is yet implemented.
+- `AppendDescriptorRange` is deliberately not `noexcept` because it appends to a vector and can allocate; `b4f86a2` removed the prior termination hazard. Commit `1e46970` removes the now-obsolete tracked-write overload after the context-based helper superseded it.
 
 ### Current exact-head CI
 
-- Exact-head run [#50550968114](https://github.com/HelaFaye/SixEra/actions/runs/50550968114) targets `519f50e...` and is in progress. Compatibility docs passed; clang-format failed with two remaining diagnostics in `ConsoleDevice.cpp` at lines 2435 and 3693; clang-tidy was skipped; MSVC + Core Check and Clang-CL are still building. No test result is available at this checkpoint.
-- The immediately previous run [#50550846554](https://github.com/HelaFaye/SixEra/actions/runs/50550846554) on `a271235...` was cancelled after the branch advanced. The current run is the first validation of `519f50e`.
-- On predecessor `2b7158a`, MSVC failed C26415/C26418 on the custom shared-pointer equality functor and clang-format failed at eight descriptor call sites. The generic `noexcept` predicate and subsequent formatting commits (`0e52ca5`, `a271235`, `519f50e`) target those diagnostics; current-head results are still required.
-- Prior run [#50549877744](https://github.com/HelaFaye/SixEra/actions/runs/50549877744) on `c2e1ad4...` passed Clang-CL build/tests and compatibility docs, but failed MSVC C26440 (missing `noexcept` on its then-current comparator) and clang-format.
-- Earlier errors on `de7ed94` (undeclared D3D12 heap flag in tracker, invalid `std::span::at()`, const resource vector passed to mutable `Publish`) were addressed by `fb1394a` and iterator publication in `7f43b5d`.
+- Exact-head run [#50551797692](https://github.com/HelaFaye/SixEra/actions/runs/50551797692) targets `1e46970...` and is in progress. Compatibility docs passed; clang-format failed at two lines in `ConsoleDevice.cpp` (1056 and 1431); clang-tidy was skipped; MSVC + Core Check and Clang-CL are still building. No exact-head test result is available yet.
+- Run [#50551487885](https://github.com/HelaFaye/SixEra/actions/runs/50551487885) on prior head `b4f86a2...` passed compatibility docs, failed clang-format at 18 locations in `ConsoleDevice.cpp`, and failed Clang-CL because the obsolete `TrackDescriptorWrite` overload was unused (`-Werror,-Wunused-function`). MSVC was still building when the branch advanced. The overload was removed in `1e46970`.
+- Run [#50551378570](https://github.com/HelaFaye/SixEra/actions/runs/50551378570) on `793aecb...` was cancelled as the branch advanced; it had formatter failure and both compiler builds were still running.
+- Earlier errors on `de7ed94` (undeclared D3D12 heap flag in tracker, invalid `std::span::at()`, const resource vector passed to mutable `Publish`) were addressed by `fb1394a` and iterator publication in `7f43b5d`. Comparator warnings were targeted by `0e52ca5`; typed callback helper code came in `2b7158a`/`ea15348`.
 - Keep PR #5 draft until MSVC + Core Check, Clang-CL, tests, clang-format, clang-tidy and compatibility docs all pass on one exact SHA.
 
-### Review hardening item
+### Review hardening and coverage gaps
 
-`WriteWithContext` currently publishes metadata if `nativeWrite == nullptr`; `ExecuteDescriptorWrite` also returns without signaling failure when context/device is null. Current internal tracked writes pass the executor, but a missing callback/context must not be reported as a successful native descriptor write. Reject a null callback or propagate explicit callback success/failure, and add a synthetic callback-before-publication/fail-closed test.
+- `WriteWithContext` currently publishes metadata if `nativeWrite == nullptr`; `ExecuteDescriptorWrite` also no-ops when its context/device is null. Tracked internal call sites pass the executor, but a missing callback/context must not be reported as a successful native descriptor write. Reject null callbacks or propagate explicit callback success/failure; add callback-before-publication and fail-closed tests.
+- `ParseRootSignatureLayout` deserializes the original title blob. `CreateRootSignature` has a fallback that strips console-only root-signature flags before native creation; verify the original blob still deserializes with those private flags, or parse an equivalent sanitized descriptor while preserving range information.
+- The root-signature parser and binding-state additions in `793aecb` have no accompanying new tests in that commit. Add synthetic tests for 1.0/1.1/1.2 range parsing, explicit/APPEND offsets, unbounded ranges, sampler vs CBV/SRV/UAV types, flags, malformed arrays, signature changes and heap-rebind invalidation.
 
 ### Remaining runtime gates
 
-- Current `ConsoleDevice.cpp` has no `DescriptorHeapTracker::Acquire` call; `DescriptorSubmissionLease` is not attached to command-list submission.
+- Current `ConsoleDevice.cpp` contains no `DescriptorHeapTracker::Acquire` call. `DescriptorSubmissionLease` is still not attached to command-list submission.
 - No `DeviceCreateConstantBufferView` shim was found; CBV write coverage remains an audit item.
-- Public root-signature v1.0/v1.1 descriptor-table range/static/volatile parsing, graphics/compute root-table capture and GPU-handle resolution, complete slot-set derivation, actual mirror population/versioning, direct title-memory write-watch and queue/fence lease retirement remain unimplemented.
+- GPU descriptor-table handles are recorded as root arguments, but there is no GPU-handle-to-CPU-slot resolver or expansion of table ranges into exact tracked slot sets. Root-signature range flags are stored but not yet used to govern snapshot/lifetime policy.
+- Actual descriptor mirror population/versioning, direct title-memory descriptor write-watch, pre-submit lease acquisition and queue/fence lease retirement/quarantine remain unimplemented.
 - Extend `CopyBatchWith` tests for invalid bounds/type/source visibility, no partial publication after later invalid mappings, and concurrent opposing multi-heap copies/lock ordering.
-- This is partial native heap/write/copy tracking, not complete descriptor mirroring or GPU-safe submission.
+- This is partial heap/write/copy plus root-layout/binding-state tracking, not complete descriptor mirroring or GPU-safe submission.
 
 ### Scheduler / descriptor adapter contract
 

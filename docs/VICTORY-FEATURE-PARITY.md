@@ -122,7 +122,7 @@ These work packages are separate from OpenEra. The OpenEra main policy and sourc
 |---|---|---|---|
 | [SixEra #1](https://github.com/HelaFaye/SixEra/pull/1) | integration/victory-full-port-20261219 / `1a6170b34add5c65ccaa0e028c467a1f6682b8e7` | OpenEra source import, policy, source pin, full parity plan and delegated handoffs | Exact-head CI [#50536613267](https://github.com/HelaFaye/SixEra/actions/runs/50536613267) passed all four jobs. No full VIctory runtime port in this PR. |
 | [SixEra #2](https://github.com/HelaFaye/SixEra/pull/2) | feat/descriptor-dirty-set-20261219 / 554a9948f2740594c6e01b689a8be1b2d314e88f | Atomic descriptor dirty-slot set | Run 50532841793 passed all four CI jobs. |
-| [SixEra #4](https://github.com/HelaFaye/SixEra/pull/4) | `feat/async-command-submit-20261219` / `c0076cea5f30b2b40c56a7ae23d4fa4b7eab5d6b` | Bounded worker-preparation and FIFO submit primitive | Draft; no exact-head CI; 35 ahead / 9 behind integration; dirty merge state. Not descriptor/fence integrated. |
+| [SixEra #4](https://github.com/HelaFaye/SixEra/pull/4) | `feat/async-command-submit-20261219` / `59901dd591ee67c6009f136a1ee61d6de5be4fce` | Bounded worker-preparation and FIFO submit primitive | Draft; no exact-head CI; 35 ahead / 9 behind integration; dirty merge state. Not descriptor/fence integrated. |
 | [SixEra #3](https://github.com/HelaFaye/SixEra/pull/3) | feat/descriptor-record-table-20261219 / 3495633fc40acd235141db044571499626d8696d | Generation-keyed descriptor records and striped locks | Base for draft PR #5; descriptor implementation remains separate. |
 
 ## Blockers and acceptance gates
@@ -137,11 +137,12 @@ The port is incomplete until every VIctory source module, API, command, title-sp
 
 
 
+
 ## Descriptor and scheduler validation refresh — 2026-12-19
 
 | PR | Exact branch/head | Scope | Verified state |
 |---|---|---|---|
-| [SixEra #4](https://github.com/HelaFaye/SixEra/pull/4) | `feat/async-command-submit-20261219` / `c0076cea5f30b2b40c56a7ae23d4fa4b7eab5d6b` | Bounded worker-preparation and FIFO ordered-submit primitive | Draft; no exact-head checks; integration 9 docs-only commits ahead; branch diverged 35 ahead / 9 behind and is dirty. Not descriptor/fence integrated. |
-| [SixEra #5](https://github.com/HelaFaye/SixEra/pull/5) | `feat/descriptor-mirror-runtime-20261219` / `519f50e498f912c497be792c49f4e088fbe75382` | Native descriptor heap/write/simple and segmented-copy tracking; typed native-write callback; explicit-slot lease primitive | Draft; exact-head run [#50550968114](https://github.com/HelaFaye/SixEra/actions/runs/50550968114) in progress; compatibility docs pass; clang-format fails at two `ConsoleDevice.cpp` locations; MSVC/Clang-CL still building, clang-tidy skipped. |
+| [SixEra #4](https://github.com/HelaFaye/SixEra/pull/4) | `feat/async-command-submit-20261219` / `59901dd591ee67c6009f136a1ee61d6de5be4fce` | Bounded worker-preparation and FIFO ordered-submit primitive | Draft; no exact-head CI; integration 9 documentation-only commits ahead, branch 35 ahead / 9 behind, dirty merge state. Not descriptor/fence integrated. |
+| [SixEra #5](https://github.com/HelaFaye/SixEra/pull/5) | `feat/descriptor-mirror-runtime-20261219` / `1e46970bef73e1aa91f0ffb9f9de7c73bff79387` | Native descriptor heap/write/copy tracking; root-signature 1.0/1.1/1.2 table-layout parsing; graphics/compute root-signature and bound-heap state capture | Draft; exact-head run [#50551797692](https://github.com/HelaFaye/SixEra/actions/runs/50551797692) in progress: docs passed, clang-format failed at two lines, MSVC/Clang-CL still building, clang-tidy skipped. |
 
-PR #5 still lacks CBV mapping, root-signature/range and GPU root-table capture, command-list lease acquisition and queue/fence retirement. A tracked write with a null callback/context must fail closed rather than publish metadata without a native descriptor write.
+Root-table GPU addresses and descriptor heap identities are now tracked, but descriptor slot resolution, lease acquisition from command-list submission, CBV write interception and queue/fence retirement remain incomplete.
