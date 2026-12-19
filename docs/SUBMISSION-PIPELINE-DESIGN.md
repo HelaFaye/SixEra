@@ -53,7 +53,7 @@ The source's performance observations in `docs/findings.md` are Belobug measurem
 ## Initial implementation sequence
 
 - Stage 0: source-to-native crosswalk, ordering/lifetime contract and tests plan (this document).
-- Stage 1: add a host-testable bounded batch/worker/coordinator primitive with count and byte limits, FIFO sequence assignment, bounded producer backpressure, cancellation, exception propagation and deterministic shutdown. Do not integrate it into the console queue yet.
+- Stage 1: **implemented on the scheduler branch; exact-head CI pending** — host-testable bounded batch/worker/coordinator primitive with count and byte limits, FIFO sequence assignment, bounded producer backpressure, cancellation, exception propagation, pre-submit hook seam and deterministic shutdown. It is not integrated into the console queue yet.
 - Stage 2: add per-list operation encoding and host-list replay, with command-call coverage tests and call-time argument ownership.
 - Stage 3: connect a per-D3D12-queue lane; sequence execute/wait/signal/present consistently and hold resource ownership through fence retirement.
 - Stage 4: integrate Engineer 1's agreed pre-submit hook, then test the combined descriptor/scheduler boundary. Avoid shared `ConsoleDevice.cpp` edits before that agreement.
