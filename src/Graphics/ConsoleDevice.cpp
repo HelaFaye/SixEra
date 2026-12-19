@@ -589,6 +589,8 @@ struct DescriptorTableSlotRange
 {
     uint32_t FirstSlot = 0;
     uint32_t Count = 0;
+    UINT Flags = D3D12_DESCRIPTOR_RANGE_FLAG_NONE;
+    std::vector<uint64_t> InitialGenerations;
 };
 
 struct BoundDescriptorTable
@@ -635,7 +637,7 @@ bool AppendDescriptorRange(RootParameterLayout& parameter, const Range& range, u
         return false;
     }
 
-    UINT flags = D3D12_DESCRIPTOR_RANGE_FLAG_NONE;
+    UINT flags = D3D12_DESCRIPTOR_RANGE_FLAG_DESCRIPTORS_VOLATILE | D3D12_DESCRIPTOR_RANGE_FLAG_DATA_VOLATILE;
     if constexpr (requires { range.Flags; })
     {
         flags = static_cast<UINT>(range.Flags);
@@ -776,6 +778,7 @@ std::optional<DescriptorSubmissionLease> ListBindings::PrepareDescriptorLease() 
     try
     {
         std::vector<DescriptorHeapRange> ranges;
+        std::vector<std::optional<uint64_t>> expectedGenerations;
         const auto appendTables = [&](const RootTableBindingState& state)
         {
             if (state.LayoutUnavailable)
@@ -816,6 +819,24 @@ std::optional<DescriptorSubmissionLease> ListBindings::PrepareDescriptorLease() 
                     for (const DescriptorTableSlotRange& range : table->second.Ranges)
                     {
                         ranges.push_back(DescriptorHeapRange{table->second.Heap, range.FirstSlot, range.Count});
+                        if (range.InitialGenerations.empty())
+                        {
+                            for (uint32_t offset = 0; offset < range.Count; ++offset)
+                            {
+                                expectedGenerations.emplace_back(std::nullopt);
+                            }
+                        }
+                        else
+                        {
+                            if (range.InitialGenerations.size() != range.Count)
+                            {
+                                return false;
+                            }
+                            for (const uint64_t generation : range.InitialGenerations)
+                            {
+                                expectedGenerations.emplace_back(generation);
+                            }
+                        }
                     }
                 }
                 ++parameterIndex;
@@ -828,7 +849,21 @@ std::optional<DescriptorSubmissionLease> ListBindings::PrepareDescriptorLease() 
         {
             return std::nullopt;
         }
-        return DescriptorHeapTracker::AcquireRanges(ranges);
+        auto lease = DescriptorHeapTracker::AcquireRanges(ranges);
+        if (!lease || lease->SlotCount() != expectedGenerations.size())
+        {
+            return std::nullopt;
+        }
+
+        const auto snapshots = lease->Slots();
+        for (size_t index = 0; index < expectedGenerations.size(); ++index)
+        {
+            if (expectedGenerations[index] && snapshots[index].Generation != *expectedGenerations[index])
+            {
+                return std::nullopt;
+            }
+        }
+        return lease;
     }
     catch (...)
     {
@@ -1598,7 +1633,25 @@ std::optional<BoundDescriptorTable> ResolveDescriptorTable(const RootParameterLa
             DescriptorTableSlotRange slotRange{};
             slotRange.FirstSlot = static_cast<uint32_t>(first);
             slotRange.Count = static_cast<uint32_t>(count);
-            table.Ranges.push_back(slotRange);
+            slotRange.Flags = range.Flags;
+            if ((range.Flags & D3D12_DESCRIPTOR_RANGE_FLAG_DESCRIPTORS_VOLATILE) == 0)
+            {
+                auto initial = heap->SnapshotRange(slotRange.FirstSlot, slotRange.Count);
+                if (!initial)
+                {
+                    return std::nullopt;
+                }
+                slotRange.InitialGenerations.reserve(initial->size());
+                for (const DescriptorSlotSnapshot& snapshot : *initial)
+                {
+                    if (!snapshot.Valid)
+                    {
+                        return std::nullopt;
+                    }
+                    slotRange.InitialGenerations.push_back(snapshot.Generation);
+                }
+            }
+            table.Ranges.push_back(std::move(slotRange));
         }
         if (table.Ranges.empty())
         {
