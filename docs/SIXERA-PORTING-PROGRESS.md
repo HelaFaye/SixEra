@@ -1,6 +1,6 @@
 # SixEra porting progress
 
-Last updated: 2026-12-19 (Engineer 2 active-work snapshot)
+Last updated: 2026-12-19 (Engineer 2 draft PR snapshot)
 
 ## Mission and architecture
 
@@ -33,10 +33,12 @@ All three SixEra PRs are currently open drafts and reported mergeable. Keep the 
 
 ## Engineer 2 active workstream
 
-- Scheduler branch: `feat/async-command-submit-20261219`, created from integration head `1a6170b34add5c65ccaa0e028c467a1f6682b8e7` (not Engineer 1's descriptor branch). Initial design commit: `475c7cbc4dfc59520ba13a2c76ca3099bac1badd` (`docs: map native submission pipeline design`).
-- Design/source mapping: `docs/SUBMISSION-PIPELINE-DESIGN.md`. Native baseline confirms list methods currently call host D3D12 list methods on title threads; queue Execute/Signal/Wait forward directly; `TaskQueue` is a GDK API queue with no suitable byte-bounded GPU scheduling contract.
-- VIctory's `thin.rs` and `queue/behind.rs` behaviour is mapped to a native design. SixEra deliberately requires stronger count-and-byte bounds than the source's dynamic recording/chunk ready queues. This is design work only: no native scheduler or list recorder is wired yet.
-- Engineer 1's descriptor pre-submit API is not yet agreed. No shared `ConsoleDevice.cpp` or descriptor files have been changed on the scheduler branch.
+- Scheduler branch: `feat/async-command-submit-20261219`, created from integration head `1a6170b34add5c65ccaa0e028c467a1f6682b8e7` (not Engineer 1's descriptor branch). Draft [PR #4](https://github.com/HelaFaye/SixEra/pull/4) targets the integration branch.
+- Design/source map: `docs/SUBMISSION-PIPELINE-DESIGN.md`, commit `475c7cbc4dfc59520ba13a2c76ca3099bac1badd`. The native baseline is synchronous at list methods and queue Execute/Signal/Wait; the GDK `TaskQueue` is not suitable as a GPU scheduler.
+- Initial native primitive now exists in `src/Graphics/SubmissionScheduler.h/.cpp`, registered in Graphics CMake. It bounds outstanding batches and retained bytes, provides parallel preparation, per-instance FIFO sequence submission, an injected pre-submit hook, explicit cancel/failure outcomes, and drain/cancel shutdown. Synthetic tests are registered in `tests/SubmissionSchedulerTests.cpp`.
+- Exact VIctory source mapping and GPL-3.0-or-later notices are in the scheduler header/implementation. SixEra requires both batch-count and retained-byte limits rather than transplanting VIctory's dynamically growing chunk/ready queues.
+- Scope remains partial: no list method recording/replay yet; no `ConsoleDevice.cpp` changes; no D3D12 queue/fence adapter or fence-safe retirement; Engineer 1's actual descriptor hook signature/lifetime contract is still pending. This is a scheduling primitive, not a finished GPU submit pipeline.
+- Windows exact-head CI is pending after the latest source/test/doc updates. Do not claim the scheduler tests or Windows builds pass until the final branch-head run completes.
 
 ## Delegated ownership
 
