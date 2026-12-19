@@ -1,6 +1,6 @@
 # SixEra porting progress
 
-Last updated: 2026-12-19 (delegated-work snapshot)
+Last updated: 2026-12-19 (Engineer 2 active-work snapshot)
 
 ## Mission and architecture
 
@@ -20,7 +20,7 @@ OpenEra remains a separate general GameCore project governed by its original `CO
 
 | PR | Branch / exact head | Scope | Exact-head CI |
 |---|---|---|---|
-| [#1](https://github.com/HelaFaye/SixEra/pull/1) | `integration/victory-full-port-20261219` / current branch tip (docs-only updates after `f4387dd...`) | OpenEra ancestry, policies, VIctory pin, parity inventory and engineer handoffs | Last fully completed validation on `f4387dd...`: [#50535541057](https://github.com/HelaFaye/SixEra/actions/runs/50535541057), all four jobs passed. Docs-only update at `98dfbb4...` had [#50536443247](https://github.com/HelaFaye/SixEra/actions/runs/50536443247) in progress before this final docs consolidation; validate the resulting branch tip as well. |
+| [#1](https://github.com/HelaFaye/SixEra/pull/1) | `integration/victory-full-port-20261219` / `1a6170b34add5c65ccaa0e028c467a1f6682b8e7` | OpenEra ancestry, policies, VIctory pin, parity inventory and engineer handoffs | Exact-head run [#50536613267](https://github.com/HelaFaye/SixEra/actions/runs/50536613267): all four jobs passed (MSVC + Core Check, Clang-CL, clang-format/clang-tidy, compatibility docs). |
 | [#2](https://github.com/HelaFaye/SixEra/pull/2) | `feat/descriptor-dirty-set-20261219` / `554a9948f2740594c6e01b689a8be1b2d314e88f` | Atomic dirty-slot bitmap and synthetic concurrency/bounds tests | [#50532841793](https://github.com/HelaFaye/SixEra/actions/runs/50532841793): all four jobs passed. |
 | [#3](https://github.com/HelaFaye/SixEra/pull/3) | `feat/descriptor-record-table-20261219` / `3495633fc40acd235141db044571499626d8696d` | Generation-keyed descriptor records and 16,384 striped locks | [#50533414407](https://github.com/HelaFaye/SixEra/actions/runs/50533414407): all four jobs passed. |
 
@@ -29,7 +29,14 @@ All three SixEra PRs are currently open drafts and reported mergeable. Keep the 
 ## Cross-repository handoff state
 
 - OpenEra boundary handoff: [PR #25](https://github.com/HelaFaye/OpenEra/pull/25), currently open/draft/mergeable. Its latest update has CI run [#50535088710](https://github.com/HelaFaye/OpenEra/actions/runs/50535088710); at the last inspection clang-format/clang-tidy and compatibility-doc jobs were green, while MSVC and Clang-CL were still running. OpenEra's original contribution policy remains unchanged.
-- Belobug source handoff: [PR #9](https://github.com/HelaFaye/Belobug-HUD-Audit-Handoff/pull/9), current head `b0ec9b8bbae497db1fb17754c28e98fe907f3cb6`. Exact-head workflow [#50535652005](https://github.com/HelaFaye/Belobug-HUD-Audit-Handoff/actions/runs/50535652005) failed Default tests, Diagnostics tests, Clippy and aggregate `check`; prior runs [#50535555013](https://github.com/HelaFaye/Belobug-HUD-Audit-Handoff/actions/runs/50535555013), #50534044666, #50533747359 and #50530906986 fail the same job set. Connected log downloads returned `BlobNotFound`; root cause remains unknown. Engineer 2 owns source reproduction/triage.
+- Belobug source handoff: [PR #9](https://github.com/HelaFaye/Belobug-HUD-Audit-Handoff/pull/9), draft at exact head `9e90a12d19593aa3c9e46ec1de3982dc1aa66ca7`. Authenticated UI inspection of [#50535652005](https://github.com/HelaFaye/Belobug-HUD-Audit-Handoff/actions/runs/50535652005) on the previous head and [#50536484484](https://github.com/HelaFaye/Belobug-HUD-Audit-Handoff/actions/runs/50536484484) on the current head confirmed all four jobs were blocked before runner allocation by the same GitHub Actions billing/spending-limit annotation. No runner steps ran and no source gate executed. The older observed runs have the same four-job failure pattern in metadata, but their annotations were not individually verified. Source report updated in the PR branch; keep PR #9 draft until billing is fixed and all source gates run.
+
+## Engineer 2 active workstream
+
+- Scheduler branch: `feat/async-command-submit-20261219`, created from integration head `1a6170b34add5c65ccaa0e028c467a1f6682b8e7` (not Engineer 1's descriptor branch). Initial design commit: `475c7cbc4dfc59520ba13a2c76ca3099bac1badd` (`docs: map native submission pipeline design`).
+- Design/source mapping: `docs/SUBMISSION-PIPELINE-DESIGN.md`. Native baseline confirms list methods currently call host D3D12 list methods on title threads; queue Execute/Signal/Wait forward directly; `TaskQueue` is a GDK API queue with no suitable byte-bounded GPU scheduling contract.
+- VIctory's `thin.rs` and `queue/behind.rs` behaviour is mapped to a native design. SixEra deliberately requires stronger count-and-byte bounds than the source's dynamic recording/chunk ready queues. This is design work only: no native scheduler or list recorder is wired yet.
+- Engineer 1's descriptor pre-submit API is not yet agreed. No shared `ConsoleDevice.cpp` or descriptor files have been changed on the scheduler branch.
 
 ## Delegated ownership
 
@@ -62,7 +69,7 @@ Engineer 1 owns the descriptor synchronization hook and descriptor state contrac
 - Belobug identifies `crates/victory-formats/src/bcpack-tables.bin` (77,982 bytes) as outside its repository licence. Do not copy, redistribute or link it into SixEra absent separate permission or a lawful replacement.
 - Do not commit game executables, assets, shader dumps, memory dumps, screenshots, proprietary binaries, private SDK material, firmware, keys or certificates.
 - FSR runtime binaries remain external unless redistribution rights are separately verified.
-- SixEra's title-specific work does not relax OpenEra's original clean-room rules. No blanket backport is authorized.
+- SixEra's title-specific work does not relax OpenEra's original clean-room rules. A backport to `HelaFaye/OpenEra` is allowed only after a separate per-change review against its unchanged original `CONTRIBUTING.md`; a compatible licence alone is insufficient. Facts/API behaviour must be grounded in public documentation or observations from titles the contributor owns, and undocumented console layouts must not be copied from VIctory/Belobug or another reverse-engineering project. Until proven compliant, keep SixEra work SixEra-only.
 
 ## Verification limits
 
@@ -77,9 +84,9 @@ Engineer 1 owns the descriptor synchronization hook and descriptor state contrac
 
 1. Maintainers review PR #1, then PR #2, then PR #3, preserving the stacked dependency.
 2. Engineer 1 develops the descriptor integration successor on top of PR #3 without rewriting the prior branches.
-3. Engineer 2 develops the submission pipeline from the integration branch in parallel; synchronize its pre-submit contract with Engineer 1.
+3. Engineer 2 develops the submission pipeline on `feat/async-command-submit-20261219`, based on the integration head; synchronize its pre-submit contract with Engineer 1 before common runtime edits.
 4. Merge the two new runtime paths only after individual exact-head CI is green and combined descriptor/queue/fence/lifetime tests pass.
-5. Keep Belobug PR #9 open until Engineer 2/source maintainers diagnose the repeated failures and the source checks pass.
+5. Keep Belobug PR #9 draft until the GitHub Actions billing/spending-limit block is resolved and source maintainers can run and pass all required source checks.
 6. Update the parity matrix for every port. Never equate host CI with GTA VI verification or measured performance.
 
 ## Next milestones after these two work packages
