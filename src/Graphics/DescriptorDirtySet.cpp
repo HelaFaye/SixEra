@@ -1,7 +1,5 @@
 #include "Graphics/DescriptorDirtySet.h"
 
-#include <bit>
-#include <utility>
 
 namespace OpenEra::Graphics
 {
@@ -60,7 +58,7 @@ void DescriptorDirtySet::Append(uint32_t word, uint64_t bits, std::vector<uint32
 std::vector<uint32_t> DescriptorDirtySet::All(uint64_t mask) const
 {
     std::vector<uint32_t> slots;
-    for (std::size_t word = 0; word < m_wordCount; ++word)
+    for (uint32_t word = 0; word < m_wordCount; ++word)
     {
         const uint64_t bits = m_words.at(word).load(std::memory_order_acquire) & mask;
         Append(word, bits, slots);
