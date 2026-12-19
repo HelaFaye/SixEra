@@ -145,3 +145,13 @@ The current source boundary is `QueueExecuteCommandLists` (around line 6058), wi
 The scheduler implementation must preflight and merge all leases before native execution, reserve pending-retention capacity before the call, and skip both native execution and the CPU-write post-loop if preparation fails. After native execution, retain the lease in queue-owned pending state; on a successful same-queue fence signal, bind pending leases to that fence/value. Release only after completion. Failed signal/device-removal paths quarantine rather than release. A batch with no subsequent signal remains retained until a proven-safe teardown. Keep queue execution/signal bookkeeping serialized per queue, and keep distinct retirement state per queue.
 
 Unresolved descriptor-side cases: `RootSignatureLayout` does not yet preserve `D3D12_ROOT_SIGNATURE_FLAGS`, so direct heap indexing is not safely handled; descriptor-range volatility flags are stored but not yet enforced; mirror descriptor contents and direct title-memory writes are not yet represented. The current exact-head [workflow #50554433387](https://github.com/HelaFaye/SixEra/actions/runs/50554433387) has Compatibility docs passing while the three other jobs are running.
+
+## Descriptor lease checkpoint — 69422f52eb9078619127de2faae47d5d862608e2
+
+PR #5 current head [69422f52eb9078619127de2faae47d5d862608e2](https://github.com/HelaFaye/SixEra/commit/69422f52eb9078619127de2faae47d5d862608e2); exact-head [workflow #50555242433](https://github.com/HelaFaye/SixEra/actions/runs/50555242433) has compatibility docs passing with compiler/test and format/tidy pending.
+
+The descriptor side preserves root-signature flags, rejects directly indexed root-signature modes and unparsed non-null layouts, and prepares move-only leases across graphics/compute root-table ranges. AcquireRanges takes coherent multi-heap snapshots, using the same shared_ptr::owner_before order as the multi-heap copy transaction. The lease remains unattached to any queue.
+
+Engineer 2 owns the existing common QueueExecuteCommandLists pre-submit and QueueSignal fence path: preflight and merge before native execute, reserve retention before native execution, attach to same-queue fence values, retire after completion, and quarantine on uncertainty. No queue changes have been made yet.
+
+Remaining descriptor work: enforce range volatility semantics, populate opaque mirror descriptor bytes/versioning, observe direct title-memory writes, and add runtime integration tests. Direct heap indexing stays disabled until its lifetime policy is proven.

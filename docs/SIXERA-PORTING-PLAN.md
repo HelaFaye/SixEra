@@ -147,3 +147,11 @@ Next owner split:
 - Engineer 2: integrate `PrepareDescriptorLease` at the queue pre-submit boundary, merge one lease across each submitted list batch, retain it across the matching queue/fence signal, retire only after completion, and quarantine on failed signals/device removal. No shared queue integration has been changed yet.
 
 PR #5 is not full descriptor parity. It must stay draft until the descriptor mirror, title-memory write path, scheduler lifecycle, exact-head CI and Windows integration evidence are complete.
+
+### Descriptor runtime checkpoint — 69422f52eb9078619127de2faae47d5d862608e2
+
+PR #5 is at [69422f52eb9078619127de2faae47d5d862608e2](https://github.com/HelaFaye/SixEra/commit/69422f52eb9078619127de2faae47d5d862608e2) and remains draft. It now captures root-signature flags and rejects directly indexed heap modes at lease preparation; unknown/unparsed non-null layouts also fail closed. Root-table bindings are translated into tracker ranges and collected using AcquireRanges, which acquires unique heaps in the same owner_before ordering as multi-heap copy batches and captures a coherent multi-heap slot snapshot. Exact-head [workflow #50555242433](https://github.com/HelaFaye/SixEra/actions/runs/50555242433) has Compatibility docs passing while the two compiler/test jobs and format/tidy are running.
+
+Next descriptor tasks for Engineer 1: enforce root descriptor-range volatility/data flags; define and implement opaque mirror descriptor storage/population/versioning; detect direct title-memory writes; add parser/table/lease tests including direct-index rejection and volatility behavior; add Windows native descriptor integration evidence. Do not re-enable direct heap indexing without an explicit lifetime/retirement strategy.
+
+Engineer 2 remains responsible for inserting PrepareDescriptorLease before native ExecuteCommandLists, combining leases across command-list batches, queue-ordered fence association, completion-based retirement and quarantine on failed signal/device removal. That scheduler path is not yet implemented. PR #5 is not full descriptor parity.

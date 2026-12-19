@@ -186,3 +186,18 @@ Next:
 5. Add versioned root-signature parser/table-resolution tests and Windows integration coverage for native descriptors and table lifetime.
 
 Do not change `QueueExecuteCommandLists`/queue-fence integration; Engineer 2 owns that boundary. No runtime/title compatibility claim.
+
+### Current descriptor checkpoint — 69422f52eb9078619127de2faae47d5d862608e2
+
+PR #5 current head [69422f52eb9078619127de2faae47d5d862608e2](https://github.com/HelaFaye/SixEra/commit/69422f52eb9078619127de2faae47d5d862608e2); exact-head [workflow #50555242433](https://github.com/HelaFaye/SixEra/actions/runs/50555242433) is running (Compatibility docs passed; compiler/test and format/tidy pending).
+
+Root-signature versions 1.0/1.1/1.2 are copied into owned layouts including root flags, parameter types/visibility and descriptor-range type/count/register/space/flags/offset. Graphics/compute command-list state captures root signatures, descriptor heaps and root-table GPU handles. Tracker resolution checks base, increment, type, shader-visible flag and usable capacity. PrepareDescriptorLease rejects missing/unparsed layouts and direct heap-indexing flags, then captures all table ranges through one coherent multi-heap AcquireRanges snapshot. Multi-heap acquisition uses the same owner_before comparator/order as copy-batch locking.
+
+Next:
+1. Implement descriptor-range volatility semantics and tests; flags are captured but not enforced.
+2. Implement opaque mirror descriptor storage/population/versioning and define how snapshots map to backend descriptor bytes.
+3. Detect direct title-memory writes into descriptor heaps; existing API-call hooks alone do not cover arbitrary writes.
+4. Add parser, table-binding and lease integration tests, including direct-index rejection.
+5. Keep direct heap indexing disabled until a sound per-heap lifetime and queue-retirement policy exists.
+
+Engineer 2 owns QueueExecuteCommandLists/QueueSignal lease attachment and retirement. No queue integration or runtime/title claim is complete.

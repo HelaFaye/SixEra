@@ -135,3 +135,18 @@ Required scheduler sequence:
 `ExecuteCommandLists` returns `void`; there is no HRESULT to treat as completion. Preflight must happen before that call. The current CPU-write mirror loop is after execution and must be skipped with any rejected batch. Engineer 1 owns descriptor validation/snapshots; Engineer 2 owns queue serialization, retention, fence association, retirement, and failure quarantine.
 
 Do not claim this is implemented until the queue wrapper actually retains the lease and exact-head CI/tests cover normal completion, failed signal, multi-list batches, multiple queues and teardown.
+
+## Descriptor lease API update — 69422f52eb9078619127de2faae47d5d862608e2
+
+Engineer 1's draft [PR #5](https://github.com/HelaFaye/SixEra/pull/5) is at [69422f52eb9078619127de2faae47d5d862608e2](https://github.com/HelaFaye/SixEra/commit/69422f52eb9078619127de2faae47d5d862608e2). It now includes the descriptor-side PrepareDescriptorLease and AcquireRanges APIs. Exact-head [workflow #50555242433](https://github.com/HelaFaye/SixEra/actions/runs/50555242433) is in progress; Compatibility docs passed while both compiler/test jobs and format/tidy are running.
+
+The API returns one move-only lease per list. It validates resolved graphics/compute descriptor tables, rejects unparsed root signatures and direct heap-indexing flags, and captures all referenced slots in a coherent snapshot. The multi-heap acquire uses the same shared_ptr::owner_before ordering as the copy-batch path; no heap locks remain held when preparation returns.
+
+Your owned source boundary remains unchanged:
+- QueueExecuteCommandLists around src/Graphics/ConsoleDevice.cpp:6058–6096.
+- QueueExecuteCommandListsConsole around 6100–6105 delegates to the common wrapper; do not integrate twice.
+- QueueSignal around 6108 issues the same-queue fence signal and updates the stand-in fence state.
+
+Required sequence remains preflight all list leases and merge them before native execution; reserve queue retention before executing; skip the native batch and post-submit CPU-write loop if preparation fails; after execute retain the lease pending; attach pending leases to the next successful same-queue fence value; retire only after completion; quarantine after failed signal/device removal. Serialize execute/signal bookkeeping per queue and retain independently for every queue. ExecuteCommandLists returns void, so it is not a completion signal.
+
+Directly indexed heap signatures are rejected on the descriptor side until a safe retention policy is available. Engineer 2 must not assume direct heap indexing is covered by the current lease.
