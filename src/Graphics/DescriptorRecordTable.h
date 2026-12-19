@@ -27,6 +27,7 @@ public:
         SlotGuard& operator=(const SlotGuard&) = delete;
         SlotGuard(SlotGuard&&) noexcept = default;
         SlotGuard& operator=(SlotGuard&&) noexcept = default;
+        ~SlotGuard() = default;
 
         // The per-slot key, loaded atomically. Zero can be used as an empty
         // record key; callers choose the key encoding.
@@ -47,6 +48,9 @@ public:
 
     DescriptorRecordTable(const DescriptorRecordTable&) = delete;
     DescriptorRecordTable& operator=(const DescriptorRecordTable&) = delete;
+    DescriptorRecordTable(DescriptorRecordTable&&) = delete;
+    DescriptorRecordTable& operator=(DescriptorRecordTable&&) = delete;
+    ~DescriptorRecordTable() = default;
 
     // Lock-free atomic lookup for fast-path checks. A record may change
     // immediately after this read; acquire Lock(slot) and recheck before

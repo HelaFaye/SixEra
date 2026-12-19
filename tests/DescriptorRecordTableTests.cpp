@@ -74,11 +74,11 @@ TEST_CASE("Descriptor records use independent slots", "[graphics][descriptors]")
     {
         auto guard = records.Lock(slot);
         REQUIRE(guard);
-        guard->Set((static_cast<uint64_t>(slot) + 1) << 32 | slot);
+        guard->Set(((static_cast<uint64_t>(slot) + 1) << 32) | slot);
     }
 
     for (uint32_t slot = 0; slot < records.Size(); ++slot)
     {
-        CHECK(records.Get(slot) == ((static_cast<uint64_t>(slot) + 1) << 32 | slot));
+        CHECK(records.Get(slot) == (((static_cast<uint64_t>(slot) + 1) << 32) | slot));
     }
 }

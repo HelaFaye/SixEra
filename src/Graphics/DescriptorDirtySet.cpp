@@ -49,7 +49,7 @@ void DescriptorDirtySet::Append(uint32_t word, uint64_t bits, std::vector<uint32
             first >>= 1;
             ++bit;
         }
-        slots.push_back(word * 64U + bit);
+        slots.push_back((word * 64U) + bit);
         bits &= bits - 1;
     }
 }
@@ -83,7 +83,7 @@ std::vector<uint32_t> DescriptorDirtySet::Part(uint32_t parts, uint32_t part) co
 std::vector<uint32_t> DescriptorDirtySet::Take()
 {
     std::vector<uint32_t> slots;
-    for (std::size_t word = 0; word < m_wordCount; ++word)
+    for (uint32_t word = 0; word < m_wordCount; ++word)
     {
         const uint64_t bits = m_words.at(word).exchange(0, std::memory_order_acq_rel);
         Append(word, bits, slots);
