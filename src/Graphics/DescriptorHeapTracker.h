@@ -1,8 +1,5 @@
 #pragma once
 
-#include "Graphics/DescriptorDirtySet.h"
-#include "Graphics/DescriptorRecordTable.h"
-
 #include <atomic>
 #include <cstddef>
 #include <cstdint>
@@ -10,6 +7,9 @@
 #include <optional>
 #include <span>
 #include <vector>
+
+#include "Graphics/DescriptorDirtySet.h"
+#include "Graphics/DescriptorRecordTable.h"
 
 namespace OpenEra::Graphics
 {

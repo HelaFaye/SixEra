@@ -1,12 +1,13 @@
-#include "Graphics/DescriptorHeapTracker.h"
-
 #include <array>
 #include <atomic>
-#include <catch2/catch_test_macros.hpp>
 #include <cstdint>
 #include <memory>
 #include <thread>
 #include <vector>
+
+#include <catch2/catch_test_macros.hpp>
+
+#include "Graphics/DescriptorHeapTracker.h"
 
 using OpenEra::Graphics::DescriptorHeapInfo;
 using OpenEra::Graphics::DescriptorHeapTracker;
