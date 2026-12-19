@@ -512,8 +512,8 @@ std::optional<DescriptorSubmissionLease> DescriptorHeapTracker::Acquire(std::spa
     return lease;
 }
 
-std::optional<DescriptorSubmissionLease> DescriptorHeapTracker::AcquireRange(
-    uint32_t start, uint32_t count) const noexcept
+std::optional<DescriptorSubmissionLease> DescriptorHeapTracker::AcquireRange(uint32_t start,
+                                                                             uint32_t count) const noexcept
 {
     try
     {
