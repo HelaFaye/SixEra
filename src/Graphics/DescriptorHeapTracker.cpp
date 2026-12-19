@@ -514,40 +514,94 @@ std::optional<DescriptorSubmissionLease> DescriptorHeapTracker::Acquire(std::spa
 }
 
 std::optional<DescriptorSubmissionLease> DescriptorHeapTracker::AcquireRange(uint32_t start,
-                                                                             uint32_t count) const noexcept
+                                                                                           uint32_t count) const noexcept
 {
-    if (m_closed.load(std::memory_order_acquire) || m_poisoned.load(std::memory_order_acquire) || start > Size() ||
-        count > Size() - start)
-    {
-        return std::nullopt;
-    }
-
-    DescriptorSubmissionLease lease;
     try
     {
-        const std::shared_lock access(m_access);
-        if (m_closed.load(std::memory_order_acquire) || m_poisoned.load(std::memory_order_acquire))
-        {
-            return std::nullopt;
-        }
-
-        lease.m_heaps.push_back(shared_from_this());
-        lease.m_slots.reserve(count);
-        for (uint32_t offset = 0; offset < count; ++offset)
-        {
-            auto snapshot = SnapshotOne(start + offset, false);
-            if (!snapshot)
-            {
-                return std::nullopt;
-            }
-            lease.m_slots.push_back(std::move(*snapshot));
-        }
+        const DescriptorHeapRange range{shared_from_this(), start, count};
+        return AcquireRanges(std::span<const DescriptorHeapRange>(&range, 1));
     }
     catch (...)
     {
         return std::nullopt;
     }
-    return lease;
+}
+
+std::optional<DescriptorSubmissionLease> DescriptorHeapTracker::AcquireRanges(
+    std::span<const DescriptorHeapRange> ranges) noexcept
+{
+    try
+    {
+        std::vector<std::shared_ptr<const DescriptorHeapTracker>> heaps;
+        heaps.reserve(ranges.size());
+        size_t totalSlots = 0;
+        for (const DescriptorHeapRange& range : ranges)
+        {
+            if (range.Heap == nullptr || range.Count == 0 || range.Start > range.Heap->Size() ||
+                range.Count > range.Heap->Size() - range.Start ||
+                range.Count > std::numeric_limits<size_t>::max() - totalSlots)
+            {
+                return std::nullopt;
+            }
+            totalSlots += range.Count;
+            heaps.push_back(range.Heap);
+        }
+
+        const auto lessHeap = [](const auto& left, const auto& right) noexcept
+        {
+            return std::less<const DescriptorHeapTracker*>{}(left.get(), right.get());
+        };
+        const auto sameHeap = [](const auto& left, const auto& right) noexcept
+        {
+            return left.get() == right.get();
+        };
+        std::ranges::sort(heaps, lessHeap);
+        heaps.erase(std::unique(heaps.begin(), heaps.end(), sameHeap), heaps.end());
+
+        std::vector<std::shared_lock<std::shared_mutex>> locks;
+        locks.reserve(heaps.size());
+        for (const auto& heap : heaps)
+        {
+            if (heap->IsClosed() || heap->IsPoisoned())
+            {
+                return std::nullopt;
+            }
+            locks.emplace_back(heap->m_access, std::defer_lock);
+        }
+        for (auto& lock : locks)
+        {
+            lock.lock();
+        }
+        for (const auto& heap : heaps)
+        {
+            if (heap->IsClosed() || heap->IsPoisoned())
+            {
+                return std::nullopt;
+            }
+        }
+
+        DescriptorSubmissionLease lease;
+        lease.m_heaps.reserve(heaps.size());
+        lease.m_heaps.insert(lease.m_heaps.end(), heaps.begin(), heaps.end());
+        lease.m_slots.reserve(totalSlots);
+        for (const DescriptorHeapRange& range : ranges)
+        {
+            for (uint32_t offset = 0; offset < range.Count; ++offset)
+            {
+                auto snapshot = range.Heap->SnapshotOne(range.Start + offset, false);
+                if (!snapshot)
+                {
+                    return std::nullopt;
+                }
+                lease.m_slots.push_back(std::move(*snapshot));
+            }
+        }
+        return lease;
+    }
+    catch (...)
+    {
+        return std::nullopt;
+    }
 }
 
 std::vector<DescriptorSlotSnapshot> DescriptorHeapTracker::TakeDirty() noexcept

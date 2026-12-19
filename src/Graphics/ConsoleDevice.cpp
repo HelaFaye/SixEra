@@ -752,33 +752,59 @@ struct ListBindings
 
 std::optional<DescriptorSubmissionLease> ListBindings::PrepareDescriptorLease() const noexcept
 {
-    DescriptorSubmissionLease lease;
-    const auto appendTables = [&](const std::map<uint32_t, BoundDescriptorTable>& tables) noexcept
+    try
     {
-        for (const auto& [parameter, table] : tables)
+        std::vector<DescriptorHeapRange> ranges;
+        const auto appendTables = [&](const RootArguments& arguments,
+                                      const std::shared_ptr<const RootSignatureLayout>& layout,
+                                      const std::map<uint32_t, BoundDescriptorTable>& tables)
         {
-            static_cast<void>(parameter);
-            if (table.Heap == nullptr || table.Ranges.empty())
+            if (layout == nullptr)
             {
-                return false;
-            }
-            for (const DescriptorTableSlotRange& range : table.Ranges)
-            {
-                auto part = table.Heap->AcquireRange(range.FirstSlot, range.Count);
-                if (!part || !lease.Merge(std::move(*part)))
+                for (const auto& [parameter, argument] : arguments)
                 {
-                    return false;
+                    static_cast<void>(parameter);
+                    if (argument.Address != 0)
+                    {
+                        return false;
+                    }
                 }
+                return tables.empty();
             }
-        }
-        return true;
-    };
 
-    if (!appendTables(GraphicsTables) || !appendTables(ComputeTables))
+            uint32_t parameterIndex = 0;
+            for (const RootParameterLayout& parameter : layout->Parameters)
+            {
+                if (parameter.Type == D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE)
+                {
+                    const auto argument = arguments.find(parameterIndex);
+                    const auto table = tables.find(parameterIndex);
+                    if (argument == arguments.end() || argument->second.Address == 0 || table == tables.end() ||
+                        table->second.Heap == nullptr || table->second.Ranges.empty())
+                    {
+                        return false;
+                    }
+                    for (const DescriptorTableSlotRange& range : table->second.Ranges)
+                    {
+                        ranges.push_back(DescriptorHeapRange{table->second.Heap, range.FirstSlot, range.Count});
+                    }
+                }
+                ++parameterIndex;
+            }
+            return true;
+        };
+
+        if (!appendTables(Graphics, GraphicsLayout, GraphicsTables) ||
+            !appendTables(Compute, ComputeLayout, ComputeTables))
+        {
+            return std::nullopt;
+        }
+        return DescriptorHeapTracker::AcquireRanges(ranges);
+    }
+    catch (...)
     {
         return std::nullopt;
     }
-    return lease;
 }
 
 struct StandIn

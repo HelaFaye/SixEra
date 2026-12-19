@@ -15,13 +15,13 @@ using OpenEra::Graphics::DescriptorResourceRef;
 
 namespace
 {
-DescriptorHeapInfo HeapInfo(uint32_t logical = 8, uint32_t native = 8, uint32_t reserved = 0, uint32_t type = 0,
-                             uint32_t flags = 0) noexcept
+DescriptorHeapInfo HeapInfo(uint32_t logical = 8, uint32_t native = 8, uint32_t reserved = 0,
+                            uint32_t type = 0) noexcept
 {
     return DescriptorHeapInfo{.Id = 0,
                               .LifetimeGeneration = 1,
                               .Type = type,
-                              .Flags = flags,
+                              .Flags = 0,
                               .Increment = 32,
                               .LogicalCapacity = logical,
                               .NativeCapacity = native,
@@ -52,7 +52,9 @@ TEST_CASE("Descriptor heap tracker resolves GPU handles only within a shader-vis
 {
     constexpr uint32_t kViewHeap = 0;
     constexpr uint32_t kShaderVisible = 1;
-    auto heap = std::make_shared<DescriptorHeapTracker>(HeapInfo(8, 8, 2, kViewHeap, kShaderVisible));
+    auto heapInfo = HeapInfo(8, 8, 2, kViewHeap);
+    heapInfo.Flags = kShaderVisible;
+    auto heap = std::make_shared<DescriptorHeapTracker>(heapInfo);
 
     CHECK(heap->ResolveGpuHandle(0x2000, kViewHeap, kShaderVisible) == 0);
     CHECK(heap->ResolveGpuHandle(0x2040, kViewHeap, kShaderVisible) == 2);
@@ -62,7 +64,8 @@ TEST_CASE("Descriptor heap tracker resolves GPU handles only within a shader-vis
     CHECK_FALSE(heap->ResolveGpuHandle(0x2000, 1, kShaderVisible));
     CHECK_FALSE(heap->ResolveGpuHandle(0x2000, kViewHeap, 2));
 
-    auto zeroStart = HeapInfo(8, 8, 0, kViewHeap, kShaderVisible);
+    auto zeroStart = HeapInfo(8, 8, 0, kViewHeap);
+    zeroStart.Flags = kShaderVisible;
     zeroStart.GpuStart = 0;
     auto withoutGpuBase = std::make_shared<DescriptorHeapTracker>(zeroStart);
     CHECK_FALSE(withoutGpuBase->ResolveGpuHandle(0, kViewHeap, kShaderVisible));
@@ -185,8 +188,10 @@ TEST_CASE("Descriptor heap tracker retains dirty marks across concurrent writers
 TEST_CASE("Descriptor heap tracker acquires table ranges as a fail-closed submission lease", "[graphics][descriptors]")
 {
     auto heap = std::make_shared<DescriptorHeapTracker>(HeapInfo());
+    auto secondHeap = std::make_shared<DescriptorHeapTracker>(HeapInfo());
     REQUIRE(heap->Write(2));
     REQUIRE(heap->Write(3));
+    REQUIRE(secondHeap->Write(5));
 
     auto lease = heap->AcquireRange(2, 2);
     REQUIRE(lease);
@@ -195,6 +200,24 @@ TEST_CASE("Descriptor heap tracker acquires table ranges as a fail-closed submis
     CHECK(lease->Slots()[0].Slot == 2);
     CHECK(lease->Slots()[1].Slot == 3);
 
+    const std::array<OpenEra::Graphics::DescriptorHeapRange, 3> ranges{{
+        {.Heap = heap, .Start = 2, .Count = 1},
+        {.Heap = secondHeap, .Start = 5, .Count = 1},
+        {.Heap = heap, .Start = 3, .Count = 1},
+    }};
+    auto combined = DescriptorHeapTracker::AcquireRanges(ranges);
+    REQUIRE(combined);
+    CHECK(combined->HeapCount() == 2);
+    CHECK(combined->SlotCount() == 3);
+    CHECK(combined->Slots()[0].Slot == 2);
+    CHECK(combined->Slots()[1].Slot == 5);
+    CHECK(combined->Slots()[2].Slot == 3);
+
+    const std::array<OpenEra::Graphics::DescriptorHeapRange, 2> invalidRanges{{
+        {.Heap = heap, .Start = 2, .Count = 1},
+        {.Heap = secondHeap, .Start = 6, .Count = 1},
+    }};
+    CHECK_FALSE(DescriptorHeapTracker::AcquireRanges(invalidRanges));
     CHECK_FALSE(heap->AcquireRange(2, 3));
     CHECK_FALSE(heap->AcquireRange(8, 1));
     CHECK_FALSE(heap->AcquireRange(4, 1));

@@ -80,6 +80,13 @@ struct DescriptorCopySlot
     uint32_t DestinationSlot = 0;
 };
 
+struct DescriptorHeapRange
+{
+    std::shared_ptr<const DescriptorHeapTracker> Heap;
+    uint32_t Start = 0;
+    uint32_t Count = 0;
+};
+
 class DescriptorHeapTracker : public std::enable_shared_from_this<DescriptorHeapTracker>
 {
 public:
@@ -176,6 +183,8 @@ public:
     // fails closed; the lease retains the heap owner and each slot's resource version.
     [[nodiscard]] std::optional<DescriptorSubmissionLease> Acquire(std::span<const uint32_t> slots) const noexcept;
     [[nodiscard]] std::optional<DescriptorSubmissionLease> AcquireRange(uint32_t start, uint32_t count) const noexcept;
+    [[nodiscard]] static std::optional<DescriptorSubmissionLease>
+    AcquireRanges(std::span<const DescriptorHeapRange> ranges) noexcept;
 
     // Drains dirty marks and returns the corresponding current slot versions.
     // Concurrent writes racing the drain remain dirty for this call or the next one.
