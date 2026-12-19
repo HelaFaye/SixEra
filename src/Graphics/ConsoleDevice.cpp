@@ -1817,8 +1817,7 @@ HRESULT STDMETHODCALLTYPE DeviceCreateFence(const StandIn* self, UINT64 initialV
         const uint64_t nativeUsable = nativeDesc.NumDescriptors - reserved;
         const uint64_t desktopBytes = increment * nativeUsable;
         const bool translated = lifetime->TitleMemory != nullptr;
-        const uint64_t titleBase =
-            translated ? std::bit_cast<uint64_t>(lifetime->TitleMemory) : desktopCpu;
+        const uint64_t titleBase = translated ? std::bit_cast<uint64_t>(lifetime->TitleMemory) : desktopCpu;
 
         const DescriptorHeapInfo info{.Id = 0,
                                       .LifetimeGeneration = 1,
@@ -2247,8 +2246,7 @@ DeviceCreateRenderTargetView(const StandIn* self, void* resource, const D3D12_RE
         device->CreateRenderTargetView(nativeResource, view ? &*view : nullptr, *desktop);
         TrackDescriptorWrite(handle, D3D12_DESCRIPTOR_HEAP_TYPE_RTV, {nativeResource},
                              "device::CreateRenderTargetView");
-        ViewTargets::Instance().Set(*desktop, nativeResource,
-                                    view ? view->Format : DXGI_FORMAT_UNKNOWN);
+        ViewTargets::Instance().Set(*desktop, nativeResource, view ? view->Format : DXGI_FORMAT_UNKNOWN);
     }
 }
 
@@ -2280,8 +2278,7 @@ DeviceCreateShaderResourceView(const StandIn* self, void* resource, const D3D12_
     if (auto* const device = InnerAs<ID3D12Device>(self); device != nullptr && desc != nullptr && desktop)
     {
         device->CreateSampler(desc, *desktop);
-        TrackDescriptorWrite(handle, D3D12_DESCRIPTOR_HEAP_TYPE_SAMPLER, {},
-                             "device::CreateSampler");
+        TrackDescriptorWrite(handle, D3D12_DESCRIPTOR_HEAP_TYPE_SAMPLER, {}, "device::CreateSampler");
     }
 }
 
@@ -3202,12 +3199,11 @@ DeviceCreateDepthStencilView(const StandIn* self, void* resource, const D3D12_DE
         {
             view->Format = ToDesktopFormat(view->Format);
         }
-           ID3D12Resource* const nativeResource = Unwrap<ID3D12Resource>(resource);
+        ID3D12Resource* const nativeResource = Unwrap<ID3D12Resource>(resource);
         device->CreateDepthStencilView(nativeResource, view ? &*view : nullptr, *desktop);
         TrackDescriptorWrite(handle, D3D12_DESCRIPTOR_HEAP_TYPE_DSV, {nativeResource},
                              "device::CreateDepthStencilView");
-        ViewTargets::Instance().Set(*desktop, nativeResource,
-                                    view ? view->Format : DXGI_FORMAT_UNKNOWN);
+        ViewTargets::Instance().Set(*desktop, nativeResource, view ? view->Format : DXGI_FORMAT_UNKNOWN);
     }
 }
 
