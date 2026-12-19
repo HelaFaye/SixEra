@@ -1,0 +1,76 @@
+name: Compatibility report
+description: Report how a title behaves under OpenEra.
+labels: ["compatibility"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Only report titles you legally own and dumped yourself. Never attach or link game files, dumps or keys.
+  - type: input
+    id: title
+    attributes:
+      label: Title
+      placeholder: Game name and region
+    validations:
+      required: true
+  - type: dropdown
+    id: platform
+    attributes:
+      label: Platform
+      options:
+        - Xbox One (Era)
+        - Xbox Series X|S (GameCore)
+    validations:
+      required: true
+  - type: dropdown
+    id: status
+    attributes:
+      label: Furthest point reached
+      options:
+        - Does not load
+        - Loads, crashes before rendering
+        - Renders, crashes or hangs before menu
+        - Reaches menu
+        - In-game with major issues
+        - Playable
+    validations:
+      required: true
+  - type: input
+    id: commit
+    attributes:
+      label: OpenEra commit or version
+    validations:
+      required: true
+  - type: textarea
+    id: environment
+    attributes:
+      label: Environment
+      description: Windows version, CPU, GPU and driver.
+    validations:
+      required: true
+  - type: markdown
+    attributes:
+      value: |
+        ### Finding your logs
+
+        Every `openera run` saves a report folder. OpenEra prints its path when the run starts and ends. To find it yourself:
+
+        1. Press **Win + R**, enter `%LOCALAPPDATA%\OpenEra\Titles` and press **Enter**.
+        2. Open the folder named after the title (its identity in `MicrosoftGame.config`), then **Reports**.
+        3. Open the newest folder. Folder names are the run's start time in UTC. It holds `openera.log` and `summary.txt`.
+
+        Both are kept even if the title crashes or hangs, or you close OpenEra early.
+  - type: textarea
+    id: log
+    attributes:
+      label: Log file
+      description: Attach `openera.log` from the report folder. Drag it into this box, or click the bar under the box to choose it.
+      placeholder: Drop openera.log here.
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Report summary
+      description: Paste the contents of `summary.txt` from the same folder.
+      render: text
