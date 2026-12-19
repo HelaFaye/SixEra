@@ -1,6 +1,6 @@
 # SixEra porting progress
 
-Last updated: 2026-12-19 (Engineer 2 compiler-fix and CI follow-up)
+Last updated: 2026-12-19 (scheduler exact-head verification refresh)
 
 ## Mission and architecture
 
@@ -23,7 +23,7 @@ OpenEra remains a separate general GameCore project governed by its original `CO
 | [#1](https://github.com/HelaFaye/SixEra/pull/1) | `integration/victory-full-port-20261219` / `1a6170b34add5c65ccaa0e028c467a1f6682b8e7` | OpenEra ancestry, policies, VIctory pin, parity inventory and engineer handoffs | Exact-head run [#50536613267](https://github.com/HelaFaye/SixEra/actions/runs/50536613267): all four jobs passed (MSVC + Core Check, Clang-CL, clang-format/clang-tidy, compatibility docs). |
 | [#2](https://github.com/HelaFaye/SixEra/pull/2) | `feat/descriptor-dirty-set-20261219` / `554a9948f2740594c6e01b689a8be1b2d314e88f` | Atomic dirty-slot bitmap and synthetic concurrency/bounds tests | [#50532841793](https://github.com/HelaFaye/SixEra/actions/runs/50532841793): all four jobs passed. |
 | [#3](https://github.com/HelaFaye/SixEra/pull/3) | `feat/descriptor-record-table-20261219` / `3495633fc40acd235141db044571499626d8696d` | Generation-keyed descriptor records and 16,384 striped locks | [#50533414407](https://github.com/HelaFaye/SixEra/actions/runs/50533414407): all four jobs passed. |
-| [#4](https://github.com/HelaFaye/SixEra/pull/4) | `feat/async-command-submit-20261219` / `e5d39a69463e37a0e0e272227d1af729153fea5e` | Bounded parallel-preparation and ordered-submit primitive; targeted compiler fixes in latest commit | Earlier exact-head run [#50544744185](https://github.com/HelaFaye/SixEra/actions/runs/50544744185) on pre-fix head `be642e...` failed format and both builds. Corrective code commit `e5d39a6` fixes the two observed compile issues; no exact-head CI result for `e5d39a6` was available at this update. |
+| [#4](https://github.com/HelaFaye/SixEra/pull/4) | `feat/async-command-submit-20261219` / code-fix commit `e5d39a6`; pre-refresh docs tip `57fabf3` | Bounded parallel-preparation and ordered-submit primitive | No exact-head CI exists for `e5d39a6` or pre-refresh tip `57fabf3`. Latest available run [#50545144978](https://github.com/HelaFaye/SixEra/actions/runs/50545144978) tested older head `da88a76` and failed both build jobs and clang-format; compatibility docs passed, tests and clang-tidy were skipped. Keep draft. |
 
 SixEra PRs #1–#4 are open drafts. Keep the integration sequence #1 → #2 → #3; PR #4 is an independent scheduler branch based on the PR #1 integration head, not on Engineer 1's descriptor branch. PR #2/#3 are host-CI-verified data structures only. PR #4 adds an isolated scheduling primitive, not a wired descriptor mirror, D3D12 queue adapter, GPU-retirement implementation or demonstrated optimization.
 
@@ -126,11 +126,12 @@ The previous PR #4 head `be642e88e144a2a59ac8452c816088c3bfa8a5f2` produced exac
 - No exact-head Windows CI result for `e5d39a6...` was available at this update. The formatter diagnostics remain unresolved. The formatter executable is unavailable locally; the format-only correction must use clang-format 22.1.8 on the affected files, then rerun exact-head CI before PR #4 can be considered validated.
 
 
-## Exact-head CI dispatch limitation
 
-- Current scheduler code fix is commit `e5d39a69463e37a0e0e272227d1af729153fea5e`; current branch/docs tip at this check was `f95c0a5278f0e5182b46e1b1a922ae869281fb89`.
-- Confirmed by GitHub API: `.github/workflows/ci.yml` exists on the scheduler branch, but `.github/workflows` on default branch `main` contains only `sixera-bootstrap.yml`.
-- The CI workflow declares `workflow_dispatch`, but GitHub's Actions UI does not offer its manual dispatch control until that workflow file is present on the default branch. An authenticated UI check confirmed the control is absent for CI and present for the bootstrap workflow; no manual run was created.
-- The available GitHub API connection is read-only for workflow dispatch. No CI workflow was copied to `main`, no workflow configuration was changed, and no old run was rerun against a different revision.
-- Current exact-head check records for `f95c0a5278f0e5182b46e1b1a922ae869281fb89` are empty. The only scheduler-branch runs available remain [#50544744185](https://github.com/HelaFaye/SixEra/actions/runs/50544744185) on pre-fix `be642e...` and [#50545144978](https://github.com/HelaFaye/SixEra/actions/runs/50545144978) on pre-fix `da88a76...`. Neither validates `e5d39a6...`.
-- Keep PR #4 draft. A maintainer must decide whether to add the CI workflow to `main` (a persistent repository-policy change) or use another approved CI trigger. Do not alter the default branch solely to obtain a green status without reviewing the impact on `main`.
+## Current scheduler PR #4 verification — 2026-12-19
+
+- The API-verified PR #4 branch head immediately before this documentation refresh was `57fabf34b35176ee60f834a0ef6ba52d4317b344`; PR #4 remains open and draft against `integration/victory-full-port-20261219` at `1a6170b34add5c65ccaa0e028c467a1f6682b8e7`.
+- That pre-refresh head has zero GitHub check runs, no commit statuses, and no `pull_request` workflow runs. The same workflow-run query for compiler-fix commit `e5d39a69463e37a0e0e272227d1af729153fea5e` returns no runs. The documentation refresh itself must not be treated as code validation.
+- The latest available scheduler CI run, [#50545144978](https://github.com/HelaFaye/SixEra/actions/runs/50545144978), tested older head `da88a76febbb8ea1abee1a3c04fb2a804dcdf68c`, not the `e5d39a6` compiler fix. Its MSVC + Core Check build, Clang-CL build, and clang-format job failed; compatibility docs passed; tests and clang-tidy were skipped. The exact compiler defects and formatting diagnostics from this run are recorded above.
+- The source workflow `.github/workflows/ci.yml` exists on the integration branch, but GitHub API inspection of default-branch `main` shows only `sixera-bootstrap.yml` under `.github/workflows`. The workflow's `workflow_dispatch` trigger is therefore not manually dispatchable from the current default-branch state. The GitHub connection available in this session exposes read and rerun operations, but no workflow-dispatch operation. No change was made to `main`.
+- clang-format 22.1.8 remains an unresolved gate: the previous run reported 114 violations across `SubmissionScheduler.cpp`, `SubmissionScheduler.h`, and `SubmissionSchedulerTests.cpp`. No formatter pass has been run on the compiler-fix head.
+- Keep PR #4 draft. Before review/merge, format the three affected files with the repository's exact clang-format 22.1.8, obtain an authorized CI trigger for the resulting exact head, and pass MSVC + Core Check, Clang-CL, tests, clang-tidy, and compatibility docs. Do not reuse an older run as evidence for a newer SHA.

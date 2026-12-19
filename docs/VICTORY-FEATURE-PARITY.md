@@ -122,7 +122,7 @@ These work packages are separate from OpenEra. The OpenEra main policy and sourc
 |---|---|---|---|
 | [SixEra #1](https://github.com/HelaFaye/SixEra/pull/1) | integration/victory-full-port-20261219 / `1a6170b34add5c65ccaa0e028c467a1f6682b8e7` | OpenEra source import, policy, source pin, full parity plan and delegated handoffs | Exact-head CI [#50536613267](https://github.com/HelaFaye/SixEra/actions/runs/50536613267) passed all four jobs. No full VIctory runtime port in this PR. |
 | [SixEra #2](https://github.com/HelaFaye/SixEra/pull/2) | feat/descriptor-dirty-set-20261219 / 554a9948f2740594c6e01b689a8be1b2d314e88f | Atomic descriptor dirty-slot set | Run 50532841793 passed all four CI jobs. |
-| [SixEra #4](https://github.com/HelaFaye/SixEra/pull/4) | `feat/async-command-submit-20261219` / initial head `0577748603c6dcada254dc4a0a375ef0f76cbf24` | Bounded worker-preparation and FIFO submit primitive with tests | Draft; exact-head Windows CI pending. It is not a D3D12 queue adapter or a completed runtime integration. |
+| [SixEra #4](https://github.com/HelaFaye/SixEra/pull/4) | `feat/async-command-submit-20261219` / code fix `e5d39a6`; pre-refresh docs tip `57fabf3` | Bounded worker-preparation and FIFO submit primitive with tests | Draft; exact-head CI absent. Latest available run on older `da88a76` failed builds and clang-format; compatibility docs passed. Not a D3D12 queue adapter or completed runtime integration. |
 | [SixEra #3](https://github.com/HelaFaye/SixEra/pull/3) | feat/descriptor-record-table-20261219 / 3495633fc40acd235141db044571499626d8696d | Generation-keyed descriptor records and striped locks | Run 50533414407 queued at this inventory update. Earlier runs on older heads are superseded; latest code needs exact-head CI. |
 
 ## Blockers and acceptance gates
@@ -134,3 +134,8 @@ These work packages are separate from OpenEra. The OpenEra main policy and sourc
 5. OpenEra backports must independently comply with OpenEra's original CONTRIBUTING.md; no blanket backport of title-specific mappings or undocumented layouts.
 
 The port is incomplete until every VIctory source module, API, command, title-specific switch and test family has a native disposition and supporting evidence.
+
+
+## Scheduler validation refresh — 2026-12-19
+
+The scheduler primitive remains an isolated Stage 1 building block. The API-verified pre-refresh branch tip `57fabf34b35176ee60f834a0ef6ba52d4317b344` has no check runs, statuses, or `pull_request` workflow runs; the compiler-fix commit `e5d39a6` also has no workflow run. The most recent run [#50545144978](https://github.com/HelaFaye/SixEra/actions/runs/50545144978) ran against older `da88a76`: both build jobs and clang-format failed, compatibility docs passed, and tests/clang-tidy were skipped. Exact-head validation remains outstanding. See [the Engineer 2 handoff](HANDOFF-ENGINEER-2-SUBMISSION-2026-12-19.md) for CI workflow/default-branch constraints and the ordered completion gates.

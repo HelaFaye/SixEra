@@ -180,11 +180,36 @@ No exact-head Windows CI result for `e5d39a6...` was available when this update 
 Source PR #9 is still draft at `2354994d6976a9d70dd30321ea2c22ef25e57a76`. Its exact-head run [#50545221255](https://github.com/HelaFaye/Belobug-HUD-Audit-Handoff/actions/runs/50545221255) has Default tests, Diagnostics tests, Clippy and aggregate `check` marked failed in job metadata; no step summaries or logs are exposed. The billing/spending-limit annotation was directly verified on the two earlier runs #50535652005 and #50536484484, but not on #50545221255. Do not claim the newest run's precise cause is verified. The VIctory pin stays unchanged.
 
 
-## Exact-head CI dispatch limitation
 
-- Current scheduler code fix is commit `e5d39a69463e37a0e0e272227d1af729153fea5e`; current branch/docs tip at this check was `f95c0a5278f0e5182b46e1b1a922ae869281fb89`.
-- Confirmed by GitHub API: `.github/workflows/ci.yml` exists on the scheduler branch, but `.github/workflows` on default branch `main` contains only `sixera-bootstrap.yml`.
-- The CI workflow declares `workflow_dispatch`, but GitHub's Actions UI does not offer its manual dispatch control until that workflow file is present on the default branch. An authenticated UI check confirmed the control is absent for CI and present for the bootstrap workflow; no manual run was created.
-- The available GitHub API connection is read-only for workflow dispatch. No CI workflow was copied to `main`, no workflow configuration was changed, and no old run was rerun against a different revision.
-- Current exact-head check records for `f95c0a5278f0e5182b46e1b1a922ae869281fb89` are empty. The only scheduler-branch runs available remain [#50544744185](https://github.com/HelaFaye/SixEra/actions/runs/50544744185) on pre-fix `be642e...` and [#50545144978](https://github.com/HelaFaye/SixEra/actions/runs/50545144978) on pre-fix `da88a76...`. Neither validates `e5d39a6...`.
-- Keep PR #4 draft. A maintainer must decide whether to add the CI workflow to `main` (a persistent repository-policy change) or use another approved CI trigger. Do not alter the default branch solely to obtain a green status without reviewing the impact on `main`.
+## Current execution handoff — 2026-12-19
+
+### Exact repository state
+
+- Scheduler branch: `feat/async-command-submit-20261219`.
+- PR #4 is open and draft: [HelaFaye/SixEra#4](https://github.com/HelaFaye/SixEra/pull/4).
+- The pre-refresh branch head checked through GitHub was `57fabf34b35176ee60f834a0ef6ba52d4317b344`; the current code correction remains `e5d39a69463e37a0e0e272227d1af729153fea5e`. The branch is based on integration head `1a6170b34add5c65ccaa0e028c467a1f6682b8e7`, not Engineer 1's descriptor branch.
+- The scheduler primitive remains isolated. It is not wired into `ConsoleDevice.cpp`; per-list recording/replay, D3D12 queue/fence submission, cross-queue dependency handling, and fence-safe resource retirement remain unimplemented.
+
+### CI evidence and blockers
+
+- GitHub reports zero check runs, no commit statuses, and no `pull_request` workflow runs for pre-refresh head `57fabf34b35176ee60f834a0ef6ba52d4317b344`. A query for workflow runs on `e5d39a6` also returns none.
+- Latest scheduler run [#50545144978](https://github.com/HelaFaye/SixEra/actions/runs/50545144978) tested older head `da88a76febbb8ea1abee1a3c04fb2a804dcdf68c`, before the compiler fixes. MSVC + Core Check and Clang-CL build jobs failed; clang-format failed; compatibility docs passed; tests and clang-tidy were skipped. It is not validation of the current code.
+- The exact prior failures remain: const `std::future` use in two tests; MSVC C26432 on `ActiveSchedulerScope`; 114 clang-format 22.1.8 diagnostics across the three scheduler/test files. Commit `e5d39a6` fixes the two compiler issues. No formatter pass has been made on that fix.
+- The CI workflow exists on `integration/victory-full-port-20261219`, but the default branch `main` has only `sixera-bootstrap.yml` in `.github/workflows`. Manual `workflow_dispatch` is unavailable until the workflow is present on the default branch. The connected GitHub API actions available in this session do not include workflow dispatch. Do not change `main` without a separately reviewed PR/decision.
+- PR #4 stays draft. No claim is made that the scheduler's tests, current compiler fixes, or style gate pass.
+
+### Ordered next actions
+
+1. Run the repository's pinned clang-format 22.1.8 against `src/Graphics/SubmissionScheduler.cpp`, `src/Graphics/SubmissionScheduler.h`, and `tests/SubmissionSchedulerTests.cpp`; commit only the formatter output.
+2. Obtain an authorized CI trigger for the resulting branch head. Any proposal to expose `.github/workflows/ci.yml` on `main` must be reviewed as a persistent default-branch workflow change; do not bypass it with an unreviewed direct update.
+3. Inspect exact-head MSVC + Core Check, Clang-CL, tests, clang-tidy, and compatibility-doc results. Fix only demonstrated defects and rerun against the resulting SHA.
+4. Keep the runtime integration boundary separate from this primitive. Coordinate the descriptor pre-submit hook contract with Engineer 1 before touching shared runtime files.
+5. Only after CI is green, proceed to bounded per-list recording/replay, D3D12 queue/fence adaptation, and fence-safe retirement with synthetic ordering/lifetime tests.
+6. Keep this work SixEra-only. Any OpenEra backport requires its own per-change review against the unchanged original `CONTRIBUTING.md`.
+
+### Belobug source validation
+
+- Source PR #9 remains open/draft at `2354994d6976a9d70dd30321ea2c22ef25e57a76`.
+- Exact-head run [#50545221255](https://github.com/HelaFaye/Belobug-HUD-Audit-Handoff/actions/runs/50545221255) marks Clippy, Default tests, Diagnostics tests and aggregate `check` failed. The run metadata exposes no step summaries or log URLs, and its exact annotation was not independently verified. Do not attribute this run to a specific billing or source-code cause.
+- The billing/spending-limit annotation was independently observed on earlier source runs [#50535652005](https://github.com/HelaFaye/Belobug-HUD-Audit-Handoff/actions/runs/50535652005) and [#50536484484](https://github.com/HelaFaye/Belobug-HUD-Audit-Handoff/actions/runs/50536484484); those jobs did not allocate runners or execute Rust steps. No current source regression is demonstrated.
+- Keep the VIctory source pin `8f27949d74de1da2caf8aa597fdcd328b85ea906` unchanged until source CI can execute and pass, or a concrete source defect is reproduced and approved for correction.
