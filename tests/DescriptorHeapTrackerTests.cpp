@@ -243,6 +243,34 @@ TEST_CASE("Descriptor submission lease prevents heap close from destroying captu
     CHECK(weak.expired());
 }
 
+TEST_CASE("Descriptor submission leases pin slots against writes and copy destinations", "[graphics][descriptors]")
+{
+    auto source = std::make_shared<DescriptorHeapTracker>(HeapInfo());
+    auto destination = std::make_shared<DescriptorHeapTracker>(HeapInfo());
+    REQUIRE(source->Write(1));
+    REQUIRE(destination->Write(2));
+
+    auto first = destination->AcquireRange(2, 1);
+    REQUIRE(first);
+    CHECK_FALSE(destination->Write(2));
+    CHECK_FALSE(destination->Invalidate(2));
+    CHECK_FALSE(destination->CopyFrom(*source, 1, 2, 1));
+
+    const std::array<DescriptorCopySlot, 1> copy{{{source, 1, destination, 2}}};
+    bool nativeCopyCalled = false;
+    CHECK_FALSE(DescriptorHeapTracker::CopyBatchWith(copy, [&] { nativeCopyCalled = true; }));
+    CHECK_FALSE(nativeCopyCalled);
+
+    auto second = destination->AcquireRange(2, 1);
+    REQUIRE(second);
+    REQUIRE(first->Merge(std::move(*second)));
+    second.reset();
+    first.reset();
+
+    CHECK(destination->Write(2));
+    REQUIRE(destination->AcquireRange(2, 1));
+}
+
 TEST_CASE("Descriptor batch copies publish all mapped destination slots in one transaction", "[graphics][descriptors]")
 {
     auto sourceA = std::make_shared<DescriptorHeapTracker>(HeapInfo());

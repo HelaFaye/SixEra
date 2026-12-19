@@ -53,9 +53,9 @@ public:
     DescriptorSubmissionLease() = default;
     DescriptorSubmissionLease(const DescriptorSubmissionLease&) = delete;
     DescriptorSubmissionLease& operator=(const DescriptorSubmissionLease&) = delete;
-    DescriptorSubmissionLease(DescriptorSubmissionLease&&) noexcept = default;
-    DescriptorSubmissionLease& operator=(DescriptorSubmissionLease&&) noexcept = default;
-    ~DescriptorSubmissionLease() = default;
+    DescriptorSubmissionLease(DescriptorSubmissionLease&& other) noexcept;
+    DescriptorSubmissionLease& operator=(DescriptorSubmissionLease&& other) noexcept;
+    ~DescriptorSubmissionLease() noexcept;
 
     [[nodiscard]] bool Empty() const noexcept { return m_heaps.empty(); }
     [[nodiscard]] size_t HeapCount() const noexcept { return m_heaps.size(); }
@@ -67,8 +67,16 @@ public:
 
 private:
     friend class DescriptorHeapTracker;
+    struct SlotPin
+    {
+        std::shared_ptr<DescriptorHeapTracker> Heap;
+        uint32_t Slot = 0;
+    };
+
+    void Reset() noexcept;
     std::vector<std::shared_ptr<const DescriptorHeapTracker>> m_heaps;
     std::vector<DescriptorSlotSnapshot> m_slots;
+    std::vector<SlotPin> m_pins;
 };
 
 class DescriptorHeapTracker;
@@ -82,7 +90,7 @@ struct DescriptorCopySlot
 
 struct DescriptorHeapRange
 {
-    std::shared_ptr<const DescriptorHeapTracker> Heap;
+    std::shared_ptr<DescriptorHeapTracker> Heap;
     uint32_t Start = 0;
     uint32_t Count = 0;
 };
@@ -181,8 +189,8 @@ public:
 
     // Prepares a submission lease for explicit slots. Any invalid/unallocated slot
     // fails closed; the lease retains the heap owner and each slot's resource version.
-    [[nodiscard]] std::optional<DescriptorSubmissionLease> Acquire(std::span<const uint32_t> slots) const noexcept;
-    [[nodiscard]] std::optional<DescriptorSubmissionLease> AcquireRange(uint32_t start, uint32_t count) const noexcept;
+    [[nodiscard]] std::optional<DescriptorSubmissionLease> Acquire(std::span<const uint32_t> slots) noexcept;
+    [[nodiscard]] std::optional<DescriptorSubmissionLease> AcquireRange(uint32_t start, uint32_t count) noexcept;
     [[nodiscard]] static std::optional<DescriptorSubmissionLease> AcquireRanges(
         std::span<const DescriptorHeapRange> ranges) noexcept;
 
@@ -199,9 +207,12 @@ public:
     void Poison() noexcept;
 
 private:
+    friend class DescriptorSubmissionLease;
+
     struct Slot
     {
         uint64_t Generation = 0;
+        size_t ActiveLeases = 0;
         bool Valid = false;
         std::vector<DescriptorResourceRef> Resources;
     };

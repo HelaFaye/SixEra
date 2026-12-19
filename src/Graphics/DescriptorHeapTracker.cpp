@@ -31,18 +31,106 @@ uint32_t DescriptorHeapInfo::UsableCapacity() const noexcept
     return std::min(LogicalCapacity, backed);
 }
 
+DescriptorSubmissionLease::DescriptorSubmissionLease(DescriptorSubmissionLease&& other) noexcept
+    : m_heaps(std::move(other.m_heaps))
+    , m_slots(std::move(other.m_slots))
+    , m_pins(std::move(other.m_pins))
+{
+}
+
+DescriptorSubmissionLease& DescriptorSubmissionLease::operator=(DescriptorSubmissionLease&& other) noexcept
+{
+    if (this != &other)
+    {
+        Reset();
+        m_heaps = std::move(other.m_heaps);
+        m_slots = std::move(other.m_slots);
+        m_pins = std::move(other.m_pins);
+    }
+    return *this;
+}
+
+DescriptorSubmissionLease::~DescriptorSubmissionLease() noexcept
+{
+    Reset();
+}
+
+void DescriptorSubmissionLease::Reset() noexcept
+{
+    size_t index = 0;
+    while (index < m_pins.size())
+    {
+        const std::shared_ptr<DescriptorHeapTracker> heap = m_pins[index].Heap;
+        if (heap == nullptr)
+        {
+            ++index;
+            continue;
+        }
+
+        try
+        {
+            const std::unique_lock access(heap->m_access);
+            while (index < m_pins.size() && m_pins[index].Heap.get() == heap.get())
+            {
+                const uint32_t slot = m_pins[index].Slot;
+                if (slot >= heap->m_slots.size() || heap->m_slots[slot].ActiveLeases == 0)
+                {
+                    heap->Poison();
+                }
+                else
+                {
+                    --heap->m_slots[slot].ActiveLeases;
+                }
+                ++index;
+            }
+        }
+        catch (...)
+        {
+            // A failed release lock must never make a possibly in-flight descriptor writable.
+            heap->Poison();
+            while (index < m_pins.size() && m_pins[index].Heap.get() == heap.get())
+            {
+                ++index;
+            }
+        }
+    }
+
+    m_pins.clear();
+    m_slots.clear();
+    m_heaps.clear();
+}
+
 bool DescriptorSubmissionLease::Merge(DescriptorSubmissionLease&& other) noexcept
 {
     try
     {
         auto combinedHeaps = m_heaps;
         auto combinedSlots = m_slots;
+        auto combinedPins = m_pins;
         combinedHeaps.insert(combinedHeaps.end(), other.m_heaps.begin(), other.m_heaps.end());
         combinedSlots.insert(combinedSlots.end(), other.m_slots.begin(), other.m_slots.end());
+        combinedPins.insert(combinedPins.end(), other.m_pins.begin(), other.m_pins.end());
+
+        const auto lessPin = [](const SlotPin& left, const SlotPin& right) noexcept
+        {
+            if (left.Heap.owner_before(right.Heap))
+            {
+                return true;
+            }
+            if (right.Heap.owner_before(left.Heap))
+            {
+                return false;
+            }
+            return left.Slot < right.Slot;
+        };
+        std::ranges::sort(combinedPins, lessPin);
+
         m_heaps.swap(combinedHeaps);
         m_slots.swap(combinedSlots);
+        m_pins.swap(combinedPins);
         other.m_heaps.clear();
         other.m_slots.clear();
+        other.m_pins.clear();
         return true;
     }
     catch (...)
@@ -114,7 +202,8 @@ bool DescriptorHeapTracker::WriteWithContext(uint32_t slot, std::span<const Desc
     {
         std::vector<DescriptorResourceRef> prepared(resources.begin(), resources.end());
         const std::unique_lock access(m_access);
-        if (m_closed.load(std::memory_order_acquire) || m_poisoned.load(std::memory_order_acquire))
+        if (m_closed.load(std::memory_order_acquire) || m_poisoned.load(std::memory_order_acquire) ||
+            m_slots.at(slot).ActiveLeases != 0)
         {
             return false;
         }
@@ -148,7 +237,8 @@ bool DescriptorHeapTracker::ApplyWrite(uint32_t slot, bool valid, std::span<cons
     {
         std::vector<DescriptorResourceRef> prepared(resources.begin(), resources.end());
         const std::unique_lock access(m_access);
-        if (m_closed.load(std::memory_order_acquire) || m_poisoned.load(std::memory_order_acquire))
+        if (m_closed.load(std::memory_order_acquire) || m_poisoned.load(std::memory_order_acquire) ||
+            m_slots.at(slot).ActiveLeases != 0)
         {
             return false;
         }
@@ -173,6 +263,10 @@ bool DescriptorHeapTracker::Publish(uint32_t slot, bool valid, std::vector<Descr
         }
 
         Slot& record = m_slots.at(slot);
+        if (record.ActiveLeases != 0)
+        {
+            return false;
+        }
         const uint64_t current = guard->Get();
         if (record.Generation != current || current == std::numeric_limits<uint64_t>::max())
         {
@@ -304,6 +398,14 @@ bool DescriptorHeapTracker::CopyFromOperation(const DescriptorHeapTracker& sourc
             }
         }
 
+        for (uint32_t offset = 0; offset < count; ++offset)
+        {
+            if (m_slots.at(destinationStart + offset).ActiveLeases != 0)
+            {
+                return false;
+            }
+        }
+
         std::vector<DescriptorSlotSnapshot> snapshots;
         std::vector<std::vector<DescriptorResourceRef>> prepared;
         snapshots.reserve(count);
@@ -430,7 +532,8 @@ bool DescriptorHeapTracker::CopyBatchOperation(std::span<const DescriptorCopySlo
             if (slot.Source->m_closed.load(std::memory_order_acquire) ||
                 slot.Source->m_poisoned.load(std::memory_order_acquire) ||
                 slot.Destination->m_closed.load(std::memory_order_acquire) ||
-                slot.Destination->m_poisoned.load(std::memory_order_acquire))
+                slot.Destination->m_poisoned.load(std::memory_order_acquire) ||
+                slot.Destination->m_slots.at(slot.DestinationSlot).ActiveLeases != 0)
             {
                 return false;
             }
@@ -482,38 +585,27 @@ bool DescriptorHeapTracker::CopyBatchOperation(std::span<const DescriptorCopySlo
     }
 }
 
-std::optional<DescriptorSubmissionLease> DescriptorHeapTracker::Acquire(std::span<const uint32_t> slots) const noexcept
+std::optional<DescriptorSubmissionLease> DescriptorHeapTracker::Acquire(std::span<const uint32_t> slots) noexcept
 {
-    const std::shared_lock access(m_access);
-    if (m_closed.load(std::memory_order_acquire) || m_poisoned.load(std::memory_order_acquire))
-    {
-        return std::nullopt;
-    }
-
-    DescriptorSubmissionLease lease;
     try
     {
-        lease.m_heaps.push_back(shared_from_this());
-        lease.m_slots.reserve(slots.size());
+        const auto self = shared_from_this();
+        std::vector<DescriptorHeapRange> ranges;
+        ranges.reserve(slots.size());
         for (const uint32_t slot : slots)
         {
-            auto snapshot = SnapshotOne(slot, false);
-            if (!snapshot)
-            {
-                return std::nullopt;
-            }
-            lease.m_slots.push_back(std::move(*snapshot));
+            ranges.push_back(DescriptorHeapRange{self, slot, 1});
         }
+        return AcquireRanges(ranges);
     }
     catch (...)
     {
         return std::nullopt;
     }
-    return lease;
 }
 
 std::optional<DescriptorSubmissionLease> DescriptorHeapTracker::AcquireRange(uint32_t start,
-                                                                             uint32_t count) const noexcept
+                                                                             uint32_t count) noexcept
 {
     try
     {
@@ -531,7 +623,7 @@ std::optional<DescriptorSubmissionLease> DescriptorHeapTracker::AcquireRanges(
 {
     try
     {
-        std::vector<std::shared_ptr<const DescriptorHeapTracker>> heaps;
+        std::vector<std::shared_ptr<DescriptorHeapTracker>> heaps;
         heaps.reserve(ranges.size());
         size_t totalSlots = 0;
         for (const DescriptorHeapRange& range : ranges)
@@ -551,7 +643,7 @@ std::optional<DescriptorSubmissionLease> DescriptorHeapTracker::AcquireRanges(
         std::ranges::sort(heaps, lessHeap);
         heaps.erase(std::unique(heaps.begin(), heaps.end(), sameHeap), heaps.end());
 
-        std::vector<std::shared_lock<std::shared_mutex>> locks;
+        std::vector<std::unique_lock<std::shared_mutex>> locks;
         locks.reserve(heaps.size());
         for (const auto& heap : heaps)
         {
@@ -574,21 +666,59 @@ std::optional<DescriptorSubmissionLease> DescriptorHeapTracker::AcquireRanges(
         }
 
         DescriptorSubmissionLease lease;
+        std::vector<DescriptorSubmissionLease::SlotPin> pins;
         lease.m_heaps.reserve(heaps.size());
         lease.m_heaps.insert(lease.m_heaps.end(), heaps.begin(), heaps.end());
         lease.m_slots.reserve(totalSlots);
+        pins.reserve(totalSlots);
         for (const DescriptorHeapRange& range : ranges)
         {
             for (uint32_t offset = 0; offset < range.Count; ++offset)
             {
-                auto snapshot = range.Heap->SnapshotOne(range.Start + offset, false);
+                const uint32_t slot = range.Start + offset;
+                auto snapshot = range.Heap->SnapshotOne(slot, false);
                 if (!snapshot)
                 {
                     return std::nullopt;
                 }
                 lease.m_slots.push_back(std::move(*snapshot));
+                pins.push_back(DescriptorSubmissionLease::SlotPin{range.Heap, slot});
             }
         }
+
+        const auto lessPin = [](const DescriptorSubmissionLease::SlotPin& left,
+                                const DescriptorSubmissionLease::SlotPin& right) noexcept
+        {
+            if (left.Heap.owner_before(right.Heap))
+            {
+                return true;
+            }
+            if (right.Heap.owner_before(left.Heap))
+            {
+                return false;
+            }
+            return left.Slot < right.Slot;
+        };
+        const auto samePin = [](const DescriptorSubmissionLease::SlotPin& left,
+                                const DescriptorSubmissionLease::SlotPin& right) noexcept
+        {
+            return left.Heap.get() == right.Heap.get() && left.Slot == right.Slot;
+        };
+        std::ranges::sort(pins, lessPin);
+        pins.erase(std::unique(pins.begin(), pins.end(), samePin), pins.end());
+
+        for (const DescriptorSubmissionLease::SlotPin& pin : pins)
+        {
+            if (pin.Heap->m_slots.at(pin.Slot).ActiveLeases == std::numeric_limits<size_t>::max())
+            {
+                return std::nullopt;
+            }
+        }
+        for (const DescriptorSubmissionLease::SlotPin& pin : pins)
+        {
+            ++pin.Heap->m_slots.at(pin.Slot).ActiveLeases;
+        }
+        lease.m_pins = std::move(pins);
         return lease;
     }
     catch (...)
