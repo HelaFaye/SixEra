@@ -85,7 +85,7 @@ TEST_CASE("Descriptor dirty slot tracking retains marks made by concurrent write
     REQUIRE(dirty.size() == kSlots);
     for (uint32_t slot = 0; slot < kSlots; ++slot)
     {
-        CHECK(dirty[slot] == slot);
+        CHECK(dirty.at(slot) == slot);
     }
     CHECK(slots.Take().empty());
 }
