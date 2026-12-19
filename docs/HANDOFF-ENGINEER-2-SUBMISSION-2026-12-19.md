@@ -98,3 +98,33 @@ A synthetic queue/fence model is acceptable for CI only where it accurately capt
 - A source CI failure report in the Belobug handoff/progress record, containing exact failed job/step/error evidence and any minimal fix PR.
 - A focused SixEra command-recording/submission PR, with exact source mapping, tests, and exact-head C++ CI.
 - Updated parity matrix/progress with per-feature disposition and evidence. No performance claim until repeatable like-for-like benchmarks exist.
+
+
+## Engineer 2 execution update — 2026-12-19
+
+### SixEra branch and exact-head baseline
+
+- Created scheduler branch `feat/async-command-submit-20261219` from integration head `1a6170b34add5c65ccaa0e028c467a1f6682b8e7`. It is not based on Engineer 1's descriptor branch.
+- The integration head's exact run [#50536613267](https://github.com/HelaFaye/SixEra/actions/runs/50536613267) passed all four jobs: MSVC + Core Check, Clang-CL, clang-format/clang-tidy and compatibility docs.
+- Initial design and source crosswalk: [`docs/SUBMISSION-PIPELINE-DESIGN.md`](SUBMISSION-PIPELINE-DESIGN.md). Initial design commit: `475c7cbc4dfc59520ba13a2c76ca3099bac1badd`.
+
+### Native baseline findings
+
+At the integration head, `ConsoleDevice.cpp` still forwards list methods directly to the host `ID3D12GraphicsCommandList` on the title thread. `QueueExecuteCommandLists`, `QueueSignal` and `QueueWait` call the native D3D12 queue immediately. Allocator/list reset is also direct. The generic GDK `TaskQueue` uses a dynamic pending deque and does not provide byte-bounded, per-D3D12-queue ordered submission or GPU fence retirement; it will not be repurposed as the GPU scheduler.
+
+The pinned VIctory paths have been inspected: `list.rs`, `list/thin.rs`, `queue.rs`, `queue/behind.rs`, `host/send.rs`, `host/rec.rs`, `host/place.rs`, `host/spans.rs`, `host/upq.rs`, `host/card_steps.rs` and `cores.rs`. VIctory records list calls into 1,024-word chunks, replays on worker threads and uses an ordered submission lane with a default 64-submission depth. Its ready/chunk queues are dynamically growing; SixEra's design will add an explicit retained-byte cap as well as a batch-count cap.
+
+No native scheduler, thin recorder or queue wiring has been implemented yet. The exact descriptor pre-submit interface is still owned by Engineer 1 and must be agreed before common runtime files are edited. No descriptor implementation files or shared `ConsoleDevice.cpp` changes have been made on this branch.
+
+### Belobug PR #9 source CI diagnosis
+
+- Authenticated GitHub Actions UI inspection of [#50535652005](https://github.com/HelaFaye/Belobug-HUD-Audit-Handoff/actions/runs/50535652005), on PR head `b0ec9b8bbae497db1fb17754c28e98fe907f3cb6`, found all four jobs rejected before runner allocation with the account billing/spending-limit annotation.
+- The same inspection of [#50536484484](https://github.com/HelaFaye/Belobug-HUD-Audit-Handoff/actions/runs/50536484484), on head `9e90a12d19593aa3c9e46ec1de3982dc1aa66ca7`, found the identical annotation on Clippy, Default tests, Diagnostics tests and aggregate `check`. None of the four jobs ran a step.
+- Exact annotation: `The job was not started because recent account payments have failed or your spending limit needs to be increased. Please check the 'Billing & plans' section in your settings`.
+- The configured CI runner is `windows-latest`; the pinned toolchain is Rust `1.98.1` targeting `x86_64-pc-windows-msvc`. Actual runner image and `rustc`/`cargo` versions are unavailable because no runner was allocated. No compiler/test/Clippy diagnostic exists for either inspected run.
+- Source handoff report was updated in PR #9 branch at commit `f309097f829155873a8351a66f0ffa06bc0e6630`. That commit's run [#50543790636](https://github.com/HelaFaye/Belobug-HUD-Audit-Handoff/actions/runs/50543790636) failed the same four job names in run metadata; its exact annotation has not been separately inspected. Do not claim the new head's detailed cause beyond the metadata.
+- PR #9 remains open/draft/mergeable. Do not edit VIctory source or attempt a guessed source fix for a billing failure. Restore Actions billing eligibility, then run the full Rust gates on the PR head and pinned source commit independently.
+
+### OpenEra backport gate
+
+OpenEra's unchanged original `CONTRIBUTING.md` has been read. SixEra work is not eligible for automatic backport. Every proposed OpenEra backport needs a separate per-change compliance review: compatible licence and attribution, public documentation or observations from titles the contributor owns for every structure/constant/API behaviour, no layouts copied from VIctory/Belobug or other reverse-engineering projects, and all applicable OpenEra compiler/test/clang-tidy/documentation gates. When compliance is not proven, keep the implementation SixEra-only.
