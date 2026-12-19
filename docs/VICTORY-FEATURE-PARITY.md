@@ -122,7 +122,7 @@ These work packages are separate from OpenEra. The OpenEra main policy and sourc
 |---|---|---|---|
 | [SixEra #1](https://github.com/HelaFaye/SixEra/pull/1) | integration/victory-full-port-20261219 / `1a6170b34add5c65ccaa0e028c467a1f6682b8e7` | OpenEra source import, policy, source pin, full parity plan and delegated handoffs | Exact-head CI [#50536613267](https://github.com/HelaFaye/SixEra/actions/runs/50536613267) passed all four jobs. No full VIctory runtime port in this PR. |
 | [SixEra #2](https://github.com/HelaFaye/SixEra/pull/2) | feat/descriptor-dirty-set-20261219 / 554a9948f2740594c6e01b689a8be1b2d314e88f | Atomic descriptor dirty-slot set | Run 50532841793 passed all four CI jobs. |
-| [SixEra #4](https://github.com/HelaFaye/SixEra/pull/4) | `feat/async-command-submit-20261219` / `9ef2f0d09391d64e3c7cfc4d14b8794ff48ba006` | Bounded worker-preparation and FIFO submit primitive with tests | Draft; exact-head checks absent. Last available run `#50545144978` on older `da88a76` failed builds and clang-format; compatibility docs passed. PR diverged 35 ahead/9 behind integration and is dirty. No D3D12 queue/fence runtime. |
+| [SixEra #4](https://github.com/HelaFaye/SixEra/pull/4) | `feat/async-command-submit-20261219` / `9ef2f0d09391d64e3c7cfc4d14b8794ff48ba006` → current docs refresh | Bounded worker-preparation and FIFO submit primitive | Draft; no exact-head CI; 35 ahead / 9 behind integration; dirty merge state. Not descriptor/fence integrated. |
 | [SixEra #3](https://github.com/HelaFaye/SixEra/pull/3) | feat/descriptor-record-table-20261219 / 3495633fc40acd235141db044571499626d8696d | Generation-keyed descriptor records and striped locks | Base for draft PR #5; descriptor implementation remains separate. |
 
 ## Blockers and acceptance gates
@@ -134,11 +134,12 @@ These work packages are separate from OpenEra. The OpenEra main policy and sourc
 5. OpenEra backports must independently comply with OpenEra's original CONTRIBUTING.md; no blanket backport of title-specific mappings or undocumented layouts.
 
 The port is incomplete until every VIctory source module, API, command, title-specific switch and test family has a native disposition and supporting evidence.
+
 ## Descriptor and scheduler validation refresh — 2026-12-19
 
 | PR | Exact branch/head | Scope | Verified state |
 |---|---|---|---|
-| [SixEra #4](https://github.com/HelaFaye/SixEra/pull/4) | `feat/async-command-submit-20261219` / `9ef2f0d09391d64e3c7cfc4d14b8794ff48ba006` | Bounded worker-preparation and FIFO ordered-submit primitive | Draft; exact-head checks absent. Integration has 9 doc-only commits since base; branch diverged 35 ahead / 9 behind and GitHub reports dirty merge state. Not descriptor/fence integrated. |
-| [SixEra #5](https://github.com/HelaFaye/SixEra/pull/5) | `feat/descriptor-mirror-runtime-20261219` / `ea1534853e042d1406c74c7695b69ffdeffc07a4` | Native descriptor heap/write/simple and segmented copy tracking; typed native-write callback; explicit-slot lease primitive | Draft; exact-head run [#50550599577](https://github.com/HelaFaye/SixEra/actions/runs/50550599577) queued/pending. Predecessor head `2b7158a` had MSVC C26415/C26418 and clang-format failure; current commit changes write-context callsites, not the tracker comparator that caused those warnings. |
+| [SixEra #4](https://github.com/HelaFaye/SixEra/pull/4) | `feat/async-command-submit-20261219` / `9ef2f0d09391d64e3c7cfc4d14b8794ff48ba006` before this docs refresh | Bounded worker-preparation and FIFO ordered-submit primitive | Draft; no exact-head checks; 35 ahead / 9 behind integration; dirty merge state. Not descriptor/fence integrated. |
+| [SixEra #5](https://github.com/HelaFaye/SixEra/pull/5) | `feat/descriptor-mirror-runtime-20261219` / `ea1534853e042d1406c74c7695b69ffdeffc07a4` | Native descriptor heap/write/simple and segmented copy tracking; explicit-slot lease primitive | Draft; exact-head CI unconfirmed. Prior run #50549877744 on c2e1 had Clang-CL build/tests and docs pass; MSVC C26440 and clang-format failed. Run #50550380123 on 2b7158 reported MSVC C26415/C26418 and formatter failure before the branch advanced. |
 
-PR #5 still lacks CBV mapping, root-signature/range and GPU root-table capture, command-list lease acquisition and queue/fence retirement. A tracked write with a null callback/context must fail closed rather than publish metadata without a native descriptor write.
+Command-list lease acquisition, CBV coverage, GPU root-table resolution and queue/fence retirement remain incomplete.

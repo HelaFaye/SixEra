@@ -107,3 +107,12 @@ Implementation order and interface dependency:
 5. Continue with unified-memory guards/landing and card-side steps, then texture upload/readback/residency, shader/pipeline parity and game-specific work.
 
 Source-side CI diagnosis for Belobug PR #9 is assigned to Engineer 2 but is a separate source-repository task; no SixEra submodule pin change is allowed until an independently reviewed source revision and its tests are green.
+
+
+## Current submission / descriptor integration status — 2026-12-19
+
+- Engineer 2 scheduler PR #4 is draft, has no exact-head CI and is diverged 35 ahead / 9 behind current integration tip `bc02f766a394d08a279e47da3c08aac66004ee44`. Keep it separate; reconcile overlapping docs before base synchronization.
+- Engineer 1 descriptor PR #5 is draft at `ea1534853e042d1406c74c7695b69ffdeffc07a4`. It tracks descriptor heap creation, selected native writes and single-/multi-range CPU copies, but command-list lease acquisition and queue/fence retirement remain incomplete.
+- Latest completed exact-head result inspected for PR #5 is run #50549877744 on predecessor `c2e1ad4`: Clang-CL build/tests and compatibility docs passed; MSVC C26440 and clang-format failed. Run #50550380123 on `2b7158a` exposed C26415/C26418 and formatter failures before the branch advanced. The current `ea15348` head remains unverified.
+- Do not claim GPU-safe descriptor lifetime until descriptor leases are attached to command-list submission, associated with queue fence points and held through completion. Post-enqueue signal failure must quarantine, not release, resources.
+- Keep both implementation PRs draft until exact-head CI passes and shared runtime ownership contracts are agreed.
