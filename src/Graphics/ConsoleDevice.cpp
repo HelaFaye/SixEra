@@ -679,6 +679,78 @@ public:
         }
     }
 
+    // Copies tracked render/depth-view metadata alongside a native descriptor range.
+    // An untracked source clears any stale destination association.
+    void CopyRange(D3D12_CPU_DESCRIPTOR_HANDLE source, D3D12_CPU_DESCRIPTOR_HANDLE destination, UINT count,
+                   UINT increment) noexcept
+    {
+        if (count == 0 || increment == 0 ||
+            static_cast<uint64_t>(count) * increment > UINT64_MAX - source.ptr ||
+            static_cast<uint64_t>(count) * increment > UINT64_MAX - destination.ptr)
+        {
+            return;
+        }
+
+        try
+        {
+            std::vector<std::optional<Target>> copied;
+            copied.reserve(count);
+            {
+                const std::scoped_lock lock(m_lock);
+                for (UINT index = 0; index < count; ++index)
+                {
+                    const uint64_t handle = source.ptr + (static_cast<uint64_t>(index) * increment);
+                    const auto at = std::ranges::lower_bound(m_targets, handle, {}, &Target::View);
+                    if (at != m_targets.end() && at->View == handle)
+                    {
+                        copied.emplace_back(*at);
+                    }
+                    else
+                    {
+                        copied.emplace_back(std::nullopt);
+                    }
+                }
+            }
+
+            const std::scoped_lock lock(m_lock);
+            for (UINT index = 0; index < count; ++index)
+            {
+                const uint64_t handle = destination.ptr + (static_cast<uint64_t>(index) * increment);
+                auto at = std::ranges::lower_bound(m_targets, handle, {}, &Target::View);
+                if (copied.at(index))
+                {
+                    Target target = *copied.at(index);
+                    target.View = handle;
+                    if (at != m_targets.end() && at->View == handle)
+                    {
+                        *at = std::move(target);
+                    }
+                    else
+                    {
+                        m_targets.insert(at, std::move(target));
+                    }
+                }
+                else if (at != m_targets.end() && at->View == handle)
+                {
+                    m_targets.erase(at);
+                }
+            }
+        }
+        catch (...)
+        {
+            try
+            {
+                const std::scoped_lock lock(m_lock);
+                const uint64_t bytes = static_cast<uint64_t>(count) * increment;
+                std::erase_if(m_targets, [&](const Target& target) noexcept
+                              { return target.View >= destination.ptr && target.View - destination.ptr < bytes; });
+            }
+            catch (...)
+            {
+            }
+        }
+    }
+
     ComPtr<ID3D12Resource> Get(D3D12_CPU_DESCRIPTOR_HANDLE view) noexcept
     {
         const std::scoped_lock lock(m_lock);
@@ -2379,6 +2451,47 @@ D3D12_SAMPLER_DESC DesktopSampler(const ConsoleSamplerDesc& console) noexcept
     const auto from = DesktopHandle(source, "device::CopyDescriptorsSimple");
     if (auto* const device = InnerAs<ID3D12Device>(self); device != nullptr && to && from && count != 0)
     {
+        const auto sourceLocation = DescriptorRanges::Instance().Locate(source.ptr);
+        const auto destinationLocation = DescriptorRanges::Instance().Locate(destination.ptr);
+        if (sourceLocation && destinationLocation)
+        {
+            const auto& sourceInfo = sourceLocation->Heap->Info();
+            const auto& destinationInfo = destinationLocation->Heap->Info();
+            const uint32_t increment = device->GetDescriptorHandleIncrementSize(type);
+            const bool valid = sourceInfo.Type == static_cast<uint32_t>(type) &&
+                               destinationInfo.Type == static_cast<uint32_t>(type) &&
+                               sourceInfo.Increment == increment && destinationInfo.Increment == increment &&
+                               (sourceInfo.Flags & D3D12_DESCRIPTOR_HEAP_FLAG_SHADER_VISIBLE) == 0 &&
+                               sourceLocation->Slot <= sourceLocation->Heap->Size() &&
+                               count <= sourceLocation->Heap->Size() - sourceLocation->Slot &&
+                               destinationLocation->Slot <= destinationLocation->Heap->Size() &&
+                               count <= destinationLocation->Heap->Size() - destinationLocation->Slot;
+            if (!valid)
+            {
+                destinationLocation->Heap->Poison();
+                Record("device::CopyDescriptorsSimple", "descriptor copy heap type, visibility or bounds invalid");
+                return;
+            }
+
+            if (!destinationLocation->Heap->CopyFromWith(
+                    *sourceLocation->Heap, sourceLocation->Slot, destinationLocation->Slot, count,
+                    [&]
+                    {
+                        device->CopyDescriptorsSimple(count, *to, *from, type);
+                        ViewTargets::Instance().CopyRange(*from, *to, count, increment);
+                    }))
+            {
+                destinationLocation->Heap->Poison();
+                Record("device::CopyDescriptorsSimple", "descriptor copy rejected or tracker publication failed");
+            }
+            return;
+        }
+
+        if (destinationLocation)
+        {
+            destinationLocation->Heap->Poison();
+            Record("device::CopyDescriptorsSimple", "destination is tracked but source metadata is unavailable");
+        }
         device->CopyDescriptorsSimple(count, *to, *from, type);
     }
 }
