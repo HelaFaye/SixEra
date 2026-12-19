@@ -1,6 +1,5 @@
 #include "Graphics/DescriptorDirtySet.h"
 
-
 namespace OpenEra::Graphics
 {
 DescriptorDirtySet::DescriptorDirtySet(uint32_t slotCount)
@@ -21,7 +20,7 @@ bool DescriptorDirtySet::Mark(uint32_t slot) noexcept
         return false;
     }
 
-    const auto word = static_cast<std::size_t>(slot / 64);
+    const std::size_t word = slot / 64U;
     const uint64_t bit = uint64_t{1} << (slot % 64);
     m_words.at(word).fetch_or(bit, std::memory_order_acq_rel);
     return true;
