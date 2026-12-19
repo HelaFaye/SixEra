@@ -413,8 +413,7 @@ bool DescriptorHeapTracker::CopyBatchOperation(std::span<const DescriptorCopySlo
             }
         }
 
-        const auto lessHeap = [](const auto& left, const auto& right) noexcept
-        { return std::less<const DescriptorHeapTracker*>{}(left.get(), right.get()); };
+        const auto lessHeap = [](const auto& left, const auto& right) noexcept { return left.owner_before(right); };
         const auto sameHeap = [](const auto& left, const auto& right) noexcept { return left.get() == right.get(); };
         std::ranges::sort(heaps, lessHeap);
         heaps.erase(std::unique(heaps.begin(), heaps.end(), sameHeap), heaps.end());
@@ -513,8 +512,8 @@ std::optional<DescriptorSubmissionLease> DescriptorHeapTracker::Acquire(std::spa
     return lease;
 }
 
-std::optional<DescriptorSubmissionLease> DescriptorHeapTracker::AcquireRange(uint32_t start,
-                                                                                           uint32_t count) const noexcept
+std::optional<DescriptorSubmissionLease> DescriptorHeapTracker::AcquireRange(
+    uint32_t start, uint32_t count) const noexcept
 {
     try
     {
@@ -547,14 +546,8 @@ std::optional<DescriptorSubmissionLease> DescriptorHeapTracker::AcquireRanges(
             heaps.push_back(range.Heap);
         }
 
-        const auto lessHeap = [](const auto& left, const auto& right) noexcept
-        {
-            return std::less<const DescriptorHeapTracker*>{}(left.get(), right.get());
-        };
-        const auto sameHeap = [](const auto& left, const auto& right) noexcept
-        {
-            return left.get() == right.get();
-        };
+        const auto lessHeap = [](const auto& left, const auto& right) noexcept { return left.owner_before(right); };
+        const auto sameHeap = [](const auto& left, const auto& right) noexcept { return left.get() == right.get(); };
         std::ranges::sort(heaps, lessHeap);
         heaps.erase(std::unique(heaps.begin(), heaps.end(), sameHeap), heaps.end());
 
