@@ -41,13 +41,18 @@ bool DescriptorDirtySet::Remove(uint32_t slot) noexcept
     return (m_words.at(word).fetch_and(~bit, std::memory_order_acq_rel) & bit) != 0;
 }
 
-void DescriptorDirtySet::Append(std::size_t word, uint64_t bits, std::vector<uint32_t>& slots)
+void DescriptorDirtySet::Append(uint32_t word, uint64_t bits, std::vector<uint32_t>& slots)
 {
     while (bits != 0)
     {
-        const auto bit = static_cast<uint32_t>(std::countr_zero(bits));
-        const auto slot = word * 64 + bit;
-        slots.push_back(static_cast<uint32_t>(slot));
+        uint32_t bit = 0;
+        uint64_t first = bits;
+        while ((first & 1U) == 0)
+        {
+            first >>= 1;
+            ++bit;
+        }
+        slots.push_back(word * 64U + bit);
         bits &= bits - 1;
     }
 }
