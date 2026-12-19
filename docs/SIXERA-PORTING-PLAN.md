@@ -113,10 +113,11 @@ Source-side CI diagnosis for Belobug PR #9 is assigned to Engineer 2 but is a se
 
 
 
+
 ## Current submission / descriptor integration status — 2026-12-19
 
-- Engineer 2 scheduler PR #4 is draft at `3c72eacfa0d950ceb7071ae549048459bd37c736`, has no exact-head CI, and is 35 ahead / 9 behind integration tip `bc02f766a394d08a279e47da3c08aac66004ee44`. Keep it separate and reconcile overlapping docs before base synchronization.
-- Engineer 1 descriptor PR #5 is draft at `593417dc1f79d5a604b6c54165358b0cfe7d468f`. It adds root-signature 1.0/1.1/1.2 table-layout parsing, shader-visible heap binding capture and GPU root-table handles expanded to heap-relative slot ranges.
-- Exact-head run [#50552352039](https://github.com/HelaFaye/SixEra/actions/runs/50552352039) on `593417d` is in progress: compatibility docs passed; clang-format failed at seven locations; clang-tidy skipped; MSVC and Clang-CL are still building.
-- Slot ranges are tracked but not yet leased at command-list submission. Closed-heap resolution rejection, static/volatile snapshot policy, CBV interception and fence retirement remain open.
+- Engineer 2 scheduler PR #4 is draft at `6a82a200d0b205220735333a37dd60b973df2644`, has no exact-head CI and is diverged 41 ahead / 9 behind integration tip `bc02f766a394d08a279e47da3c08aac66004ee44`. Keep it separate and reconcile overlapping docs before base synchronization.
+- Engineer 1 descriptor PR #5 is draft at `96f5ec080e2ca03e6140cc7bb52c27411ee18eba`. It adds root-signature 1.0/1.1/1.2 table parsing, GPU root-table slot-range resolution, and a helper that prepares leases for current graphics/compute tables.
+- Exact-head run [#50552970347](https://github.com/HelaFaye/SixEra/actions/runs/50552970347): compatibility docs passed; clang-format failed at eight locations; clang-tidy skipped; MSVC and Clang-CL builds still running.
+- `PrepareDescriptorLease()` is not called from queue submission. No leases are attached to queue execution or fence retirement yet; CBV coverage, closed-heap rejection, static/volatile policy and quarantine remain open.
 - Keep both PRs draft until exact-head CI passes and shared runtime ownership contracts are agreed.
