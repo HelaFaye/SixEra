@@ -361,13 +361,9 @@ bool DescriptorHeapTracker::CopyBatchOperation(std::span<const DescriptorCopySlo
         }
 
         const auto lessHeap = [](const auto& left, const auto& right) noexcept
-        {
-            return std::less<const DescriptorHeapTracker*>{}(left.get(), right.get());
-        };
+        { return std::less<const DescriptorHeapTracker*>{}(left.get(), right.get()); };
         const auto sameHeap = [](const auto& left, const auto& right) noexcept
-        {
-            return left.get() == right.get();
-        };
+        { return left.get() == right.get(); };
         std::ranges::sort(heaps, lessHeap);
         heaps.erase(std::unique(heaps.begin(), heaps.end(), sameHeap), heaps.end());
 
