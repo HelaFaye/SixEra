@@ -23,7 +23,7 @@ void DescriptorRecordTable::SlotGuard::Set(uint64_t key) noexcept
 DescriptorRecordTable::DescriptorRecordTable(uint32_t slotCount)
     : m_slotCount(slotCount)
     , m_keys(slotCount)
-    , m_locks(std::make_unique<std::mutex[]>(kLockCount))
+    , m_locks(kLockCount)
 {
     for (uint32_t slot = 0; slot < m_slotCount; ++slot)
     {
@@ -54,6 +54,6 @@ std::optional<DescriptorRecordTable::SlotGuard> DescriptorRecordTable::Lock(uint
     {
         return std::nullopt;
     }
-    return SlotGuard(m_keys.at(slot), m_locks[StripeIndex(slot)]);
+    return SlotGuard(m_keys.at(slot), m_locks.at(StripeIndex(slot)));
 }
 } // namespace OpenEra::Graphics
