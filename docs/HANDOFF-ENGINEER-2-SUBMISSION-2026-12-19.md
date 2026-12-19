@@ -106,15 +106,18 @@ A synthetic queue/fence model is acceptable for CI only where it accurately capt
 
 - Created scheduler branch `feat/async-command-submit-20261219` from integration head `1a6170b34add5c65ccaa0e028c467a1f6682b8e7`. It is not based on Engineer 1's descriptor branch.
 - The integration head's exact run [#50536613267](https://github.com/HelaFaye/SixEra/actions/runs/50536613267) passed all four jobs: MSVC + Core Check, Clang-CL, clang-format/clang-tidy and compatibility docs.
-- Initial design and source crosswalk: [`docs/SUBMISSION-PIPELINE-DESIGN.md`](SUBMISSION-PIPELINE-DESIGN.md). Initial design commit: `475c7cbc4dfc59520ba13a2c76ca3099bac1badd`.
+- Opened draft [PR #4](https://github.com/HelaFaye/SixEra/pull/4), targeting `integration/victory-full-port-20261219`. The PR is deliberately draft and is not eligible for merge yet.
+- Design and source crosswalk: [`docs/SUBMISSION-PIPELINE-DESIGN.md`](SUBMISSION-PIPELINE-DESIGN.md), initial design commit `475c7cbc4dfc59520ba13a2c76ca3099bac1badd`.
+- The branch now contains `src/Graphics/SubmissionScheduler.h/.cpp`, its Graphics CMake registration, and synthetic tests in `tests/SubmissionSchedulerTests.cpp`. The primitive provides a fixed preparation pool, batch-count and retained-byte bounds, per-instance FIFO submission, the injected pre-submit hook seam, failure/cancellation handling, and drain/cancel shutdown.
+- Exact-head Windows CI is pending after the latest documentation/test updates. Do not claim the C++ builds or tests passed until the actual branch-head run completes.
 
 ### Native baseline findings
 
 At the integration head, `ConsoleDevice.cpp` still forwards list methods directly to the host `ID3D12GraphicsCommandList` on the title thread. `QueueExecuteCommandLists`, `QueueSignal` and `QueueWait` call the native D3D12 queue immediately. Allocator/list reset is also direct. The generic GDK `TaskQueue` uses a dynamic pending deque and does not provide byte-bounded, per-D3D12-queue ordered submission or GPU fence retirement; it will not be repurposed as the GPU scheduler.
 
-The pinned VIctory paths have been inspected: `list.rs`, `list/thin.rs`, `queue.rs`, `queue/behind.rs`, `host/send.rs`, `host/rec.rs`, `host/place.rs`, `host/spans.rs`, `host/upq.rs`, `host/card_steps.rs` and `cores.rs`. VIctory records list calls into 1,024-word chunks, replays on worker threads and uses an ordered submission lane with a default 64-submission depth. Its ready/chunk queues are dynamically growing; SixEra's design will add an explicit retained-byte cap as well as a batch-count cap.
+The pinned VIctory paths have been inspected: `list.rs`, `list/thin.rs`, `queue.rs`, `queue/behind.rs`, `host/send.rs`, `host/rec.rs`, `host/place.rs`, `host/spans.rs`, `host/upq.rs`, `host/card_steps.rs` and `cores.rs`. VIctory records list calls into 1,024-word chunks, replays on worker threads and uses an ordered submission lane with a default 64-submission depth. Its ready/chunk queues are dynamically growing; SixEra explicitly imposes both count and byte bounds.
 
-No native scheduler, thin recorder or queue wiring has been implemented yet. The exact descriptor pre-submit interface is still owned by Engineer 1 and must be agreed before common runtime files are edited. No descriptor implementation files or shared `ConsoleDevice.cpp` changes have been made on this branch.
+The scheduler primitive is not yet integrated: there is no per-list recording/replay, no D3D12 queue/fence adapter or fence-safe resource retirement. Engineer 1 owns the actual descriptor pre-submit contract; until its signature and lifetime/error rules are agreed, do not edit shared `ConsoleDevice.cpp` or descriptor implementation files.
 
 ### Belobug PR #9 source CI diagnosis
 
