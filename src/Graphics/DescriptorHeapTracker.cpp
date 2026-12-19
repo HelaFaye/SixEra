@@ -73,8 +73,8 @@ DescriptorHeapTracker::DescriptorHeapTracker(DescriptorHeapInfo info, std::share
     }
 }
 
-std::optional<uint32_t> DescriptorHeapTracker::ResolveGpuHandle(uint64_t handle, uint32_t expectedType,
-                                                                 uint32_t requiredFlags) const noexcept
+std::optional<uint32_t>
+DescriptorHeapTracker::ResolveGpuHandle(uint64_t handle, uint32_t expectedType, uint32_t requiredFlags) const noexcept
 {
     if (m_poisoned.load(std::memory_order_acquire) || m_info.Type != expectedType ||
         (m_info.Flags & requiredFlags) != requiredFlags || m_info.GpuStart == 0 || m_info.Increment == 0 ||
@@ -513,11 +513,11 @@ std::optional<DescriptorSubmissionLease> DescriptorHeapTracker::Acquire(std::spa
     return lease;
 }
 
-std::optional<DescriptorSubmissionLease> DescriptorHeapTracker::AcquireRange(uint32_t start,
-                                                                                              uint32_t count) const noexcept
+std::optional<DescriptorSubmissionLease>
+DescriptorHeapTracker::AcquireRange(uint32_t start, uint32_t count) const noexcept
 {
-    if (m_closed.load(std::memory_order_acquire) || m_poisoned.load(std::memory_order_acquire) ||
-        start > Size() || count > Size() - start)
+    if (m_closed.load(std::memory_order_acquire) || m_poisoned.load(std::memory_order_acquire) || start > Size() ||
+        count > Size() - start)
     {
         return std::nullopt;
     }

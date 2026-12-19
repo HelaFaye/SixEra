@@ -775,7 +775,6 @@ std::optional<DescriptorSubmissionLease> ListBindings::PrepareDescriptorLease() 
     return lease;
 }
 
-
 struct StandIn
 {
     const SlotFunction* Vtable = nullptr;
@@ -1496,9 +1495,9 @@ void InvalidateRootTables(RootArguments& arguments, const std::shared_ptr<const 
     }
 }
 
-std::optional<BoundDescriptorTable> ResolveDescriptorTable(const RootParameterLayout& parameter,
-                                                           uint64_t gpuHandle,
-                                                           const std::shared_ptr<DescriptorHeapTracker>& heap) noexcept
+std::optional<BoundDescriptorTable>
+ResolveDescriptorTable(const RootParameterLayout& parameter, uint64_t gpuHandle,
+                       const std::shared_ptr<DescriptorHeapTracker>& heap) noexcept
 {
     if (parameter.Type != D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE || !parameter.HeapType || heap == nullptr)
     {
