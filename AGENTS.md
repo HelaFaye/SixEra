@@ -1,0 +1,36 @@
+# AGENTS.md
+
+These rules apply throughout SixEra. Follow inherited OpenEra CONTRIBUTING.md, README, COMPATIBILITY.md, and the SixEra documentation.
+
+## Purpose and repository boundaries
+- SixEra is the GTA VI-focused optimization fork of OpenEra. Keep generally useful GameCore fixes in OpenEra; keep title-specific profiles, renderer experiments, benchmarks, and patches here.
+- Preserve the exact OpenEra source baseline and record every later upstream sync.
+- Before substantial work, read this file, docs/SIXERA-PORTING-PLAN.md, docs/SIXERA-PORTING-PROGRESS.md, docs/PORTING-DECISIONS.md, and docs/ASSET-POLICY.md.
+- Preserve existing branches, PRs, and worktrees. Never reset, clean, force-checkout, force-push, or overwrite parallel work.
+
+## Clean-room and source provenance
+- Follow OpenEra's CONTRIBUTING.md. Use public documentation, synthetic probes, observable behavior from a title the user owns, and compatible open-source code.
+- GPL-3.0-or-later code from Belobug/VIctory may be considered because it is compatible with this GPL-3.0 codebase. For each port, record source repo, immutable commit, path, original author/notices, license, destination, modifications, tests, and CI.
+- Do not copy or translate undocumented reverse-engineered GUIDs, interface layouts, vtable slots, calling conventions, game-specific memory structures, shader identifiers, runtime mappings, hook offsets, or other title observations from VIctory/Belobug or another RE project. Independently establish undocumented behavior through public sources or controlled observation of a title the user owns.
+- No leaked SDK/source, private SDK material, proprietary system binaries, firmware, keys, certificates, or decompilation of Microsoft system binaries.
+- Separate public ISA/API semantics, title-observed behavior, inference, and unknowns.
+
+## Game content
+- No game executable/sections, DLLs, models, textures, audio, video, text, packages, shader dumps, screenshots, game-pixel captures, memory dumps, converted assets, or other game-derived content in Git, CI, issues, or PRs.
+- Keep title files, caches, captures, replay traces, logs and reports containing game data outside the worktree. Tests use synthetic fixtures.
+- SixEra does not inherit Belobug's BCPack binary-table exception. No binary exception is approved.
+- See docs/ASSET-POLICY.md.
+
+## Implementation and verification
+- Preserve OpenEra's C++20, Windows x64, CMake, naming, formatting, and test conventions; do not transplant the Rust workspace wholesale.
+- Make narrow ports with tests. Establish resource lifetime, ordering, lock/fence, aliasing, and invalidation invariants before wiring new paths into runtime paths.
+- For D3D12 changes, verify command-list/resource states, queue ownership, descriptor lifetimes, fences, memory budget/residency, and device removal. Never remove required synchronization for a timing result.
+- For shader work, use public AMD ISA/driver sources and independently authored fixtures. Do not copy Belobug's title-derived BVH node layouts, builder metadata, or traversal assumptions.
+- Keep experiments disabled or conservative until correctness and controlled A/B tests pass. Do not copy VICTORY_* environment variables blindly.
+- Performance claims require the same title build/profile, scene/replay, settings, resolution, GPU/CPU, driver, OS, build commit, warm-up, run count, median and spread. Separate GPU-bound and CPU-bound changes.
+- A host build, mock, unit test, or synthetic shader does not establish compatibility, visual correctness, performance, or physical-device behavior.
+
+## CI and documentation
+- Reuse inherited OpenEra workflows. Run format, MSVC + C++ Core Check build/CTest, Clang-CL build/CTest, clang-tidy, and compatibility-doc checks as applicable.
+- Verify the exact head and inspect failed job logs; queued or skipped jobs are not passes.
+- Keep the SixEra plan, progress, porting decisions, asset policy, and handoff current. Review final diff and tracked files for provenance and policy violations.
