@@ -22,6 +22,7 @@ add_executable(OpenEraTests
     CpuEmulationTests.cpp
     CrashReportingTests.cpp
     DescriptorDirtySetTests.cpp
+    DescriptorRecordTableTests.cpp
     CrtFileTests.cpp
     DxilContainerTests.cpp
     ExceptionTests.cpp
