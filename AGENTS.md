@@ -14,7 +14,7 @@ These rules apply throughout SixEra. Read the plan, progress, porting decisions,
 - For every port, record source repository, immutable commit, paths, authors/notices, licence, destination files, semantic changes, tests and benchmark evidence.
 - Preserve upstream copyright and SPDX/license headers. Do not remove credits or relicense code under terms inconsistent with its source.
 - Port semantics deliberately into OpenEra's architecture: C++20, RAII, CMake, D3D12 resource/fence lifetimes, existing shims and Catch2 tests. Do not blindly translate Rust ownership or concurrency patterns.
-- Keep all VIctory/GTA VI-specific features in SixEra. Backport a change to OpenEra only after a separate review confirms it satisfies OpenEra's original `CONTRIBUTING.md`, including its clean-room and evidence requirements.
+- Keep all VIctory/GTA VI-specific features in SixEra unless a specific change independently passes OpenEra's original `CONTRIBUTING.md`. **Only backport to OpenEra changes that comply with that original policy.** Every proposed backport requires a separate source-admissibility, clean-room evidence, provenance/attribution, test and OpenEra-CI review. GPL compatibility alone does not make a VIctory-derived change eligible. If any requirement is uncertain or unmet, keep the change SixEra-only or omit it.
 - Never use leaked SDK/source, Microsoft GDK headers/libraries/samples, decompiled Microsoft binaries, proprietary system modules, firmware, keys or certificates.
 
 ## GTA VI and data policy

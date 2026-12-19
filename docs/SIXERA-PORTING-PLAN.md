@@ -23,6 +23,7 @@ This is not limited to general-purpose ideas. Every meaningful VIctory subsystem
 - Where VIctory already implements a capability that OpenEra lacks or implements less completely, port its behaviour and optimization into SixEra's C++ subsystem with source attribution and tests.
 - Where OpenEra is demonstrably more complete or better tested, keep that implementation and port the missing VIctory semantics/optimizations into it.
 - Use a subsystem comparison and public API/behaviour contracts; do not force a Rust/C++ one-to-one translation where the ownership or execution model differs.
+- SixEra is not an exception to OpenEra policy. **Only backport changes that independently comply with OpenEra's original `CONTRIBUTING.md`**; require a separate clean-room/provenance review and OpenEra verification. GPL compatibility by itself is insufficient.
 
 ## Full parity inventory
 
@@ -101,3 +102,18 @@ Implementation order and interface dependency:
 5. Continue with unified-memory guards/landing and card-side steps, then texture upload/readback/residency, shader/pipeline parity and game-specific work.
 
 Source-side CI diagnosis for Belobug PR #9 is assigned to Engineer 2 but is a separate source-repository task; no SixEra submodule pin change is allowed until an independently reviewed source revision and its tests are green.
+
+## Descriptor runtime integration gate (2026-12-19)
+
+The descriptor workstream is a runtime integration milestone, not another pair of isolated data-structure ports.
+
+1. Preserve the reviewable dependency chain: PR #2 dirty-slot primitive → PR #3 generation-record primitive → a successor descriptor-runtime PR based on PR #3's feature head. Do not amend or force-push PR #2/#3.
+2. Audit the existing native D3D12 seams in `src/Graphics/ConsoleDevice.cpp`: heap creation/range translation/destruction; descriptor creation; CPU descriptor copies; heap and root-table binding; draw/dispatch; queue execution; and the `ViewTargets` resource/format/sample metadata.
+3. Define stable per-device heap identity, heap lifetime generation, per-slot generation, descriptor type/increment, requested logical capacity, actual native backing capacity, and internal reserved capacity. A native handle is not a stable identity and must never be dereferenced as memory.
+4. Detect all supported descriptor writes. Audit the missing CBV entry explicitly; do not invent an undocumented console vtable slot. Use public D3D12 documentation and the repository's controlled-observation procedure for undocumented console interfaces.
+5. Model CPU-timeline `CopyDescriptors` and `CopyDescriptorsSimple` according to their public contract: equal source/destination descriptor totals, independently segmented source and destination ranges, null range-size arrays meaning one descriptor per range, matching heap types, non-shader-visible source heaps, and no source/destination overlap. Invalid overlap is undefined and must fail closed in the tracker/shim rather than be treated like `memmove`. Audit GPU-timeline descriptor copying separately if the supported Windows SDK/device interface exposes it.
+6. Track shader-visible heap bindings and root descriptor-table handles with the root signature's declared ranges and static/volatile descriptor promises. A `SetDescriptorHeaps` call replaces the previously bound heaps and leaves descriptor-table state undefined until rebound.
+7. Agree on a move-only descriptor submission lease with Engineer 2. Capture and validate the descriptors/resources referenced by a command batch; associate the lease with the completion fence points for every queue that can access it; retire only after all relevant fences complete. If submission may have reached the queue but its fence signal fails, quarantine the lease until device-removal/teardown handling proves reuse is safe.
+8. Test concurrent writes/drains, multi-range copies, invalid overlaps, root-table invalidation/rebinding, heap and slot reuse, multi-queue fence retirement, device removal, and partial failure with deterministic synthetic fixtures. Use Windows D3D12 integration tests where supported. No live title or game asset is a CI dependency.
+
+Do not claim descriptor runtime parity until the native path is wired and these lifecycle gates pass. Data-structure CI alone is not descriptor-runtime verification.

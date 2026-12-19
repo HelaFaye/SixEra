@@ -41,7 +41,7 @@ SixEra is not a conservative general-purpose subset and is not a second engine l
 
 ## OpenEra backport rule
 
-A change implemented in SixEra does not automatically qualify for OpenEra. Any proposed backport must independently meet OpenEra's original `CONTRIBUTING.md`: a public/compatible source for every structure/constant/API behaviour, runtime observations only from titles the contributor owns, no reverse-engineered layouts copied from another project, preserved attribution, and the full OpenEra CI gates.
+**Only changes that independently comply with OpenEra's original `CONTRIBUTING.md` may be backported.** Each proposed backport requires a separate review of source admissibility, clean-room evidence, behavior/layout provenance, retained attribution and notices, regression tests, and all applicable OpenEra CI gates. GPL compatibility alone does not establish eligibility. If a change's compliance cannot be demonstrated, it remains SixEra-only or is omitted.
 
 ## Port record template
 
@@ -52,3 +52,23 @@ For every subsystem port, record:
 - differences in threading, ownership, synchronization, errors and persistence;
 - tests added and exact CI run;
 - actual-title/driver/hardware benchmark evidence or explicit "not run".
+
+## D3D12 descriptor integration decisions (2026-12-19 review)
+
+These are integration constraints derived from the public D3D12 contract, not permission to copy undocumented console layouts from another project.
+
+- Descriptor handles identify opaque driver-defined descriptors. Never dereference handles or inspect/serialize descriptor bytes. A handle does not retain its descriptor heap, and descriptor contents do not retain the referenced resource for the application; SixEra must own those lifetimes.
+- CPU-timeline `CopyDescriptors` range totals must match, while source and destination range segmentation can differ. Null range-size pointers mean one descriptor per range. Heap types must match, and source ranges must be from non-shader-visible heaps.
+- CPU descriptor copies whose source and destination ranges overlap are invalid and have undefined results. They are not memmove operations. Reject overlap before tracker or metadata publication. Reject malformed bounds and conflicting destination writes without partially changing tracker state.
+- CPU descriptor APIs are free-threaded only when accesses do not conflict. Synchronize CPU writes with in-flight GPU reads of the same descriptor locations using the appropriate queue/fence model. Multi-queue use requires completion of every relevant queue.
+- `SetDescriptorHeaps` replaces all previously bound heaps. Descriptor-table state is undefined after a heap change until rebound. Track heap identity and root-table bindings with the root signature's range and volatility semantics.
+- The current SixEra console shim's mapped write methods include SRV/UAV/RTV/DSV/sampler. CBV mapping is not present in the inspected slot table and remains an explicit evidence-driven audit item. Do not invent a console-only vtable slot.
+- GPU-timeline descriptor copying is separate from the currently mapped CPU device-copy methods. Check SDK/device-interface availability and record its status separately.
+- `DescriptorDirtySet::Take()` exchanges words individually, and `DescriptorRecordTable::Get()` reads only the atomic key. The runtime owner must use guarded per-slot state and a documented publication/drain protocol; neither primitive provides a heap-wide coherent snapshot.
+
+Public references:
+- [Direct3D 12 Resource Binding Functional Specification](https://microsoft.github.io/DirectX-Specs/d3d/ResourceBinding.html)
+- [ID3D12Device::CopyDescriptors](https://learn.microsoft.com/en-us/windows/win32/api/d3d12/nf-d3d12-id3d12device-copydescriptors)
+- [ID3D12Device::CopyDescriptorsSimple](https://learn.microsoft.com/en-us/windows/win32/api/d3d12/nf-d3d12-id3d12device-copydescriptorssimple)
+- [ID3D12GraphicsCommandList::SetDescriptorHeaps](https://learn.microsoft.com/en-us/windows/win32/api/d3d12/nf-d3d12-id3d12graphicscommandlist-setdescriptorheaps)
+- [Creating Descriptor Heaps](https://learn.microsoft.com/en-us/windows/win32/direct3d12/creating-descriptor-heaps)

@@ -14,7 +14,7 @@ This work runs in parallel with Engineer 1's descriptor heap/mirror integration.
 
 ### SixEra
 
-- Integration branch `integration/victory-full-port-20261219`, previous PR #1 integration head `f4387dd8b425611125d7dd6171ca29f04f8ec7de`; exact-head run [#50535541057](https://github.com/HelaFaye/SixEra/actions/runs/50535541057) passed all four jobs. Subsequent commits only refreshed handoff/status docs; latest docs-tip validation [#50536443247](https://github.com/HelaFaye/SixEra/actions/runs/50536443247) was in progress.
+- Integration branch `integration/victory-full-port-20261219`, pre-review docs head `1a6170b34add5c65ccaa0e028c467a1f6682b8e7`; exact-head run [#50536613267](https://github.com/HelaFaye/SixEra/actions/runs/50536613267) passed all four jobs. Older run [#50536443247](https://github.com/HelaFaye/SixEra/actions/runs/50536443247) was cancelled and is superseded. The docs revision containing this handoff needs its own exact-head CI.
 - Descriptor primitives are staged separately: [PR #2](https://github.com/HelaFaye/SixEra/pull/2), head `554a9948f2740594c6e01b689a8be1b2d314e88f`, run [#50532841793](https://github.com/HelaFaye/SixEra/actions/runs/50532841793) green; [PR #3](https://github.com/HelaFaye/SixEra/pull/3), head `3495633fc40acd235141db044571499626d8696d`, run [#50533414407](https://github.com/HelaFaye/SixEra/actions/runs/50533414407) green.
 - Start a separate scheduler branch from the integration head, not from Engineer 1's descriptor branch. Suggested name: `feat/async-command-submit-20261219`. This avoids an accidental dependency on descriptor implementation before the interface is agreed.
 
@@ -71,7 +71,9 @@ Suggested native branch: `feat/async-command-submit-20261219`, based on the curr
 - worker completion and join semantics under empty, full, cancelled and failed batches;
 - stable title submission order across parallel preparation;
 - D3D12 queue/fence order and cross-queue dependency handling;
-- descriptor pre-submit hook is invoked at the intended boundary and before consuming the descriptor snapshot;
+- descriptor lease preparation is invoked once for the complete matching submission batch before queue execution; failed preparation prevents submission;
+- queue fence markers are ordered after the submitted batch; leases remain retained until every relevant fence completes;
+- failed queue signaling after possible execution quarantines the lease until device-removal/teardown handling proves it safe to release;
 - failure/device-removal and shutdown paths release only resources no longer referenced by in-flight GPU work;
 - deterministic host tests run without a real game, game assets or private title data.
 
@@ -89,7 +91,10 @@ A synthetic queue/fence model is acceptable for CI only where it accurately capt
 
 - Engineer 1 owns `DescriptorDirtySet`/record composition, descriptor heap/mirror lifetime, write/copy detection, generation updates and descriptor-specific tests.
 - Engineer 2 owns list recording, bounded worker scheduling, submission order, D3D12 queue/fence integration and source CI/provenance triage.
-- Engineer 1 defines the descriptor synchronization hook; Engineer 2 chooses the precise pre-submit insertion point and owns calling it once per correct submission boundary. Agree on a narrow interface before either side edits common files.
+- Engineer 1 owns descriptor validation, root-table/generation resolution, resource retention and an opaque move-only submission lease. Engineer 2 owns the scheduler insertion point, target queue, `ExecuteCommandLists`, per-queue fence signal and association of the lease with completion points.
+- Before common-file edits, agree on a single API and error contract: prepare/validate the full batch before execution; if preparation fails, do not submit; after `ExecuteCommandLists`, signal a monotonically increasing fence on that same queue and attach the lease to `(queue identity, fence, value)`; retire only after all relevant queue fence points complete.
+- If execution may have reached a queue but the fence signal fails or device removal occurs, hand the lease to Engineer 1's quarantine/error path. Do not release it on the assumption that the GPU did not accept the batch.
+- For shared descriptor/resource versions accessed by more than one queue, ensure every relevant queue completion is represented or use a documented aggregate fence. Do not assume a single queue's completion retires cross-queue use.
 - Do not edit Engineer 1's descriptor implementation files or amend PR #2/#3. Keep scheduler code in a separate branch/PR and avoid overlapping changes in `ConsoleDevice` or queue wrappers; coordinate any unavoidable shared-file adapter.
 - Neither workstream authorizes an OpenEra backport. OpenEra's original `CONTRIBUTING.md` remains unchanged and authoritative.
 

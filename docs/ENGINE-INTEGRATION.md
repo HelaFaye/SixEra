@@ -51,3 +51,67 @@ The VIctory submodule is the pinned source of truth for feature behaviour, prove
 - Copying proprietary game assets or system binaries.
 - Importing BCPack's expressly unlicensed built-in table.
 - Backporting undocumented RE mappings from SixEra into OpenEra without independent OpenEra-compliant evidence.
+
+## Descriptor runtime integration and submission lifetime
+
+### Existing native integration surface
+
+The current descriptor path is concentrated in `src/Graphics/ConsoleDevice.cpp`. Extend these existing seams rather than introducing a parallel subsystem:
+
+- Heap lifecycle and title-to-host handle translation: `DeviceCreateDescriptorHeap`, `DescriptorRanges`, `PlaceInTitleMemory`, `HeapGetCpuStart`, and `StandIn::~StandIn`.
+- Descriptor writes currently mapped: `DeviceCreateShaderResourceView`, `DeviceCreateUnorderedAccessView`, `DeviceCreateRenderTargetView`, `DeviceCreateDepthStencilView`, `DeviceCreateSampler`, including the console sampler adapter.
+- CPU descriptor copies: `DeviceCopyDescriptors` and `DeviceCopyDescriptorsSimple`.
+- Recorded binding state: `ListSetDescriptorHeaps`, `ListSetGraphicsRootDescriptorTable`, `ListSetComputeRootDescriptorTable`, root-signature tracking and draw/dispatch methods.
+- Submission and queue ordering: `QueueExecuteCommandLists`, queue signal/wait and existing fence wrappers.
+- Existing metadata: `ViewTargets` retains selected render-target/depth-view resource, format and sample information. Audit its behavior for descriptor copies, overwrite and heap destruction.
+
+The branch audit did not find `CreateConstantBufferView` in the current device slot mapping. Verify whether the target console interface exposes it and whether SixEra supports it. Public D3D12 method presence is not evidence for an undocumented console vtable slot: use the recording stand-in and a controlled test application as required by the applicable repository policy. Record unsupported or unverified paths explicitly.
+
+### Heap and slot identity
+
+A descriptor heap owner must carry a stable identity independent of raw CPU/GPU handles, a device/heap lifetime generation, heap type, queried increment, requested logical descriptor count, actual host-backed count, and internal reserved ranges. The existing title range may be larger than the host-backed heap when host capacity is capped; bounds must use the actual usable backing, excluding internal ShaderMemory reservations.
+
+Use a per-heap record/dirty domain or an explicitly collision-free composite key. PR #3's `DescriptorRecordTable` indexes slots and stores a 64-bit key; it does not itself contain heap identity or the associated descriptor/resource record. Slot generations advance on successful replacement/write and copy destination publication. Heap destruction invalidates the heap epoch. Record allocator-driven slot free/reuse only where the actual allocator/interception boundary makes it observable; D3D12 has no generic API for freeing one descriptor slot. Generation exhaustion must retire/fail the identity rather than silently wrap into a previously valid generation.
+
+Descriptor values are opaque driver-defined data. Never dereference handles, inspect their target memory, serialize opaque descriptor bytes, or model descriptors as trivially copyable C++ structs. Use the D3D12 descriptor creation/copy APIs. Keep resource ownership separate: descriptors and handles do not keep heaps or referenced resources alive for the application.
+
+### CPU descriptor-copy contract
+
+The current native path uses CPU-timeline `ID3D12Device::CopyDescriptors` and `CopyDescriptorsSimple`. Preserve the public D3D12 contract:
+
+- Source and destination descriptor totals must match; source and destination range segmentation need not match. Correctly expand sparse-to-contiguous and contiguous-to-sparse copies.
+- A null range-size array means every corresponding range has size one.
+- Source and destination heap types must match the supplied `D3D12_DESCRIPTOR_HEAP_TYPE`. CPU-copy source ranges must come from non-shader-visible heaps; destination ranges may target shader-visible or non-shader-visible heaps.
+- Source and destination ranges must not overlap. Such overlap is invalid and produces undefined results; do not emulate it as `memmove`. Reject malformed/overlapping operations in the shim/tracker with a diagnostic and no partial metadata publication. Also reject conflicting destination/destination range overlap conservatively.
+- Source ranges may be segmented independently; validate integer overflow, range edges, heap identity, type and actual capacity before publishing dirty slots.
+- CPU descriptor calls can run free-threaded only in the absence of conflicting CPU/GPU accesses. Serialize conflicting access to the same locations and coordinate CPU updates with in-flight command lists using the required queue/fence synchronization.
+
+GPU-timeline descriptor-copy APIs are a distinct D3D12 feature path. Check whether the pinned Windows SDK and supported device interfaces expose them, then record one of: implemented and tested, explicitly unsupported, or not present in the supported SDK. Do not label CPU device copies as GPU-timeline support.
+
+### Command-list snapshot semantics
+
+For each command list, track the shader-visible CBV/SRV/UAV and sampler heaps, heap identity/generation, GPU handle bases, root signature, and graphics/compute root-table handles. Resolve table ranges from the bound root-signature layout, including range flags and static/volatile descriptor promises; do not assume that a CPU snapshot taken at bind time is always the descriptor content that execution must observe.
+
+A `SetDescriptorHeaps` call unsets the previously bound heaps. Descriptor-table state is undefined after the heap change until the relevant tables are rebound. Reset and bundle paths must preserve the applicable D3D12 rules. The lease must cover all descriptor/resource versions that the submitted batch can legally access, not merely the most recently bound table.
+
+### Shared descriptor submission lease
+
+Engineer 1 owns descriptor validation, snapshot/resource retention and the descriptor-specific lease API. Engineer 2 owns scheduling, queue selection, execution, fence signaling and invocation at the pre-submit boundary. Before either edits shared integration files, agree in writing on the concrete interface and error contract.
+
+The lifecycle is:
+
+1. **Prepare:** immediately before submission, Engineer 1 validates the recorded batch's descriptor heap/table references and generations, resolves the descriptor versions required by the root-signature semantics, and returns an opaque move-only lease holding all required heap, descriptor-version and resource references. Failure prevents the batch from being submitted.
+2. **Execute:** Engineer 2 submits the command lists to the selected D3D12 queue. `ExecuteCommandLists` returns `void`; do not treat the absence of an HRESULT as proof of GPU completion.
+3. **Fence marker:** after the batch on that same queue, Engineer 2 signals a monotonically increasing fence value. Bind the lease to that queue/fence/value. If multiple queues can access the same underlying descriptor/resource version, retain it until every relevant queue completion point is satisfied, or until a documented aggregate fence proves the same.
+4. **Retire:** Engineer 1 releases/recycles eligible descriptor versions, heaps and referenced resources only after all associated completion points report completion.
+5. **Cancel/error:** a lease abandoned before queue execution can be cancelled and released. If execution may have reached a queue but its signal fails or device removal occurs, quarantine the lease/resources; never infer that they are idle from a failed signal. Release only after the device-removal and teardown path establishes that outstanding GPU work can no longer reference them.
+
+No thread may wait for a GPU fence while holding descriptor slot guards or heap metadata locks. Document one global lock order for heap and striped slot locks; acquire multiple heap/slot locks in canonical order and avoid callback/re-entry while holding them. This lifecycle is the shared acceptance contract for both engineer workstreams.
+
+### Public D3D12 references used for this contract
+
+- [Direct3D 12 Resource Binding Functional Specification](https://microsoft.github.io/DirectX-Specs/d3d/ResourceBinding.html) — descriptor opacity/lifetime, CPU and GPU descriptor copies, overlap, CPU/GPU synchronization and heap-binding state.
+- [ID3D12Device::CopyDescriptors](https://learn.microsoft.com/en-us/windows/win32/api/d3d12/nf-d3d12-id3d12device-copydescriptors) and [CopyDescriptorsSimple](https://learn.microsoft.com/en-us/windows/win32/api/d3d12/nf-d3d12-id3d12device-copydescriptorssimple) — public CPU-copy parameters and source/destination constraints.
+- [Creating Descriptor Heaps](https://learn.microsoft.com/en-us/windows/win32/direct3d12/creating-descriptor-heaps) — handle semantics, descriptor heap capacities and lifetime.
+- [SetDescriptorHeaps](https://learn.microsoft.com/en-us/windows/win32/api/d3d12/nf-d3d12-id3d12graphicscommandlist-setdescriptorheaps) — heap replacement and descriptor-table state.
+- [Creating and Recording Command Lists and Bundles](https://learn.microsoft.com/en-us/windows/win32/direct3d12/recording-command-lists-and-bundles) — command-list object lifetime and application-owned resource retention.
