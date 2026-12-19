@@ -8,7 +8,7 @@ namespace OpenEra::Graphics
 DescriptorDirtySet::DescriptorDirtySet(uint32_t slotCount)
     : m_slotCount(slotCount)
     , m_wordCount((static_cast<std::size_t>(slotCount) + 63) / 64)
-    , m_words(m_wordCount == 0 ? nullptr : std::make_unique<std::atomic_uint64_t[]>(m_wordCount))
+    , m_words(m_wordCount == 0 ? nullptr : std::make_unique<std::atomic<std::uint64_t>[]>(m_wordCount))
 {
     for (std::size_t index = 0; index < m_wordCount; ++index)
     {
