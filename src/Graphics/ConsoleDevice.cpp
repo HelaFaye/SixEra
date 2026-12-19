@@ -1070,7 +1070,6 @@ void TrackDescriptorWrite(DescriptorWriteContext& write) noexcept
     TrackDescriptorWrite(write.Destination, write.HeapType, resources, write.Method, &ExecuteDescriptorWrite, &write);
 }
 
-
 // Records `clear` on the resource behind `view`, in `needed` for it and back to its state after, unless it's in
 // a state with `needed` already. The desktop clears only what's in the state.
 template <typename Clear>
@@ -1446,8 +1445,8 @@ void NoteRootSignature(const StandIn* list, bool compute, const void* signature)
     }
 }
 
-void InvalidateRootTables(
-    RootArguments& arguments, const std::shared_ptr<const RootSignatureLayout>& layout) noexcept
+void InvalidateRootTables(RootArguments& arguments,
+                          const std::shared_ptr<const RootSignatureLayout>& layout) noexcept
 {
     if (layout == nullptr)
     {
@@ -1464,9 +1463,9 @@ void InvalidateRootTables(
     }
 }
 
-std::optional<BoundDescriptorTable> ResolveDescriptorTable(const RootParameterLayout& parameter,
-                                                                          uint64_t gpuHandle,
-                                                                          const std::shared_ptr<DescriptorHeapTracker>& heap) noexcept
+std::optional<BoundDescriptorTable> ResolveDescriptorTable(
+    const RootParameterLayout& parameter, uint64_t gpuHandle,
+    const std::shared_ptr<DescriptorHeapTracker>& heap) noexcept
 {
     if (parameter.Type != D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE || !parameter.HeapType || heap == nullptr)
     {
@@ -1500,8 +1499,10 @@ std::optional<BoundDescriptorTable> ResolveDescriptorTable(const RootParameterLa
             {
                 return std::nullopt;
             }
-            table.Ranges.push_back(
-                DescriptorTableSlotRange{.FirstSlot = static_cast<uint32_t>(first), .Count = static_cast<uint32_t>(count)});
+            DescriptorTableSlotRange slotRange{};
+            slotRange.FirstSlot = static_cast<uint32_t>(first);
+            slotRange.Count = static_cast<uint32_t>(count);
+            table.Ranges.push_back(slotRange);
         }
         if (table.Ranges.empty())
         {
