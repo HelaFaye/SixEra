@@ -207,6 +207,77 @@ TEST_CASE("Submission scheduler propagates preparation failures and cancels late
     scheduler.Shutdown(SubmissionScheduler::ShutdownMode::Drain);
 }
 
+TEST_CASE("Submission scheduler enforces the retained-byte limit independently", "[graphics][submission]")
+{
+    SubmissionScheduler scheduler(TestOptions(1, 4, 8));
+    std::promise<void> submitStarted;
+    const auto submitStartedFuture = submitStarted.get_future();
+    std::promise<void> releaseSubmit;
+    const auto releaseSubmitFuture = releaseSubmit.get_future().share();
+
+    const auto first = scheduler.Enqueue(
+        8, [&](std::stop_token)
+        {
+            auto submission = EmptySubmission();
+            submission.Submit = [&]
+            {
+                submitStarted.set_value();
+                releaseSubmitFuture.wait();
+            };
+            return submission;
+        });
+    REQUIRE(first);
+
+    const bool submitEntered = submitStartedFuture.wait_for(2s) == std::future_status::ready;
+    std::promise<std::optional<SubmissionScheduler::Sequence>> secondTicket;
+    const auto secondTicketFuture = secondTicket.get_future();
+    std::thread producer(
+        [&]
+        {
+            secondTicket.set_value(scheduler.Enqueue(1, [](std::stop_token) { return EmptySubmission(); }));
+        });
+
+    const bool producerWasBlocked = secondTicketFuture.wait_for(50ms) == std::future_status::timeout;
+    releaseSubmit.set_value();
+    const bool secondArrived = secondTicketFuture.wait_for(2s) == std::future_status::ready;
+    const auto second = secondArrived ? secondTicketFuture.get() : std::nullopt;
+    producer.join();
+
+    CHECK(submitEntered);
+    CHECK(producerWasBlocked);
+    REQUIRE(second);
+    CHECK(scheduler.Wait(*first) == SubmissionScheduler::WaitResult::Submitted);
+    CHECK(scheduler.Wait(*second) == SubmissionScheduler::WaitResult::Submitted);
+    scheduler.Shutdown(SubmissionScheduler::ShutdownMode::Drain);
+}
+
+TEST_CASE("Submission scheduler pre-submit failure prevents queue submission", "[graphics][submission]")
+{
+    SubmissionScheduler scheduler(TestOptions(1, 2, 32));
+    std::atomic<uint32_t> submitted = 0;
+    std::atomic<uint32_t> cancelled = 0;
+
+    const auto ticket = scheduler.Enqueue(
+        8, [&](std::stop_token)
+        {
+            SubmissionScheduler::PreparedSubmission submission;
+            submission.BeforeSubmit = []
+            {
+                throw std::runtime_error("synthetic descriptor synchronization failure");
+            };
+            submission.Submit = [&] { ++submitted; };
+            submission.Cancel = [&] { ++cancelled; };
+            return submission;
+        });
+    REQUIRE(ticket);
+
+    CHECK(scheduler.Wait(*ticket) == SubmissionScheduler::WaitResult::Failed);
+    CHECK(scheduler.Failure() != nullptr);
+    CHECK(submitted.load() == 0);
+    CHECK(cancelled.load() == 1);
+    scheduler.Shutdown(SubmissionScheduler::ShutdownMode::Drain);
+}
+
 TEST_CASE("Submission scheduler drain submits every accepted operation", "[graphics][submission]")
 {
     SubmissionScheduler scheduler(TestOptions(3, 8, 128));
