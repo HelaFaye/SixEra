@@ -1,3 +1,9 @@
+// Submission scheduling concepts adapted from HelaFaye/Belobug-HUD-Audit-Handoff
+// (VIctory), commit 8f27949d74de1da2caf8aa597fdcd328b85ea906, paths:
+// crates/victory-gpu/src/list/thin.rs and crates/victory-gpu/src/queue/behind.rs.
+// Source workspace licence: GPL-3.0-or-later; retain this attribution with the port.
+// This is a native C++ adaptation for SixEra, not a verbatim copy.
+// SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
 #include <cstddef>
