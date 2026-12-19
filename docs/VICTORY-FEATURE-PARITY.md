@@ -140,11 +140,12 @@ The port is incomplete until every VIctory source module, API, command, title-sp
 
 
 
+
 ## Descriptor and scheduler validation refresh — 2026-12-19
 
 | PR | Exact branch/head | Scope | Verified state |
 |---|---|---|---|
-| [SixEra #4](https://github.com/HelaFaye/SixEra/pull/4) | `feat/async-command-submit-20261219` / `479c7bfd6087e9499588dd3f628394866455fed5` | Bounded worker-preparation and FIFO ordered-submit primitive | Draft; no exact-head checks; integration 9 documentation-only commits ahead, branch 41 ahead / 9 behind and dirty. Not descriptor/fence integrated. |
-| [SixEra #5](https://github.com/HelaFaye/SixEra/pull/5) | `feat/descriptor-mirror-runtime-20261219` / `126dd95cfb4ac3a1d7b273c83485f2e89e708352` | Native descriptor heap/write/copy tracking; root-signature parsing; GPU root-table slot-range resolution; lease-preparation helper | Draft; exact-head run [#50553254811](https://github.com/HelaFaye/SixEra/actions/runs/50553254811) in progress: docs passed, clang-format failed at eight locations, MSVC/Clang-CL building, clang-tidy skipped. |
+| [SixEra #4](https://github.com/HelaFaye/SixEra/pull/4) | `feat/async-command-submit-20261219` / `bb2b62e827e7da1d38fe12995d9e53d13707fd0d` | Bounded worker-preparation and FIFO ordered-submit primitive | Draft; no exact-head checks; integration 9 documentation-only commits ahead, branch 43 ahead / 9 behind and dirty. Not descriptor/fence integrated. |
+| [SixEra #5](https://github.com/HelaFaye/SixEra/pull/5) | `feat/descriptor-mirror-runtime-20261219` / `126dd95cfb4ac3a1d7b273c83485f2e89e708352` | Native descriptor heap/write/copy tracking; root-signature parsing; GPU root-table slot-range resolution; lease-preparation helper | Draft; exact-head run [#50553254811](https://github.com/HelaFaye/SixEra/actions/runs/50553254811): Clang-CL + 342 tests and compatibility docs passed; MSVC C26432 and clang-format failed; clang-tidy skipped. |
 
 PR #5 can prepare/merge leases for resolved graphics/compute table ranges, but `PrepareDescriptorLease()` is not invoked by queue submission and there is no queue-fence retirement. Closed-heap resolver rejection, strict invalid-slot range policy, CBV write coverage and static/volatile lifetime policy remain open.
