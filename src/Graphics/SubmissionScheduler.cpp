@@ -290,7 +290,7 @@ struct SubmissionScheduler::Impl
 
     void WorkerLoop() noexcept
     {
-        const ActiveSchedulerScope active(this);
+        [[maybe_unused]] const ActiveSchedulerScope active(this);
         for (;;)
         {
             Pending item;
