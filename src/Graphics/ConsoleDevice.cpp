@@ -543,6 +543,169 @@ struct NativeGraphics
     std::vector<std::pair<DrawTargets, ComPtr<ID3D12PipelineState>>> Made; // Null where the desktop refused.
 };
 
+struct DescriptorTableRangeLayout
+{
+    D3D12_DESCRIPTOR_RANGE_TYPE Type = D3D12_DESCRIPTOR_RANGE_TYPE_SRV;
+    UINT NumDescriptors = 0;
+    UINT BaseShaderRegister = 0;
+    UINT RegisterSpace = 0;
+    UINT Flags = D3D12_DESCRIPTOR_RANGE_FLAG_NONE;
+    UINT Offset = 0;
+};
+
+struct RootParameterLayout
+{
+    D3D12_ROOT_PARAMETER_TYPE Type = D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE;
+    D3D12_SHADER_VISIBILITY Visibility = D3D12_SHADER_VISIBILITY_ALL;
+    std::optional<D3D12_DESCRIPTOR_HEAP_TYPE> HeapType;
+    std::vector<DescriptorTableRangeLayout> Ranges;
+};
+
+struct RootSignatureLayout
+{
+    D3D_ROOT_SIGNATURE_VERSION Version = D3D_ROOT_SIGNATURE_VERSION_1_0;
+    std::vector<RootParameterLayout> Parameters;
+};
+
+bool DescriptorHeapTypeForRange(D3D12_DESCRIPTOR_RANGE_TYPE type, D3D12_DESCRIPTOR_HEAP_TYPE& heapType) noexcept
+{
+    switch (type)
+    {
+    case D3D12_DESCRIPTOR_RANGE_TYPE_CBV:
+    case D3D12_DESCRIPTOR_RANGE_TYPE_SRV:
+    case D3D12_DESCRIPTOR_RANGE_TYPE_UAV:
+        heapType = D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV;
+        return true;
+    case D3D12_DESCRIPTOR_RANGE_TYPE_SAMPLER:
+        heapType = D3D12_DESCRIPTOR_HEAP_TYPE_SAMPLER;
+        return true;
+    default:
+        return false;
+    }
+}
+
+template <typename Range>
+bool AppendDescriptorRange(RootParameterLayout& parameter, const Range& range, uint64_t& appendOffset) noexcept
+{
+    D3D12_DESCRIPTOR_HEAP_TYPE heapType = D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV;
+    if (!DescriptorHeapTypeForRange(range.RangeType, heapType))
+    {
+        return false;
+    }
+    if (parameter.HeapType && *parameter.HeapType != heapType)
+    {
+        return false;
+    }
+
+    const uint64_t offset = range.OffsetInDescriptorsFromTableStart == D3D12_DESCRIPTOR_RANGE_OFFSET_APPEND
+                                ? appendOffset
+                                : range.OffsetInDescriptorsFromTableStart;
+    if (offset > UINT_MAX || (range.NumDescriptors != UINT_MAX && range.NumDescriptors > UINT_MAX - offset))
+    {
+        return false;
+    }
+
+    UINT flags = D3D12_DESCRIPTOR_RANGE_FLAG_NONE;
+    if constexpr (requires { range.Flags; })
+    {
+        flags = static_cast<UINT>(range.Flags);
+    }
+
+    parameter.HeapType = heapType;
+    parameter.Ranges.push_back(DescriptorTableRangeLayout{.Type = range.RangeType,
+                                                           .NumDescriptors = range.NumDescriptors,
+                                                           .BaseShaderRegister = range.BaseShaderRegister,
+                                                           .RegisterSpace = range.RegisterSpace,
+                                                           .Flags = flags,
+                                                           .Offset = static_cast<UINT>(offset)});
+    appendOffset = range.NumDescriptors == UINT_MAX ? UINT_MAX : offset + range.NumDescriptors;
+    return true;
+}
+
+bool AppendDescriptorRanges(RootParameterLayout& parameter, UINT count,
+                            const D3D12_DESCRIPTOR_RANGE* ranges)
+{
+    if (count != 0 && ranges == nullptr)
+    {
+        return false;
+    }
+    uint64_t appendOffset = 0;
+    for (UINT index = 0; index < count; ++index)
+    {
+        if (!AppendDescriptorRange(parameter, ranges[index], appendOffset))
+        {
+            return false;
+        }
+    }
+    return true;
+}
+
+bool AppendDescriptorRanges(RootParameterLayout& parameter, UINT count,
+                            const D3D12_DESCRIPTOR_RANGE1* ranges)
+{
+    if (count != 0 && ranges == nullptr)
+    {
+        return false;
+    }
+    uint64_t appendOffset = 0;
+    for (UINT index = 0; index < count; ++index)
+    {
+        if (!AppendDescriptorRange(parameter, ranges[index], appendOffset))
+        {
+            return false;
+        }
+    }
+    return true;
+}
+
+bool AppendRootParameters(RootSignatureLayout& layout, UINT count, const D3D12_ROOT_PARAMETER* parameters)
+{
+    if (count != 0 && parameters == nullptr)
+    {
+        return false;
+    }
+    layout.Parameters.reserve(count);
+    for (UINT index = 0; index < count; ++index)
+    {
+        const D3D12_ROOT_PARAMETER& source = parameters[index];
+        RootParameterLayout parameter{};
+        parameter.Type = source.ParameterType;
+        parameter.Visibility = source.ShaderVisibility;
+        if (source.ParameterType == D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE &&
+            !AppendDescriptorRanges(parameter, source.DescriptorTable.NumDescriptorRanges,
+                                    source.DescriptorTable.pDescriptorRanges))
+        {
+            return false;
+        }
+        layout.Parameters.push_back(std::move(parameter));
+    }
+    return true;
+}
+
+bool AppendRootParameters(RootSignatureLayout& layout, UINT count, const D3D12_ROOT_PARAMETER1* parameters)
+{
+    if (count != 0 && parameters == nullptr)
+    {
+        return false;
+    }
+    layout.Parameters.reserve(count);
+    for (UINT index = 0; index < count; ++index)
+    {
+        const D3D12_ROOT_PARAMETER1& source = parameters[index];
+        RootParameterLayout parameter{};
+        parameter.Type = source.ParameterType;
+        parameter.Visibility = source.ShaderVisibility;
+        if (source.ParameterType == D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE &&
+            !AppendDescriptorRanges(parameter, source.DescriptorTable.NumDescriptorRanges,
+                                    source.DescriptorTable.pDescriptorRanges))
+        {
+            return false;
+        }
+        layout.Parameters.push_back(std::move(parameter));
+    }
+    return true;
+}
+
 // Lists: what draws and dispatches with recompiled shaders need, as the title last set it.
 struct ListBindings
 {
@@ -551,6 +714,10 @@ struct ListBindings
     // The bound root signatures' first ShaderMemory parameter, if they have them.
     std::optional<uint32_t> GraphicsMemory;
     std::optional<uint32_t> ComputeMemory;
+    std::shared_ptr<const RootSignatureLayout> GraphicsLayout;
+    std::shared_ptr<const RootSignatureLayout> ComputeLayout;
+    std::shared_ptr<DescriptorHeapTracker> ViewHeap;
+    std::shared_ptr<DescriptorHeapTracker> SamplerHeap;
     std::shared_ptr<const PipelineUserData> Pipeline;
     std::shared_ptr<const std::wstring> Label;        // The pipeline's.
     std::optional<D3D12_GPU_DESCRIPTOR_HANDLE> Views; // ShaderMemory's views in the bound view heap.
@@ -594,6 +761,7 @@ struct StandIn
     mutable std::atomic<bool> SkipWork{false};
     // Root signatures: where ShaderMemory's parameters start, if it was made with them.
     std::optional<uint32_t> MemoryParameter;
+    std::shared_ptr<const RootSignatureLayout> RootLayout;
     // Shader-visible view heaps: ShaderMemory's views at the heap's end.
     std::optional<D3D12_CPU_DESCRIPTOR_HANDLE> ViewTable;
     std::optional<D3D12_GPU_DESCRIPTOR_HANDLE> ViewTableGpu;
@@ -1229,6 +1397,10 @@ void ResetBindings(const StandIn* list, void* allocator, const void* pipeline) n
         bindings->Compute.clear();
         bindings->GraphicsMemory.reset();
         bindings->ComputeMemory.reset();
+        bindings->GraphicsLayout.reset();
+        bindings->ComputeLayout.reset();
+        bindings->ViewHeap.reset();
+        bindings->SamplerHeap.reset();
         bindings->Views.reset();
         bindings->Targets = {};
         NotePipeline(*bindings, pipeline);
@@ -1256,9 +1428,27 @@ void NoteRootSignature(const StandIn* list, bool compute, const void* signature)
     if (ListBindings* const bindings = BindingsOf(list))
     {
         (compute ? bindings->Compute : bindings->Graphics).clear();
-        const std::optional<uint32_t> memory =
-            IsStandIn(signature) ? static_cast<const StandIn*>(signature)->MemoryParameter : std::nullopt;
+        const StandIn* const root = IsStandIn(signature) ? static_cast<const StandIn*>(signature) : nullptr;
+        const std::optional<uint32_t> memory = root == nullptr ? std::nullopt : root->MemoryParameter;
         (compute ? bindings->ComputeMemory : bindings->GraphicsMemory) = memory;
+        (compute ? bindings->ComputeLayout : bindings->GraphicsLayout) =
+            root == nullptr ? nullptr : root->RootLayout;
+    }
+}
+
+void InvalidateRootTables(RootArguments& arguments,
+                          const std::shared_ptr<const RootSignatureLayout>& layout) noexcept
+{
+    if (layout == nullptr)
+    {
+        return;
+    }
+    for (size_t index = 0; index < layout->Parameters.size(); ++index)
+    {
+        if (layout->Parameters[index].Type == D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE)
+        {
+            arguments.erase(static_cast<uint32_t>(index));
+        }
     }
 }
 
@@ -3111,6 +3301,58 @@ template <typename Use>
     }
 }
 
+std::shared_ptr<const RootSignatureLayout> ParseRootSignatureLayout(const void* blob, SIZE_T size) noexcept
+{
+    if (blob == nullptr || size == 0)
+    {
+        return {};
+    }
+
+    try
+    {
+        ComPtr<ID3D12VersionedRootSignatureDeserializer> deserializer;
+        if (FAILED(D3D12CreateVersionedRootSignatureDeserializer(
+                blob, size, IID_PPV_ARGS(&deserializer))))
+        {
+            return {};
+        }
+
+        const D3D12_VERSIONED_ROOT_SIGNATURE_DESC* const versioned =
+            deserializer->GetUnconvertedRootSignatureDesc();
+        if (versioned == nullptr)
+        {
+            return {};
+        }
+
+        auto layout = std::make_shared<RootSignatureLayout>();
+        layout->Version = versioned->Version;
+        bool parsed = false;
+        switch (versioned->Version)
+        {
+        case D3D_ROOT_SIGNATURE_VERSION_1_0:
+            parsed = AppendRootParameters(*layout, versioned->Desc_1_0.NumParameters,
+                                          versioned->Desc_1_0.pParameters);
+            break;
+        case D3D_ROOT_SIGNATURE_VERSION_1_1:
+            parsed = AppendRootParameters(*layout, versioned->Desc_1_1.NumParameters,
+                                          versioned->Desc_1_1.pParameters);
+            break;
+        case D3D_ROOT_SIGNATURE_VERSION_1_2:
+            parsed = AppendRootParameters(*layout, versioned->Desc_1_2.NumParameters,
+                                          versioned->Desc_1_2.pParameters);
+            break;
+        default:
+            return {};
+        }
+
+        return parsed ? std::shared_ptr<const RootSignatureLayout>(std::move(layout)) : nullptr;
+    }
+    catch (...)
+    {
+        return {};
+    }
+}
+
 // device slot 16: CreateRootSignature. Observed as (0, a blob starting "DXBC", its size, riid, out):
 // the desktop slot. The blob is the title's own compiled root signature. It's made with ShaderMemory's
 // parameters after the title's, so pipelines with recompiled shaders can be made with it; without them if that's
@@ -3157,7 +3399,13 @@ template <typename Use>
         });
     if (SUCCEEDED(result) && signature != nullptr && *signature != nullptr)
     {
-        static_cast<StandIn*>(*signature)->MemoryParameter = memory;
+        auto& standIn = *static_cast<StandIn*>(*signature);
+        standIn.MemoryParameter = memory;
+        standIn.RootLayout = ParseRootSignatureLayout(blob, size);
+        if (standIn.RootLayout == nullptr)
+        {
+            Record("device::CreateRootSignature", "root signature created; descriptor-table layout was not parsed");
+        }
     }
     return result;
 }
@@ -5315,24 +5563,54 @@ constexpr D3D12_RESOURCE_STATES DesktopState(D3D12_RESOURCE_STATES state) noexce
                                                                        ID3D12DescriptorHeap* const* heaps) noexcept
 {
     auto* const list = InnerAs<ID3D12GraphicsCommandList>(self);
-    if (list == nullptr || heaps == nullptr || count == 0 || count > 2)
+    if (list == nullptr || count > 2 || (count != 0 && heaps == nullptr))
     {
         return;
     }
+
     std::array<ID3D12DescriptorHeap*, 2> desktop{};
-    std::ranges::transform(std::span(heaps, count), desktop.begin(),
-                           [](ID3D12DescriptorHeap* heap) noexcept { return Unwrap<ID3D12DescriptorHeap>(heap); });
-    list->SetDescriptorHeaps(count, desktop.data());
+    if (count != 0)
+    {
+        std::ranges::transform(std::span(heaps, count), desktop.begin(),
+                               [](ID3D12DescriptorHeap* heap) noexcept { return Unwrap<ID3D12DescriptorHeap>(heap); });
+    }
+    list->SetDescriptorHeaps(count, count == 0 ? nullptr : desktop.data());
+
     if (ListBindings* const bindings = BindingsOf(self))
     {
         bindings->Views.reset();
+        bindings->ViewHeap.reset();
+        bindings->SamplerHeap.reset();
         for (const void* const heap : std::span(heaps, count))
         {
-            if (IsStandIn(heap) && static_cast<const StandIn*>(heap)->ViewTableGpu)
+            if (!IsStandIn(heap))
             {
-                bindings->Views = static_cast<const StandIn*>(heap)->ViewTableGpu;
+                continue;
+            }
+
+            const auto* const standIn = static_cast<const StandIn*>(heap);
+            if (standIn->ViewTableGpu)
+            {
+                bindings->Views = standIn->ViewTableGpu;
+            }
+            const auto& state = standIn->DescriptorState;
+            if (state == nullptr ||
+                (state->Info().Flags & D3D12_DESCRIPTOR_HEAP_FLAG_SHADER_VISIBLE) == 0)
+            {
+                continue;
+            }
+            if (state->Info().Type == D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV)
+            {
+                bindings->ViewHeap = state;
+            }
+            else if (state->Info().Type == D3D12_DESCRIPTOR_HEAP_TYPE_SAMPLER)
+            {
+                bindings->SamplerHeap = state;
             }
         }
+
+        InvalidateRootTables(bindings->Graphics, bindings->GraphicsLayout);
+        InvalidateRootTables(bindings->Compute, bindings->ComputeLayout);
     }
 }
 
