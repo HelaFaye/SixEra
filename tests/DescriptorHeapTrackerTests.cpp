@@ -1,13 +1,12 @@
+#include "Graphics/DescriptorHeapTracker.h"
+
 #include <array>
 #include <atomic>
+#include <catch2/catch_test_macros.hpp>
 #include <cstdint>
 #include <memory>
 #include <thread>
 #include <vector>
-
-#include <catch2/catch_test_macros.hpp>
-
-#include "Graphics/DescriptorHeapTracker.h"
 
 using OpenEra::Graphics::DescriptorHeapInfo;
 using OpenEra::Graphics::DescriptorHeapTracker;
@@ -108,23 +107,24 @@ TEST_CASE("Descriptor heap tracker retains dirty marks across concurrent writers
 
     for (uint32_t worker = 0; worker < kWriters; ++worker)
     {
-        writers.emplace_back([heap, worker, &failed]
-        {
-            for (uint32_t slot = worker; slot < kSlots; slot += kWriters)
+        writers.emplace_back(
+            [heap, worker, &failed]
             {
-                for (uint32_t write = 0; write < kWritesPerSlot; ++write)
+                for (uint32_t slot = worker; slot < kSlots; slot += kWriters)
                 {
-                    if (!heap->Write(slot))
+                    for (uint32_t write = 0; write < kWritesPerSlot; ++write)
                     {
-                        failed.store(true, std::memory_order_relaxed);
-                    }
-                    if ((write % 8) == 0)
-                    {
-                        static_cast<void>(heap->TakeDirty());
+                        if (!heap->Write(slot))
+                        {
+                            failed.store(true, std::memory_order_relaxed);
+                        }
+                        if ((write % 8) == 0)
+                        {
+                            static_cast<void>(heap->TakeDirty());
+                        }
                     }
                 }
-            }
-        });
+            });
     }
     for (auto& writer : writers)
     {

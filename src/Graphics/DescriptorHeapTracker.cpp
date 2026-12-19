@@ -101,8 +101,7 @@ bool DescriptorHeapTracker::Invalidate(uint32_t slot) noexcept
     return Publish(slot, false, {});
 }
 
-bool DescriptorHeapTracker::Publish(uint32_t slot, bool valid,
-                                    std::vector<DescriptorResourceRef>&& resources) noexcept
+bool DescriptorHeapTracker::Publish(uint32_t slot, bool valid, std::vector<DescriptorResourceRef>&& resources) noexcept
 {
     auto guard = m_records.Lock(slot);
     if (!guard)
@@ -135,7 +134,7 @@ bool DescriptorHeapTracker::Publish(uint32_t slot, bool valid,
 }
 
 std::optional<DescriptorSlotSnapshot> DescriptorHeapTracker::SnapshotOne(uint32_t slot,
-                                                                          bool allowInvalid) const noexcept
+                                                                         bool allowInvalid) const noexcept
 {
     if (slot >= Size() || m_poisoned.load(std::memory_order_acquire))
     {
@@ -157,10 +156,8 @@ std::optional<DescriptorSlotSnapshot> DescriptorHeapTracker::SnapshotOne(uint32_
 
     try
     {
-        return DescriptorSlotSnapshot{.Slot = slot,
-                                       .Generation = generation,
-                                       .Valid = record.Valid,
-                                       .Resources = record.Resources};
+        return DescriptorSlotSnapshot{
+            .Slot = slot, .Generation = generation, .Valid = record.Valid, .Resources = record.Resources};
     }
     catch (...)
     {
@@ -168,11 +165,11 @@ std::optional<DescriptorSlotSnapshot> DescriptorHeapTracker::SnapshotOne(uint32_
     }
 }
 
-std::optional<std::vector<DescriptorSlotSnapshot>>
-DescriptorHeapTracker::SnapshotRange(uint32_t start, uint32_t count) const noexcept
+std::optional<std::vector<DescriptorSlotSnapshot>> DescriptorHeapTracker::SnapshotRange(uint32_t start,
+                                                                                        uint32_t count) const noexcept
 {
-    if (m_closed.load(std::memory_order_acquire) || m_poisoned.load(std::memory_order_acquire) ||
-        start > Size() || count > Size() - start)
+    if (m_closed.load(std::memory_order_acquire) || m_poisoned.load(std::memory_order_acquire) || start > Size() ||
+        count > Size() - start)
     {
         return std::nullopt;
     }
@@ -199,7 +196,7 @@ DescriptorHeapTracker::SnapshotRange(uint32_t start, uint32_t count) const noexc
 }
 
 bool DescriptorHeapTracker::CopyFrom(const DescriptorHeapTracker& source, uint32_t sourceStart,
-                                      uint32_t destinationStart, uint32_t count) noexcept
+                                     uint32_t destinationStart, uint32_t count) noexcept
 {
     if (m_closed.load(std::memory_order_acquire) || m_poisoned.load(std::memory_order_acquire) ||
         source.m_closed.load(std::memory_order_acquire) || source.m_poisoned.load(std::memory_order_acquire) ||

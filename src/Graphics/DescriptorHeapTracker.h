@@ -1,5 +1,8 @@
 #pragma once
 
+#include "Graphics/DescriptorDirtySet.h"
+#include "Graphics/DescriptorRecordTable.h"
+
 #include <atomic>
 #include <cstddef>
 #include <cstdint>
@@ -7,9 +10,6 @@
 #include <optional>
 #include <span>
 #include <vector>
-
-#include "Graphics/DescriptorDirtySet.h"
-#include "Graphics/DescriptorRecordTable.h"
 
 namespace OpenEra::Graphics
 {
@@ -90,13 +90,13 @@ public:
 
     // Copies tracker metadata for one valid, non-overlapping CPU descriptor range.
     // The native D3D12 copy must be performed separately by the caller.
-    [[nodiscard]] bool CopyFrom(const DescriptorHeapTracker& source, uint32_t sourceStart,
-                                uint32_t destinationStart, uint32_t count) noexcept;
+    [[nodiscard]] bool CopyFrom(const DescriptorHeapTracker& source, uint32_t sourceStart, uint32_t destinationStart,
+                                uint32_t count) noexcept;
 
     // Captures the state of a range. Invalid/unallocated slots are included as invalid
     // snapshots for copy propagation; out-of-range requests fail.
     [[nodiscard]] std::optional<std::vector<DescriptorSlotSnapshot>> SnapshotRange(uint32_t start,
-                                                                                     uint32_t count) const noexcept;
+                                                                                   uint32_t count) const noexcept;
 
     // Prepares a submission lease for explicit slots. Any invalid/unallocated slot
     // fails closed; the lease retains the heap owner and each slot's resource version.
@@ -122,10 +122,8 @@ private:
         std::vector<DescriptorResourceRef> Resources;
     };
 
-    [[nodiscard]] std::optional<DescriptorSlotSnapshot> SnapshotOne(uint32_t slot,
-                                                                      bool allowInvalid) const noexcept;
-    [[nodiscard]] bool Publish(uint32_t slot, bool valid,
-                               std::vector<DescriptorResourceRef>&& resources) noexcept;
+    [[nodiscard]] std::optional<DescriptorSlotSnapshot> SnapshotOne(uint32_t slot, bool allowInvalid) const noexcept;
+    [[nodiscard]] bool Publish(uint32_t slot, bool valid, std::vector<DescriptorResourceRef>&& resources) noexcept;
 
     DescriptorHeapInfo m_info;
     std::shared_ptr<const void> m_heapOwner;
