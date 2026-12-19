@@ -1,0 +1,69 @@
+name: One-time OpenEra source import
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/sixera-bootstrap.yml'
+
+permissions:
+  contents: write
+
+jobs:
+  import:
+    if: github.repository == 'HelaFaye/SixEra'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: true
+      - name: Create history-preserving OpenEra import branch
+        env:
+          OPEN_ERA_SHA: 4512c123b1c4330e91daa361ebd2cc5c04b63573
+          IMPORT_BRANCH: import/open-era-baseline-20261219
+        shell: bash
+        run: |
+          if git ls-remote --exit-code --heads origin "$IMPORT_BRANCH"; then
+            echo "Refusing to overwrite existing branch $IMPORT_BRANCH"
+            exit 1
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git checkout -b "$IMPORT_BRANCH"
+          git remote add openera https://github.com/HelaFaye/OpenEra.git
+          git fetch --no-tags openera "$OPEN_ERA_SHA" || exit 1
+          git merge --no-ff --allow-unrelated-histories -m "Import OpenEra baseline $OPEN_ERA_SHA" "$OPEN_ERA_SHA" || exit 1
+          cat > README.md <<'EOF'
+          # SixEra
+
+          GTA VI-focused optimization fork based on [HelaFaye/OpenEra](https://github.com/HelaFaye/OpenEra), with the engineering audit and optimization reference in [HelaFaye/Belobug-HUD-Audit-Handoff](https://github.com/HelaFaye/Belobug-HUD-Audit-Handoff).
+
+          The initial source baseline is OpenEra commit `4512c123b1c4330e91daa361ebd2cc5c04b63573`. SixEra preserves OpenEra's C++20 / Windows x64 / D3D12 architecture and GPL-3.0 license. Belobug's GPL-3.0-or-later code may be ported selectively where provenance and clean-room rules permit it.
+
+          > SixEra is a development fork. This baseline does not demonstrate that GTA VI boots, renders correctly, or reaches a playable frame rate.
+
+          ## Scope and safeguards
+
+          - OpenEra remains the general GameCore compatibility layer; GTA VI-specific work belongs in SixEra.
+          - Keep game executables, assets, shader dumps, memory dumps, screenshots, captures with game pixels, proprietary binaries, firmware, SDK contents, keys, and certificates out of Git and CI.
+          - Do not copy undocumented reverse-engineered IDs, interfaces, vtables, calling conventions, game structures, runtime maps, or hook offsets from VIctory/Belobug. Re-establish undocumented behavior independently.
+          - Port eligible renderer/runtime engineering into OpenEra's C++ architecture; do not transplant the Rust workspace wholesale.
+
+          ## SixEra documentation
+
+          - [Porting plan](docs/SIXERA-PORTING-PLAN.md)
+          - [Progress](docs/SIXERA-PORTING-PROGRESS.md)
+          - [Porting decisions and provenance](docs/PORTING-DECISIONS.md)
+          - [Asset policy](docs/ASSET-POLICY.md)
+          - [Handoff](docs/HANDOFF-2026-12-19.md)
+
+          ## OpenEra baseline
+
+          The inherited OpenEra source, build instructions, compatibility matrix, and source history are retained. Executable/namespace names may remain OpenEra until a separate rebrand is reviewed.
+          EOF
+          git rm .github/workflows/sixera-bootstrap.yml || exit 1
+          git add README.md
+          git commit -m "docs: identify SixEra as GTA VI optimization fork" || exit 1
+          git push origin "HEAD:refs/heads/$IMPORT_BRANCH" || exit 1
+          echo "IMPORT_BRANCH=$IMPORT_BRANCH" >> "$GITHUB_STEP_SUMMARY"
+          echo "OPEN_ERA_SHA=$OPEN_ERA_SHA" >> "$GITHUB_STEP_SUMMARY"
