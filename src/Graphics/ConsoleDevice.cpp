@@ -201,9 +201,30 @@ public:
     bool Add(DescriptorRange range) noexcept
     {
         const std::scoped_lock lock(m_lock);
+        if (range.Title == 0 || range.TitleBytes == 0 || range.Increment == 0 ||
+            range.TitleBytes > UINT64_MAX - range.Title ||
+            range.DesktopBytes > UINT64_MAX - range.Desktop || range.State == nullptr)
+        {
+            return false;
+        }
+
+        const uint64_t end = range.Title + range.TitleBytes;
+        for (const DescriptorRange& existing : m_ranges)
+        {
+            if (existing.TitleBytes == 0 || existing.TitleBytes > UINT64_MAX - existing.Title)
+            {
+                return false;
+            }
+            const uint64_t existingEnd = existing.Title + existing.TitleBytes;
+            if (range.Title < existingEnd && existing.Title < end)
+            {
+                return false;
+            }
+        }
+
         try
         {
-            m_ranges.push_back(range);
+            m_ranges.push_back(std::move(range));
             return true;
         }
         catch (...)
@@ -2513,7 +2534,10 @@ D3D12_SAMPLER_DESC DesktopSampler(const ConsoleSamplerDesc& console) noexcept
                     [&]
                     {
                         device->CopyDescriptorsSimple(count, *to, *from, type);
-                        ViewTargets::Instance().CopyRange(*from, *to, count, increment);
+                        if (type == D3D12_DESCRIPTOR_HEAP_TYPE_RTV || type == D3D12_DESCRIPTOR_HEAP_TYPE_DSV)
+                        {
+                            ViewTargets::Instance().CopyRange(*from, *to, count, increment);
+                        }
                     }))
             {
                 destinationLocation->Heap->Poison();
@@ -2733,7 +2757,10 @@ DeviceCopyDescriptors(const StandIn* self, UINT destinationRanges, const D3D12_C
                     const D3D12_CPU_DESCRIPTOR_HANDLE destinationHandle{
                         destinationLocation->Heap->Info().CpuStart +
                         (static_cast<uint64_t>(destinationLocation->Slot) * increment)};
-                    ViewTargets::Instance().CopyRange(sourceHandle, destinationHandle, 1, increment);
+                    if (type == D3D12_DESCRIPTOR_HEAP_TYPE_RTV || type == D3D12_DESCRIPTOR_HEAP_TYPE_DSV)
+                    {
+                        ViewTargets::Instance().CopyRange(sourceHandle, destinationHandle, 1, increment);
+                    }
                 }
             }
         };
