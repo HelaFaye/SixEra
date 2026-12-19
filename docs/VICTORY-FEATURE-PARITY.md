@@ -1,0 +1,134 @@
+# VIctory → SixEra feature parity matrix
+
+Pinned VIctory reference: HelaFaye/Belobug-HUD-Audit-Handoff at 8f27949d74de1da2caf8aa597fdcd328b85ea906 (GPL-3.0-or-later).
+OpenEra source baseline: 4512c123b1c4330e91daa361ebd2cc5c04b63573 (C++20, Windows x64, D3D12).
+Inventory audit: 2026-12-19. The pinned source tree has 272 tracked files and 333 tree entries.
+
+This matrix is the work tracker for full VIctory feature parity. A source pin or a plan is not an implementation. Each row must end in tested native C++ parity, a retained superior OpenEra implementation, or a concrete blocker/deprecation decision.
+
+## Status vocabulary
+
+- Not started: source behaviour inventoried; no native implementation yet.
+- In progress: native implementation or review PR exists, but it is not fully tested/accepted.
+- Ported / CI: native C++ implementation has regression coverage and relevant CI passes.
+- GTA VI verified: exercised on a user-owned GTA VI build with reproducible evidence.
+- Blocked: a concrete technical or licensing blocker is recorded.
+- Retain / enhance: OpenEra already owns the feature; compare semantics and implement missing VIctory behaviour without duplicating the subsystem.
+
+## Repository-wide source and build
+
+| VIctory source | Responsibility | Native SixEra destination | Disposition |
+|---|---|---|---|
+| Cargo.toml, Cargo.lock, rust-toolchain.toml, .cargo/config.toml | Rust 2024 workspace, dependency and toolchain pins | Root native CMake tree; files remain in pinned source submodule | Reference only. SixEra must not ship two independent runtime products. |
+| LICENSE, file headers, credits, commit history | GPL-3.0-or-later source provenance | Per-file native attribution and vendor/VIctory source pin | Preserve every original notice and credit for each port. |
+| AGENTS.md, .githooks/pre-commit, xtask, .github/workflows/ci.yml | Policy and automation | SixEra root AGENTS, tools, root CI | Adapt into SixEra root conventions. Do not execute the nested upstream workflow from the consumer. |
+| victory.example.toml, scripts/play.ps1 | Runtime config and PowerShell launch | src/App/Settings.* and launcher | Port config semantics and launcher options, not Rust binary invocation. |
+| tests/fixtures/hle-probe | Synthetic stand-in title | tests/Fixtures and CMake | Recreate synthetic PE/HLE probes in native tests. |
+
+## Crate-level parity
+
+| VIctory crate / application | Source areas | Native OpenEra/SixEra destination | Status |
+|---|---|---|---|
+| victory-core | config.rs, logging.rs, policy.rs, lib.rs | src/Core/Config.*, Logger.*, app settings and a native asset/output-path guard | Retain / enhance. Add policy guard and verify config precedence/logging semantics. |
+| victory-pe | PE32+ parser and import-library/census analysis | src/Loader/PeReader.*, src/Core/ByteReader.* | Retain / enhance. Compare malformed-image, import/export, bounds and error behaviour. |
+| victory-loader | prepare, map/bind, profile, TLS, crash/unwind, module lifecycle | src/Loader/*, src/App/TitleLauncher.* | Not started for full parity. Port missing profile selection, crash module+RVA reporting, unwind/TLS and startup behaviour. |
+| victory-hle | kernel, files, storage, async, D3D12X, input, audio and runtime services | src/Kernel/*, src/Loader/HostModules.*, src/Graphics/* | Not started for full parity. Every module/export needs a parity row and synthetic tests. |
+| victory-gpu | D3D12 backend, command lists, descriptors, memory coherence, texture transfers, ray tracing, replay and timing | src/Graphics/*, src/Kernel/TaskQueue.*, src/App/PerformanceStats.* | In progress. PR #2 dirty-slot and PR #3 record-table primitives are staged; heap mirror and runtime wiring are not implemented yet. |
+| victory-shader | Native shader decode, SSA/IR, control-flow structure, resource tracing, DXIL emission, wave semantics and BVH/intersection | src/Graphics/NativeProgram.*, Rdna2Translator.*, ShaderTranslator.*, ShaderCompiler.* | Retain / enhance. Compare semantic coverage and add missing emit/resource/wave behaviour with synthetic tests. |
+| victory-formats | Texture tiling, BC formats/BCPack, XMA/Opus and zlib | src/Graphics/TextureLayout.*, TextureComputer.*, kernel audio/format modules | Not started for full parity. Built-in BCPack table is blocked by its source licence notice. |
+| victory-pipeline | Content-addressed conversion cache, cache versioning and validation | src/Graphics/ShaderCache.*, native pipeline/bake commands | Retain / enhance. Port cache keys, versioning, deterministic invalidation and warm-up. |
+| victory-game | GTA build identity, SGD5/title formats and per-build hooks/profile | New src/Game/* or src/Title/* plus profile settings | Not started. Port source-authorized GTA VI logic with exact provenance, profile gating and no game data in Git. |
+| apps/victory | census, inspect, run, shader, translate, warm, replay, fsr_4k | src/App/Main.cpp, launcher/settings/reports and future commands | Not started for full command parity. Keep one SixEra executable. |
+
+## HLE module inventory
+
+Source directory: crates/victory-hle/src/modules/.
+
+| Source module | Feature area | Native destination | Status |
+|---|---|---|---|
+| kernel.rs | Base kernel and Win32-style HLE | src/Kernel, ShimModule.* | Not started for full parity |
+| files.rs, storage.rs | Virtual title drive, path routing and persistent local storage | FileRouting.*, TitleFileSystem.*, FileShims.*, StorageShims.* | Retain / enhance |
+| dstorage.rs | DirectStorage queue, requests, decompression and completion | StorageShims.* and new storage queue | Not started |
+| xmem.rs | XMem allocation and memory APIs | MemoryShims.*, PhysicalMemory.* | Retain / enhance |
+| xasync.rs | Console async callbacks and work | Async.*, TaskQueue.* | Retain / enhance |
+| gameinput.rs | GameInput devices and controller state | GameInputShims.* | Retain / enhance; validate title input behaviour |
+| audio.rs, audio/capture.rs, apu.rs, dsp.rs | Audio endpoints, XMA/Opus decoding, capture/DSP | AudioShims.* and native decoder modules | Not started for full parity |
+| d3d12x.rs | D3D12.X objects and command methods | ConsoleDevice.cpp, GraphicsShims.cpp | In progress; broad API parity remains |
+| xg.rs | Graphics format/layout helpers | ConsoleFormats.*, TextureLayout.* | Retain / enhance |
+| xgameruntime.rs, xgame.rs, xgamesave.rs, xgameui.rs | Gaming Runtime, metadata, local saves, UI services | RuntimeInterfaces.*, GameRuntimeShims.* | Retain / enhance; verify all exports |
+| lifecycle.rs | Process/title lifecycle | TitleLauncher.*, ModuleManager.* | Not started |
+| display.rs, media.rs, speech.rs | Display, media, speech | app/render/audio service modules | Not started |
+| fidelityfx.rs | FSR provider and version/capability bridge | Native graphics settings and runtime bridge | Not started; runtime DLLs stay external absent redistribution rights |
+| net.rs, rpcrt4.rs, xnetworking.rs, xuser.rs, xstore.rs, xpackage.rs, xsystem.rs | Offline network/RPC/user/store/package/system services | New native HLE modules under src/Kernel | Not started; preserve explicit offline semantics |
+
+## GPU source inventory
+
+Source directory: crates/victory-gpu/src/. The GPU port must preserve lifetime, fences, visibility, invalidation and fallback rules; a fast path is not complete without these.
+
+| VIctory files / group | Behaviour | Native destination | Status |
+|---|---|---|---|
+| object.rs, device.rs, console.rs, dxgi.rs, queue.rs, fence.rs, root.rs, signature.rs, sampler.rs | Core objects, device, queues, fences and root signatures | ConsoleDevice.cpp, GraphicsShims.cpp and new D3D12 wrappers | Not started for full parity |
+| descriptor.rs, descriptor/host.rs, shadow.rs, book.rs, port_descriptors.rs, port_journal.rs | Descriptor shadow/mirror, generation keys, dirty bitmap and journal | `DescriptorHeapTracker` plus native `ConsoleDevice.cpp` integration | PR #2/#3 primitives passed their exact-head CI. PR #5 current head [`c2e1ad44caf905369a2b8c62f16a362b5fbfec33`](https://github.com/HelaFaye/SixEra/commit/c2e1ad44caf905369a2b8c62f16a362b5fbfec33) integrates heap lifetime/capacity, mapped SRV/UAV/RTV/DSV/sampler writes, CPU simple/segmented copies, ordered transactional publication, tracked-range continuity checks, overlap/partial-tracking fail-closed behavior, non-overlapping heap-range registration, and RTV/DSV-only `ViewTargets` propagation. Exact-head [workflow #50549877744](https://github.com/HelaFaye/SixEra/actions/runs/50549877744) is in progress (Compatibility docs passed; other jobs pending). Public root-signature/table-range resolution, opaque mirror storage/versioning, direct title-memory write-watch, and queue/fence lease attachment/retirement remain open. |
+| list.rs, list/thin.rs, queue.rs, queue/behind.rs, host/send.rs, host/card_steps.rs, host/rec.rs, host/place.rs, host/spans.rs, host/upq.rs, cores.rs | Thin list recording, async submission, joined work and worker partitioning | TaskQueue.* plus new D3D12 submission scheduler | Not started |
+| memory.rs, watch.rs, faultbook.rs, popwatch.rs, land.rs, titlewrite.rs, titlewrite/decode.rs, inplace.rs, safecopy.rs | Memory visibility, write guards, dirty ranges, shader-write landing | UnifiedMemory.*, PhysicalMemory.*, GpuAddressMap.* and new memory watch modules | Not started |
+| upload.rs, texback.rs, texlate.rs, texstore.rs, tiles.rs, texture.rs, texture/ahead.rs, copystat.rs, residency.rs, resource.rs | Texture upload/readback, sparse updates, store, tiling and residency | TextureComputer.*, TextureLayout.*, UnifiedMemory.* and new transfer manager | Not started |
+| draw.rs, indirect.rs, indirect/batch.rs, indirect/bench.rs, primitive.rs, compose.rs, ab.rs, picked.rs | Draw/dispatch, indirect command handling and batching | ConsoleDevice.cpp and translator/command-list wrappers | Not started |
+| pipeline.rs, pipeline/host.rs, pipeline/known.rs, pipeline/known/writer.rs, pipeline/library.rs, pipeline/make.rs, shader_cache.rs | Pipeline creation/library and shader cache | ShaderCache.*, ShaderCompiler.* and native pipeline manager | Retain / enhance |
+| capture.rs, replay/*, timeline.rs, timeline/hooks.rs, timeline/record.rs, timeline/report.rs, frame.rs, host/stamps.rs | Frame capture/replay, timing, pixel/variant divergence | PerformanceStats.*, RunReport.* and new synthetic replay system | Not started |
+| ambient.rs, lightprobe.rs, host/indirects.rs | Ambient settling, lighting probe and indirect light work | New GTA VI profile-gated renderer/lighting modules | Not started |
+| tdr.rs, host/panel.rs, host/traffic.rs, host/upcheck.rs, external.rs, switch.rs, pool.rs, host/aside.rs, host/awake.rs, host/torn.rs | Device removal, diagnostics, tuning switches and worker pool | DeviceDiagnostics.*, PerformanceOverlay.* and native settings | Not started for parity |
+
+## Shader/compiler inventory
+
+Source directory: crates/victory-shader/src/.
+
+| Source files | Feature | Native target | Status |
+|---|---|---|---|
+| io.rs, native.rs, dxbc.rs, dxil.rs, gfx10/fields.rs, gfx10/opcodes.rs, gfx10/sp3.rs | Shader container/ISA parse and decode | NativeProgram.*, Rdna2.*, Rdna2Opcodes.inc | Retain / enhance |
+| ir.rs, structure.rs, resource.rs, spill.rs | SSA/IR, control flow, register/EXEC and descriptor/resource tracing | Rdna2Translator.*, ShaderTranslator.* | Not started for VIctory parity; compare semantic coverage |
+| emit/*.rs, emit/bitcode/*.rs, wave/threading/host/sampler/intersect/rect helpers | DXIL emitter, wave/EXEC semantics, resource access and optimization | Rdna2Translator.cpp, ShaderCompiler.cpp | Retain / enhance; add opcode/feature parity tests |
+| bvh.rs, emit/intersect.rs | BVH/intersection and ray tracing | Optional native ray tracing path | Not started; licensed implementation may be ported with provenance; never import game assets |
+
+## CLI and workflow inventory
+
+Source directory: apps/victory/src/.
+
+| Source file | Command / capability | Native destination | Status |
+|---|---|---|---|
+| main.rs | Root CLI/config/dispatch | src/App/Main.cpp | Retain / enhance |
+| run.rs | Run selected user-owned title/profile | TitleLauncher.* | Retain / enhance |
+| census.rs | PE/import census without running | PeReader.* and future SixEra census command | Not started |
+| inspect.rs | Image/title inspection | PeReader and reports | Not started |
+| shader.rs, shader/scan.rs | Scan, translate and cache shaders | ShaderTranslator.*, ShaderCache.* and CLI | Not started |
+| translate.rs, translate/host_wave.rs | Offline shader translation and wave probe | Shader translator and tests | Not started |
+| warm.rs | Pipeline/shader warm-up | Native pipeline warm command | Not started |
+| replay.rs | Capture/replay control | Native replay tooling/runtime | Not started |
+| fsr_4k.rs | FSR presets/input/output sizing | Native FidelityFX/FSR settings | Not started |
+
+## Delegated owners and active implementation work
+
+| Owner | Work package | SixEra destination | Dependency / acceptance |
+|---|---|---|---|
+| Engineer 1 | Descriptor runtime/mirror integration | New descriptor mirror/heap owner plus D3D12 descriptor lifecycle/write/copy/draw hooks | Builds on PR #2 DescriptorDirtySet and PR #3 DescriptorRecordTable. Must cover generations, slot reuse, dirty drain, descriptor mirror/journal, fence-safe lifetime and concurrent draws. |
+| Engineer 2 | Thin command recording, bounded parallel preparation and asynchronous submission | Native command-list/queue scheduler integrated with existing TaskQueue/Async/D3D12 queue wrappers | Independent branch from integration head. Must preserve title submission order, queue/fence semantics, error propagation and shutdown; invokes Engineer 1's pre-submit descriptor hook. |
+| Engineer 2 | Pinned-source baseline and Belobug PR #9 CI triage | Belobug source handoff/progress and SixEra provenance notes | Diagnose repeated Default tests, Diagnostics tests, Clippy and check failures at exact revisions; do not change SixEra's submodule pin until source revision is reviewed and tested. |
+
+These work packages are separate from OpenEra. The OpenEra main policy and source tree are not part of the SixEra implementation task.
+
+## Current PR implementation entries
+
+| PR | Current branch/head | Scope | Verified status |
+|---|---|---|---|
+| [SixEra #1](https://github.com/HelaFaye/SixEra/pull/1) | integration/victory-full-port-20261219 / current head is documentation-only beyond tested content `f4387dd...` | OpenEra source import, policy, source pin, full parity plan and delegated handoffs | Tested content head passed all four jobs [#50535541057](https://github.com/HelaFaye/SixEra/actions/runs/50535541057). Newer handoff updates are docs-only; latest observed docs-tip validation [#50536443247](https://github.com/HelaFaye/SixEra/actions/runs/50536443247) was in progress. No full VIctory runtime port in this PR. |
+| [SixEra #2](https://github.com/HelaFaye/SixEra/pull/2) | feat/descriptor-dirty-set-20261219 / 554a9948f2740594c6e01b689a8be1b2d314e88f | Atomic descriptor dirty-slot set | Run 50532841793 passed all four CI jobs. |
+| [SixEra #3](https://github.com/HelaFaye/SixEra/pull/3) | feat/descriptor-record-table-20261219 / 3495633fc40acd235141db044571499626d8696d | Generation-keyed descriptor records and striped locks | Run 50533414407 queued at this inventory update. Earlier runs on older heads are superseded; latest code needs exact-head CI. |
+
+## Blockers and acceptance gates
+
+1. Source repo is private; developers and CI need authorized read access to the pinned submodule.
+2. Belobug says crates/victory-formats/src/bcpack-tables.bin is not covered by its repository licence. No SixEra package/binary may embed it absent separate permission or a lawful replacement; decoder must fail clearly while unresolved.
+3. FSR DLL redistribution requires separate licence verification.
+4. No row becomes GTA VI verified without a user-owned title run, build identity, machine/driver/settings, scene/replay identity, correctness checks and reproducible evidence.
+5. **Only backport changes that independently comply with OpenEra's original `CONTRIBUTING.md`.** Each candidate requires a separate source-admissibility, clean-room, provenance/attribution, regression-test and OpenEra-CI review. GPL compatibility or a passing SixEra workflow does not waive this requirement; keep unproven work SixEra-only or omit it.
+
+The port is incomplete until every VIctory source module, API, command, title-specific switch and test family has a native disposition and supporting evidence.

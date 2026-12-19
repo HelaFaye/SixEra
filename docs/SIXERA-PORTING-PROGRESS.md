@@ -1,36 +1,202 @@
 # SixEra porting progress
 
-Last updated: 2026-12-19
+Last updated: 2026-12-19 (descriptor runtime review and handoff revision)
 
-## State at handoff
-- SixEra was an empty public repository at the start.
-- A bootstrap receipt is committed. The OpenEra source import is being staged as a history-preserving integration branch/PR; until merged, SixEra main is not yet the full OpenEra fork.
-- AGENTS, asset policy, port matrix, plan, progress and handoff are established before runtime changes.
-- No Belobug runtime code has yet been ported or wired into the target runtime.
-- No game files, captures, shader dumps or memory dumps were imported.
-- No GTA VI boot, rendering, ray-tracing, performance or playability result is claimed.
+## Mission and architecture
 
-## Pinned sources
-| Source | Revision | Status |
-|---|---|---|
-| OpenEra | 4512c123b1c4330e91daa361ebd2cc5c04b63573 | Intended source baseline |
-| Belobug handoff | 8f27949d74de1da2caf8aa597fdcd328b85ea906 | Read as reference; eligible work classified |
-| OpenEra PR #22 | e8bfac353779d4bb6e95e1916d9599f379332912 | Not imported; aggregate draft candidate |
-| OpenEra PR #23 | 94e48a0d2f6069d0a3ca714c72f24d60de7393de | Not imported; draft profile/save work |
-| OpenEra PR #24 | ec02362ab7ad21146ff866202d77c284ac6db488 | Not imported; draft DirectStorage work |
+SixEra is the GTA VI-focused VIctory implementation on the OpenEra C++20 / Windows x64 / D3D12 foundation. The objective is full viable VIctory feature parity, including GTA VI-specific renderer/runtime behaviour. The intended product is one native C++ runtime, not a Rust runtime launched alongside OpenEra.
 
-Refs are an audit snapshot. Verify current PR heads and CI before syncing.
+OpenEra remains a separate general GameCore project governed by its original `CONTRIBUTING.md`. SixEra-only VIctory-derived work is not automatically eligible for OpenEra.
 
-## Verification
-- Repository metadata and source reads: complete.
-- OpenEra CONTRIBUTING and compatibility status: inspected.
-- Belobug AGENTS, architecture, findings, replay, ray-tracing and asset-policy docs: inspected.
-- Source ancestry and SixEra CI: pending import branch/PR.
-- Windows build, runtime, title boot and physical GPU behavior: unverified.
+## Source and repository state
 
-## Next
-1. Verify import PR ancestry and inherited CI.
-2. Review OpenEra PR #22/#23/#24 before syncing.
-3. Add synthetic-only metrics and replay.
-4. Port one small scheduling/coherence feature with tests and attribution.
-5. Keep title-specific BVH structures and all game-derived data excluded.
+- OpenEra base: `4512c123b1c4330e91daa361ebd2cc5c04b63573`.
+- History-preserving SixEra import commit: `99f2075ceb2d66d86c1924bacd3a960df9c348de`; its second parent is the exact OpenEra base.
+- VIctory reference: private submodule `vendor/VIctory`, pinned to `8f27949d74de1da2caf8aa597fdcd328b85ea906`.
+- The pinned source root `AGENTS.md` was read directly from `HelaFaye/Belobug-HUD-Audit-Handoff` at that commit (blob `d831e4535d607f28ff68e0b9cb3c95df9a961212`). A recursive tree check found no nested `AGENTS.md` files at the pin.
+- Also inspected pinned source `README.md` (blob `ef201af2d3a86258ef591b127efe6b683567a897`), `docs/architecture.md` (`90baaf9b6648ef3d8e017605ffbb0abdc138b3d8`), `docs/findings.md` (`6ad9b32b11b8bc1b9e827fb22c09829f807bdac5`), `docs/replay.md` (`11c01d65f397753e6231603116efc853871cf78a`) and `docs/asset-policy.md` (`e895aade40fa26890ac1c80aee6727530a779ec1`). The submodule pin stays fixed during current ports; source-side implementation still requires authorized submodule initialization for local builds/tests.
+- Preserve one native C++ product. The Rust tree remains a pinned, immutable implementation/reference and provenance source while ports are under review.
+
+## Current exact-head pull requests
+
+| PR | Branch / exact head | Scope | Exact-head CI |
+|---|---|---|---|
+| [#1](https://github.com/HelaFaye/SixEra/pull/1) | `integration/victory-full-port-20261219` / pre-review docs head `1a6170b34add5c65ccaa0e028c467a1f6682b8e7` | OpenEra ancestry, policies, VIctory pin, parity inventory and engineer handoffs | Exact-head [#50536613267](https://github.com/HelaFaye/SixEra/actions/runs/50536613267): all four jobs passed (MSVC + Core Check, Clang-CL, clang-format/clang-tidy, compatibility docs). Older [#50536443247](https://github.com/HelaFaye/SixEra/actions/runs/50536443247) was cancelled and is superseded. The documentation revision recorded below needs its own exact-head validation. |
+| [#2](https://github.com/HelaFaye/SixEra/pull/2) | `feat/descriptor-dirty-set-20261219` / `554a9948f2740594c6e01b689a8be1b2d314e88f` | Atomic dirty-slot bitmap and synthetic concurrency/bounds tests | [#50532841793](https://github.com/HelaFaye/SixEra/actions/runs/50532841793): all four jobs passed. |
+| [#3](https://github.com/HelaFaye/SixEra/pull/3) | `feat/descriptor-record-table-20261219` / `3495633fc40acd235141db044571499626d8696d` | Generation-keyed descriptor records and 16,384 striped locks | [#50533414407](https://github.com/HelaFaye/SixEra/actions/runs/50533414407): all four jobs passed. |
+
+All three SixEra PRs are currently open drafts and reported mergeable. Keep the integration sequence #1 → #2 → #3. PR #2/#3 are host-CI-verified data structures only; they are not a wired descriptor mirror, D3D12 heap lifecycle implementation or demonstrated optimization.
+
+## Cross-repository handoff state
+
+- OpenEra boundary handoff: [PR #25](https://github.com/HelaFaye/OpenEra/pull/25), currently open/draft/mergeable. Its latest update has CI run [#50535088710](https://github.com/HelaFaye/OpenEra/actions/runs/50535088710); at the last inspection clang-format/clang-tidy and compatibility-doc jobs were green, while MSVC and Clang-CL were still running. OpenEra's original contribution policy remains unchanged.
+- Belobug source handoff: [PR #9](https://github.com/HelaFaye/Belobug-HUD-Audit-Handoff/pull/9), current head `b0ec9b8bbae497db1fb17754c28e98fe907f3cb6`. Exact-head workflow [#50535652005](https://github.com/HelaFaye/Belobug-HUD-Audit-Handoff/actions/runs/50535652005) failed Default tests, Diagnostics tests, Clippy and aggregate `check`; prior runs [#50535555013](https://github.com/HelaFaye/Belobug-HUD-Audit-Handoff/actions/runs/50535555013), #50534044666, #50533747359 and #50530906986 fail the same job set. Connected log downloads returned `BlobNotFound`; root cause remains unknown. Engineer 2 owns source reproduction/triage.
+
+## Delegated engineering ownership
+
+Two parallel work packages are assigned. The names below are role labels; map them to the two engineer accounts outside the repository.
+
+- **Engineer 1 — descriptor runtime integration:** owns the successor to PR #3: compose the dirty-slot and generation-record primitives into the native D3D12 descriptor heap/mirror lifecycle, write/copy interception, draw-time synchronization, fence-safe reuse and descriptor tests. Handoff: [HANDOFF-ENGINEER-1-DESCRIPTORS-2026-12-19.md](HANDOFF-ENGINEER-1-DESCRIPTORS-2026-12-19.md).
+- **Engineer 2 — submission pipeline and source validation:** owns the independent thin-list/parallel-preparation/asynchronous-submit workstream, D3D12 queue/fence ordering, and diagnosis of Belobug PR #9's repeated CI failures at the exact revisions. Handoff: [HANDOFF-ENGINEER-2-SUBMISSION-2026-12-19.md](HANDOFF-ENGINEER-2-SUBMISSION-2026-12-19.md).
+
+**Shared contract:** Engineer 1 defines the descriptor pre-submit synchronization API; Engineer 2 owns the scheduler insertion point and invokes it before submitting the matching command batch. Agree on its signature, thread/lifetime guarantees and failure behavior before editing shared runtime files. Keep the two feature branches independent; neither may amend PR #2/#3.
+
+
+
+### Engineer 1 — descriptor mirror integration
+
+Owns the runtime path after the two data-structure PRs: descriptor heap lifecycle, descriptor creation/write/copy detection, generation invalidation on slot reuse, descriptor mirror/journal, dirty-slot draining at draw/table binding, fence-safe resource retirement and descriptor-specific regression tests. Start the successor branch from PR #3's head; do not amend the #2/#3 branches.
+
+### Engineer 2 — submission pipeline and source validation
+
+Owns the independent list-recording/parallel-preparation/asynchronous-submit path, bounded worker scheduling, queue/fence ordering, D3D12 device-removal and shutdown handling. Start from the current integration head, not Engineer 1's descriptor branch. Also owns Belobug PR #9 CI/source-baseline triage and the evidence-backed report/fix proposal.
+
+### Interface and conflict rule
+
+Engineer 1 owns the descriptor synchronization hook and descriptor state contract. Engineer 2 owns the scheduler insertion point and invokes the hook before submitting the corresponding command batch. Agree on signature, ordering, thread-safety, lifetime and error propagation before shared integration edits. Keep implementation files separate and coordinate unavoidable shared-file adapters.
+
+## Licence and clean-room constraints
+
+- Preserve GPL-3.0-or-later notices, per-file authorship and commit provenance for every source-derived port.
+- Belobug identifies `crates/victory-formats/src/bcpack-tables.bin` (77,982 bytes) as outside its repository licence. Do not copy, redistribute or link it into SixEra absent separate permission or a lawful replacement.
+- Do not commit game executables, assets, shader dumps, memory dumps, screenshots, proprietary binaries, private SDK material, firmware, keys or certificates.
+- FSR runtime binaries remain external unless redistribution rights are separately verified.
+- SixEra's title-specific work does not relax OpenEra's original clean-room rules. No blanket backport is authorized.
+
+## Verification limits
+
+- PR #1 verifies the imported OpenEra C++ base and repository documentation only.
+- PR #2/#3 verify descriptor data structures under host CI only.
+- The private Rust submodule was not fetched/tested by the SixEra Actions run; Engineer 2 must obtain authorized read access and record source test results separately.
+- No full VIctory runtime parity port is complete.
+- No GTA VI boot, renderer correctness, ray tracing, input compatibility, visual correctness, frame time or performance gain has been demonstrated by SixEra.
+- No physical hardware qualification has been performed.
+
+## Review and integration order
+
+1. Maintainers review PR #1, then PR #2, then PR #3, preserving the stacked dependency.
+2. Engineer 1 develops the descriptor integration successor on top of PR #3 without rewriting the prior branches.
+3. Engineer 2 develops the submission pipeline from the integration branch in parallel; synchronize its pre-submit contract with Engineer 1.
+4. Merge the two new runtime paths only after individual exact-head CI is green and combined descriptor/queue/fence/lifetime tests pass.
+5. Keep Belobug PR #9 open until Engineer 2/source maintainers diagnose the repeated failures and the source checks pass.
+6. Update the parity matrix for every port. Never equate host CI with GTA VI verification or measured performance.
+
+## Next milestones after these two work packages
+
+1. Unified/physical-memory write guards, alias tracking, shader-write relay/landing and GPU-side copy/fill steps.
+2. Texture upload/readback, delayed resource publication, sparse streaming, residency and CPU-visible coherence.
+3. Shader SSA/IR, resource tracing, DXIL emission, pipeline and shader cache parity, scan/warm and replay.
+4. GTA VI profiles, renderer patches, keyboard/mouse/controller mapping, ray tracing/ambient and external FSR bridge.
+5. CLI census/inspect/translate/warm/replay and diagnostics parity.
+
+## Descriptor runtime review — tracker foundation started; native D3D12 wiring pending
+### Tracker implementation update — 2026-12-19
+
+- Successor branch: `feat/descriptor-mirror-runtime-20261219`, created from PR #3's exact feature head `3495633fc40acd235141db044571499626d8696d`.
+- Draft integration PR: [#5](https://github.com/HelaFaye/SixEra/pull/5), based on `feat/descriptor-record-table-20261219`. Current head: `a93a0ee221460f90d3ee70443acf1ab9c131f0e3`.
+- PR #5 adds `DescriptorHeapTracker`, composing #2's dirty set and #3's record table; logical/native/reserved-capacity accounting; generated heap IDs when not supplied; generation-checked per-slot resource references; snapshots and a move-only submission lease; metadata-copy validation; synthetic tests and CMake registration.
+- Exact-head workflow [#50546594463](https://github.com/HelaFaye/SixEra/actions/runs/50546594463) is in progress. It is not yet a pass.
+- Superseded first attempt [#50546124141](https://github.com/HelaFaye/SixEra/actions/runs/50546124141) exposed clang-format violations, MSVC Core Check C26456 warnings, a test that retained its own caller `shared_ptr`, and a concurrent-drain test that incorrectly expected the final drain alone to contain previously drained slots. These were corrected in `a93a0ee...`; the replacement run is authoritative.
+- This is a tracker/lease foundation only. It does not yet create/copy native mirror descriptors, hook native heap creation/destruction, intercept native descriptor writes/copies, propagate `ViewTargets` metadata, capture root-signature descriptor ranges, or attach leases to queue/fence completion. No GPU or title test is claimed.
+
+
+### Verified repository baseline
+
+The existing implementation already has concrete integration seams in `src/Graphics/ConsoleDevice.cpp`:
+
+- `DeviceCreateDescriptorHeap`, `DescriptorRanges`, `PlaceInTitleMemory`, and `StandIn::~StandIn` cover native heap creation, title-handle translation and current destruction.
+- Device methods currently mapped include SRV, UAV, RTV, DSV and sampler creation, plus `DeviceCopyDescriptors` and `DeviceCopyDescriptorsSimple`.
+- `ListSetDescriptorHeaps`, graphics/compute root-table binding, draw/dispatch methods and `QueueExecuteCommandLists` provide the current command-list/submission path.
+- `ViewTargets` already tracks resource/format/sample metadata for views. Descriptor-copy propagation or invalidation of this metadata must be audited.
+- `CreateConstantBufferView` is not currently present in the device slot mapping inspected on this branch. Its availability and interface mapping are an explicit audit item; do not guess a console-only slot.
+- `PlaceInTitleMemory` allocates from the requested title capacity, while the host descriptor heap may be capped and may reserve internal ShaderMemory views. Logical capacity, native-backed capacity and reserved capacity must be tracked independently.
+
+### Primitive status and concurrency caveats
+
+- PR #2 provides an atomic dirty-slot bitset; PR #3 provides generation-keyed per-slot keys and striped guards. Both pass their exact-head four-job workflows.
+- `DescriptorDirtySet::Take()` exchanges words individually; it is not a single heap-wide atomic snapshot.
+- `DescriptorRecordTable::Get()` reads the atomic 64-bit key only. It is not a coherent snapshot of external resource/descriptor metadata. Publish and inspect associated per-slot state under the appropriate slot guard.
+- PR #5 now adds a tracker layer for heap identity, actual-backed slot bounds, per-slot generations, resource-reference snapshots and a move-only lease. It does not contain opaque native descriptor contents or create a mirror heap; native D3D12 integration remains unwired.
+- Command-list root-table snapshots, native write/copy interception, queue association and fence-based retirement remain outstanding. No GPU or title test is claimed.
+
+### Shared implementation gates
+
+1. Keep Engineer 1/Engineer 2's move-only lease and per-queue fence contract synchronized; do not edit shared scheduler files without the agreed interface.
+2. Wire the tracker into native heap creation/destruction with stable lifetime ownership and requested/native/reserved capacity.
+3. Intercept supported native API descriptor writes and CPU copies, and propagate/invalidate `ViewTargets` metadata.
+4. Track command-list heap/root-table bindings and resolve root-signature range/volatility semantics.
+5. Add actual native descriptor mirroring/versioning and queue/fence-scoped retention/deferred retirement, including multi-queue and failed-signal/device-removal cases.
+6. Complete shim-level, synthetic concurrency/lifetime and available Windows D3D12 integration tests.
+7. Only then add the descriptor journal and title descriptor-store interception.
+
+### Unresolved items / blockers
+
+- Source-instructions access is no longer a blocker: the sole root `AGENTS.md` at the pinned VIctory commit was read directly from the source repository and the recursive tree contained no nested `AGENTS.md`. Engineer 1 must still initialize the authorized private submodule locally to inspect source files and run the prescribed Rust/Windows checks.
+- Confirm the pinned Windows SDK / supported device interface for GPU-timeline descriptor-copy APIs; do not conflate these with the existing CPU-timeline device copy methods.
+- Establish how the title/native allocator signals per-slot free/reuse. D3D12 exposes heap lifetime, not a generic per-slot free operation. If no allocator/interception signal is observable, record the limitation rather than inventing a free hook.
+- The prior integration documentation head `abac7551f418684f3cabdb7b4ac4044a3cd15ce6` passed all four jobs in [#50545448096](https://github.com/HelaFaye/SixEra/actions/runs/50545448096). Later docs-only checkpoints are recorded below; this PR #1 docs revision requires its own exact-head workflow. PRs #2/#3 remain separate and unchanged.
+
+### OpenEra backport gate
+
+Only changes independently compliant with OpenEra's original `CONTRIBUTING.md` may be backported. Each candidate requires a separate evidence/provenance review and the full applicable OpenEra gates. SixEra licensing, a green SixEra workflow, or VIctory GPL compatibility does not waive that requirement.
+
+<!-- descriptor-runtime-native-status:0af01708e4f287670c9f9c8b13f03a358cd6b84d -->
+## Descriptor runtime implementation update — 2026-12-19
+
+- Successor branch: `feat/descriptor-mirror-runtime-20261219`, created from PR #3's exact head `3495633fc40acd235141db044571499626d8696d`.
+- Draft PR: [#5](https://github.com/HelaFaye/SixEra/pull/5), based on `feat/descriptor-record-table-20261219`; exact current head: `0af01708e4f287670c9f9c8b13f03a358cd6b84d`.
+- Native heap lifecycle is now connected to the existing `ConsoleDevice.cpp` stand-in. Each tracked heap retains the native `ID3D12DescriptorHeap` and title allocation through a shared lifetime owner; heap identity, type, increment, logical capacity, native capacity and internal reserved capacity are recorded.
+- Existing SRV/UAV/RTV/DSV/sampler write shims (including the special buffer-SRV-at-address path) resolve to tracked slots, retain referenced COM resources and publish slot generations/dirty marks. CBV is still not mapped in the current stand-in table and remains an evidence-driven audit item.
+- CPU `CopyDescriptorsSimple` and segmented `CopyDescriptors` are being tracked. The batch path expands independent source/destination ranges, honors null-size-array one-descriptor semantics, validates equal totals, heap type/visibility/backing, rejects source-destination overlap and duplicate destinations, retains source resources, and propagates/clears `ViewTargets` metadata.
+- Native descriptor operations are executed inside the tracker transaction. Writers/copies take exclusive heap access; snapshots and drains take shared access. Multi-heap copy batches lock participating heaps together, execute the native copy, then publish the destination versions. Any partial/uncertain destination state is poisoned rather than exposed as valid.
+- Added deterministic tests for heap capacity, generation changes, resource/heap lease retention, concurrent writers/drains, simple metadata copy, multi-heap copy batches, overlap and duplicate-destination rejection.
+- Exact-head CI: Workflow [#50548150278](https://github.com/HelaFaye/SixEra/actions/runs/50548150278) is in_progress/pending; Build and test (MSVC + Core Check): in_progress; Build and test (Clang-CL): in_progress; clang-format and clang-tidy: completed/failure; Compatibility docs: completed/success.
+- Reported job state: Compatibility docs=completed/success, clang-format and clang-tidy=completed/failure, Build and test (MSVC + Core Check)=in_progress/pending, Build and test (Clang-CL)=in_progress/pending
+- This is not yet a complete native mirror/runtime path. Still outstanding: explicit native descriptor mirror storage/copying and mirror versioning, command-list root-table capture/resolution from full root-signature ranges/volatility, descriptor-store write-watch for direct title-memory writes, queue/fence lease attachment with Engineer 2, multi-queue deferred retirement and device-removal quarantine, and Windows D3D12 shim integration coverage.
+- No GTA VI compatibility, game rendering, GPU performance or hardware result is claimed.
+
+<!-- descriptor-runtime-native-status:b4fb617c3586d78b19f661a7f8830af18f6770f2 -->
+## Descriptor runtime progress — exact implementation head b4fb617c3586d78b19f661a7f8830af18f6770f2
+
+- Successor: [PR #5](https://github.com/HelaFaye/SixEra/pull/5), branch `feat/descriptor-mirror-runtime-20261219`, based on PR #3's exact head `3495633fc40acd235141db044571499626d8696d`.
+- Current exact implementation head: `b4fb617c3586d78b19f661a7f8830af18f6770f2`.
+- The tracker is connected to existing `ConsoleDevice.cpp` heap creation/destruction and title/host handle translation. A shared lifetime owner retains the native COM heap and title allocation after stand-in destruction while an existing submission lease retains the tracker.
+- Supported mapped API writes (SRV/UAV/RTV/DSV/sampler, including the buffer-SRV-at-address method) resolve to heap slots, retain referenced COM resources, advance slot generation and mark dirty state. CBV remains unmapped in the observed stand-in method table; no undocumented slot is invented.
+- CPU `CopyDescriptorsSimple` and `CopyDescriptors` are expanded and checked against logical/native backing, heap type, increment, visibility and range totals. Null range-size pointers mean one descriptor per range. Independently segmented ranges are supported. Source/destination overlap and duplicate destinations are rejected before native execution. Partially tracked operations fail closed.
+- Native write/copy calls share the tracker access transaction with generation publication. Snapshots/drains use shared heap access; writers/copies use exclusive access. Multi-heap copies lock participant heaps in stable order. `ViewTargets` resource/format/sample metadata is propagated or cleared along with copies.
+- Synthetic tests cover capacity, generation, retained heap/resource leases, concurrent writes/drains, single-heap and multi-heap copy behavior, overlap/duplicate rejection.
+- Exact-head CI: Exact-head [workflow #50548904528](https://github.com/HelaFaye/SixEra/actions/runs/50548904528) is in_progress/pending. Build and test (MSVC + Core Check): completed/failure; Build and test (Clang-CL): in_progress; clang-format and clang-tidy: completed/failure; Compatibility docs: completed/success
+- This does not yet constitute full descriptor parity. Outstanding: actual opaque descriptor mirror population/versioning; root signature descriptor range/static/volatile metadata and root-table binding capture; direct descriptor-store write-watch for title-memory modifications; descriptor lease submission/retirement integration with Engineer 2, including multiple queues and failed-signal/device-removal quarantine; Windows D3D12 shim integration tests.
+- No actual GPU/title test, GTA VI compatibility claim, benchmark or performance claim is made.
+
+<!-- descriptor-runtime-checkpoint:c98b0c860a7763d7b826af8f83736b3cfbf55bdc -->
+## Descriptor runtime checkpoint — c98b0c860a7763d7b826af8f83736b3cfbf55bdc
+
+- Draft successor PR [#5](https://github.com/HelaFaye/SixEra/pull/5), branch `feat/descriptor-mirror-runtime-20261219`, based on PR #3 head `3495633fc40acd235141db044571499626d8696d`.
+- Native heap lifetime is connected to the existing D3D12 stand-in path; shared lifetime ownership retains the real descriptor heap COM reference and title allocation until outstanding leases release it.
+- Mapped API descriptor writes (SRV/UAV/RTV/DSV/sampler, including buffer SRV-at-address) update tracked slot generations/dirty state and retain referenced COM resources. No CBV slot is invented; CBV support remains unverified in the current console slot map.
+- CPU simple/ranged descriptor copies expand logical ranges independently, honor null-size-array defaults, validate totals/type/increment/visibility/backing, reject source/destination overlap and duplicate destinations, and fail closed on partially tracked operations. Multi-heap copies execute and publish under a stable ordered set of heap locks.
+- Native writes/copies and metadata publication share tracker transactions; snapshots/drains use shared heap access and writes/copies use exclusive access. `ViewTargets` metadata follows RTV/DSV copies and is not altered for other heap types.
+- Synthetic tests cover actual-backed capacity, generations, resource/heap lease retention, concurrency/drains, simple copies, multi-heap copies, overlap and duplicate-destination rejection.
+- Exact-head CI: [Workflow #50549303123](https://github.com/HelaFaye/SixEra/actions/runs/50549303123) in_progress/pending; Build and test (MSVC + Core Check)=in_progress/pending; Build and test (Clang-CL)=in_progress/pending; clang-format and clang-tidy=in_progress/pending; Compatibility docs=completed/success.
+- Still outstanding before descriptor parity: parse and retain public root-signature descriptor table layouts and static/volatile flags; capture graphics/compute root table bindings and bound heap identities; materialize/version the native mirror descriptors; directly observe title-memory descriptor stores with an evidence-based write-watch; define and integrate E2's pre-submit move-only lease/fence association, multi-queue retirement and failed-signal/device-removal quarantine; add Windows D3D12 integration tests.
+- No GTA VI run, GPU hardware test, performance measurement or compatibility claim is made.
+
+<!-- descriptor-runtime-update:e0c616a826c1e5b47bec58563795fb406bb111f6 -->
+## Descriptor implementation update — e0c616a826c1e5b47bec58563795fb406bb111f6
+
+PR #5 remains a draft successor to PR #3. Native descriptor heap creation/lifetime now retains the actual COM heap and title allocation through lease ownership. The existing ConsoleDevice API-write methods for SRV/UAV/RTV/DSV/sampler update tracked generations and resource references. CPU simple/ranged copies expand source/destination ranges independently, apply null-size-array defaults, validate totals and heap semantics, reject overlapping source/destination and duplicate destinations, and fail closed if only part of the operation is tracked. Native write/copy calls execute under tracker access transactions; multi-heap batches lock participants in stable order. Descriptor range registration rejects address overlap/overflow. RTV/DSV copy metadata is propagated through `ViewTargets`; other descriptor heap types do not touch that table.
+
+Exact-head CI: No exact-head workflow run is visible yet.
+
+Outstanding: public root-signature deserialization and descriptor-table range/flag capture; graphics/compute root-table binding capture and GPU-handle resolution; native opaque mirror population/versioning; direct title-memory descriptor write-watch; submission-lease association with Engineer 2's queue/fence scheduler; multi-queue retirement/device-removal quarantine; Windows D3D12 integration tests. CBV is not mapped in the existing console stand-in table and no undocumented slot has been added. No GTA VI runtime or performance result is claimed.
+
+<!-- descriptor-runtime-checkpoint:c2e1ad44caf905369a2b8c62f16a362b5fbfec33 -->
+## Descriptor runtime checkpoint — c2e1ad44caf905369a2b8c62f16a362b5fbfec33
+
+- Successor branch: `feat/descriptor-mirror-runtime-20261219`; draft [PR #5](https://github.com/HelaFaye/SixEra/pull/5), stacked on PR #3 head `3495633fc40acd235141db044571499626d8696d`.
+- Current implementation head: [`c2e1ad44caf905369a2b8c62f16a362b5fbfec33`](https://github.com/HelaFaye/SixEra/commit/c2e1ad44caf905369a2b8c62f16a362b5fbfec33).
+- The tracker foundation is now connected to native descriptor heap lifetime, including the native heap COM reference and title allocation; mapped SRV/UAV/RTV/DSV/sampler writes retain referenced resources and publish per-slot generations; CPU simple and segmented descriptor copies validate ranges/totals/types/visibility/backing, reject overlap and partial tracking, and publish under ordered heap transactions. Descriptor range registration rejects address overlap/overflow. RTV/DSV copies alone propagate `ViewTargets` metadata.
+- The last superseded formatter run [#50549738861](https://github.com/HelaFaye/SixEra/actions/runs/50549738861) failed on lambda/call layout; this is corrected in the latest head. The latest exact-head [workflow #50549877744](https://github.com/HelaFaye/SixEra/actions/runs/50549877744) is in progress: Compatibility docs=success; MSVC + Core Check=running; Clang-CL=running; clang-format/clang-tidy=running. Do not mark this commit green until all four jobs finish successfully.
+- CI has found and corrected earlier issues in sequence: caller-owned resource reference in the lease test; drain test incorrectly expecting the final drain to include slots already returned by earlier drains; Core Check warnings for throwing lock calls and unchecked indexing; C++20 `std::span` iterator misuse; and clang-format layout. Older runs are superseded; judge only the exact current head.
+- Not yet complete: no parsed public root-signature table layout/descriptor volatility metadata; no graphics/compute bound-heap and root-table capture/resolution; no opaque mirror population/versioning; no direct title-memory descriptor write-watch; no move-only lease attached to `QueueExecuteCommandLists`/queue fences; no multi-queue retirement or failed-signal/device-removal quarantine integration. No GPU/title test or GTA VI compatibility result is claimed.

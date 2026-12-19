@@ -1,0 +1,142 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="919" viewBox="0 0 1000 919" role="img" aria-label="OpenEra console-only (GDKX) API coverage: 22 of 49 tracked functions implemented (44.9%)">
+  <style>
+    .bg{fill:#ffffff;stroke:#d0d7de}.card{fill:#f6f8fa;stroke:#d8dee4}.track{fill:#eaeef2}
+    .title{font:600 20px system-ui,-apple-system,'Segoe UI',Helvetica,Arial,sans-serif;fill:#1f2328}.h2{font:600 15px system-ui,-apple-system,'Segoe UI',Helvetica,Arial,sans-serif;fill:#1f2328}
+    .label{font:600 12px system-ui,-apple-system,'Segoe UI',Helvetica,Arial,sans-serif;fill:#1f2328}.meta{font:400 12px system-ui,-apple-system,'Segoe UI',Helvetica,Arial,sans-serif;fill:#59636e}.small{font-size:11px}
+    .implemented{fill:#1a7f37}.partial{fill:#bf8700}.stubbed{fill:#8250df}.missing{fill:#d0d7de}
+    @media (prefers-color-scheme:dark){.bg{fill:#0d1117;stroke:#30363d}.card{fill:#161b22;stroke:#30363d}.track{fill:#21262d}
+      .title,.h2,.label{fill:#e6edf3}.meta{fill:#9198a1}
+      .implemented{fill:#3fb950}.partial{fill:#d29922}.stubbed{fill:#a371f7}.missing{fill:#30363d}}
+  </style>
+  <rect class="bg" x="0.5" y="0.5" width="999" height="918" rx="12"/>
+  <text class="title" x="28" y="48">OpenEra console-only (GDKX) API coverage</text>
+  <text class="meta" x="28" y="70">22 of 49 tracked functions implemented (44.9%)</text>
+  <rect class="missing" x="882" y="37" width="12" height="12" rx="3"/>
+  <text class="meta" x="899" y="48">Missing 24</text>
+  <rect class="stubbed" x="785" y="37" width="12" height="12" rx="3"/>
+  <text class="meta" x="802" y="48">Stubbed 0</text>
+  <rect class="partial" x="688" y="37" width="12" height="12" rx="3"/>
+  <text class="meta" x="705" y="48">Partial 3</text>
+  <rect class="implemented" x="555" y="37" width="12" height="12" rx="3"/>
+  <text class="meta" x="572" y="48">Implemented 22</text>
+  <rect class="track" x="28" y="88" width="944" height="8" rx="4"/>
+  <rect class="implemented" x="28" y="88" width="424" height="8" rx="4"/>
+  <rect class="partial" x="452" y="88" width="58" height="8" rx="4"/>
+  <text class="h2" x="28" y="134">Direct3D 12.x</text>
+  <text class="meta" x="972" y="134" text-anchor="end">4/8 implemented (50.0%)</text>
+  <rect class="track" x="28" y="144" width="944" height="4" rx="2"/>
+  <rect class="implemented" x="28" y="144" width="472" height="4" rx="2"/>
+  <rect class="partial" x="500" y="144" width="236" height="4" rx="2"/>
+  <g transform="translate(28,158)">
+    <rect class="card" width="112" height="58" rx="8"/>
+    <text class="label" x="12" y="23">d3d12_xs</text>
+    <text class="meta small" x="100" y="23" text-anchor="end">2/4</text>
+    <rect class="implemented" x="12" y="34" width="12" height="12" rx="2"><title>D3D12SerializeVersionedRootSignature: Implemented</title></rect>
+    <rect class="implemented" x="27" y="34" width="12" height="12" rx="2"><title>D3D12CreateRootSignatureDeserializer: Implemented</title></rect>
+    <rect class="partial" x="42" y="34" width="12" height="12" rx="2"><title>D3D12XboxCreateDevice: Partial</title></rect>
+    <rect class="partial" x="57" y="34" width="12" height="12" rx="2"><title>D3D12ConfigureVirtualMemoryX: Partial</title></rect>
+  </g>
+  <g transform="translate(152,158)">
+    <rect class="card" width="90" height="58" rx="8"/>
+    <text class="label" x="12" y="23">xg_xs</text>
+    <text class="meta small" x="78" y="23" text-anchor="end">2/4</text>
+    <rect class="implemented" x="12" y="34" width="12" height="12" rx="2"><title>XGCreateTextureComputer: Implemented</title></rect>
+    <rect class="implemented" x="27" y="34" width="12" height="12" rx="2"><title>XGSuggestSwizzleMode: Implemented</title></rect>
+    <rect class="missing" x="42" y="34" width="12" height="12" rx="2"><title>XGComputeOptimalSwizzleMode: Missing</title></rect>
+    <rect class="missing" x="57" y="34" width="12" height="12" rx="2"><title>XGCreateTexture2DComputer: Missing</title></rect>
+  </g>
+  <text class="h2" x="28" y="260">Memory</text>
+  <text class="meta" x="972" y="260" text-anchor="end">12/18 implemented (66.7%)</text>
+  <rect class="track" x="28" y="270" width="944" height="4" rx="2"/>
+  <rect class="implemented" x="28" y="270" width="629" height="4" rx="2"/>
+  <g transform="translate(28,284)">
+    <rect class="card" width="126" height="88" rx="8"/>
+    <text class="label" x="12" y="23">xmem</text>
+    <text class="meta small" x="114" y="23" text-anchor="end">12/18</text>
+    <rect class="implemented" x="12" y="34" width="12" height="12" rx="2"><title>XMemAlloc: Implemented</title></rect>
+    <rect class="implemented" x="27" y="34" width="12" height="12" rx="2"><title>XMemVirtualAlloc: Implemented</title></rect>
+    <rect class="implemented" x="42" y="34" width="12" height="12" rx="2"><title>XMemAllocatePhysicalPages: Implemented</title></rect>
+    <rect class="implemented" x="57" y="34" width="12" height="12" rx="2"><title>XMemFreePhysicalPages: Implemented</title></rect>
+    <rect class="implemented" x="72" y="34" width="12" height="12" rx="2"><title>XMemMapPhysicalPages: Implemented</title></rect>
+    <rect class="implemented" x="87" y="34" width="12" height="12" rx="2"><title>XMemMapPhysicalPagesScatter: Implemented</title></rect>
+    <rect class="implemented" x="102" y="34" width="12" height="12" rx="2"><title>XMemGetWriteWatch: Implemented</title></rect>
+    <rect class="implemented" x="12" y="49" width="12" height="12" rx="2"><title>XMemResetWriteWatch: Implemented</title></rect>
+    <rect class="implemented" x="27" y="49" width="12" height="12" rx="2"><title>XMemAllocDefault: Implemented</title></rect>
+    <rect class="implemented" x="42" y="49" width="12" height="12" rx="2"><title>XMemFree: Implemented</title></rect>
+    <rect class="implemented" x="57" y="49" width="12" height="12" rx="2"><title>XMemFreeDefault: Implemented</title></rect>
+    <rect class="implemented" x="72" y="49" width="12" height="12" rx="2"><title>XMemIsToolsMemAvailable: Implemented</title></rect>
+    <rect class="missing" x="87" y="49" width="12" height="12" rx="2"><title>XMemMakeTag: Missing</title></rect>
+    <rect class="missing" x="102" y="49" width="12" height="12" rx="2"><title>XMemGetPhysicalMemoryLayout: Missing</title></rect>
+    <rect class="missing" x="12" y="64" width="12" height="12" rx="2"><title>XMemGetWorkingSetStatistics: Missing</title></rect>
+    <rect class="missing" x="27" y="64" width="12" height="12" rx="2"><title>XMemCreateWin32Heap: Missing</title></rect>
+    <rect class="missing" x="42" y="64" width="12" height="12" rx="2"><title>XMemVirtualQuery: Missing</title></rect>
+    <rect class="missing" x="57" y="64" width="12" height="12" rx="2"><title>XMemTransferMemory: Missing</title></rect>
+  </g>
+  <text class="h2" x="28" y="416">Audio</text>
+  <text class="meta" x="972" y="416" text-anchor="end">6/20 implemented (30.0%)</text>
+  <rect class="track" x="28" y="426" width="944" height="4" rx="2"/>
+  <rect class="implemented" x="28" y="426" width="283" height="4" rx="2"/>
+  <g transform="translate(28,440)">
+    <rect class="card" width="111" height="73" rx="8"/>
+    <text class="label" x="12" y="23">AcpHal</text>
+    <text class="meta small" x="99" y="23" text-anchor="end">6/10</text>
+    <rect class="implemented" x="12" y="34" width="12" height="12" rx="2"><title>ApuCreateHeap: Implemented</title></rect>
+    <rect class="implemented" x="27" y="34" width="12" height="12" rx="2"><title>ApuAlloc: Implemented</title></rect>
+    <rect class="implemented" x="42" y="34" width="12" height="12" rx="2"><title>ApuMapVirtualAddress: Implemented</title></rect>
+    <rect class="implemented" x="57" y="34" width="12" height="12" rx="2"><title>ApuMapApuAddress: Implemented</title></rect>
+    <rect class="implemented" x="72" y="34" width="12" height="12" rx="2"><title>ApuIsVirtualAddressValid: Implemented</title></rect>
+    <rect class="implemented" x="87" y="34" width="12" height="12" rx="2"><title>ApuFree: Implemented</title></rect>
+    <rect class="missing" x="12" y="49" width="12" height="12" rx="2"><title>ApuHeapGetState: Missing</title></rect>
+    <rect class="missing" x="27" y="49" width="12" height="12" rx="2"><title>AcpHalAllocateShapeContexts: Missing</title></rect>
+    <rect class="missing" x="42" y="49" width="12" height="12" rx="2"><title>AcpHalCreate: Missing</title></rect>
+    <rect class="missing" x="57" y="49" width="12" height="12" rx="2"><title>AcpHalReleaseShapeContexts: Missing</title></rect>
+  </g>
+  <g transform="translate(151,440)">
+    <rect class="card" width="96" height="73" rx="8"/>
+    <text class="label" x="12" y="23">chad</text>
+    <text class="meta small" x="84" y="23" text-anchor="end">0/5</text>
+    <rect class="missing" x="12" y="34" width="12" height="12" rx="2"><title>XDspActivate: Missing</title></rect>
+    <rect class="missing" x="27" y="34" width="12" height="12" rx="2"><title>XDspConnectWithMaximumStreamLimit: Missing</title></rect>
+    <rect class="missing" x="42" y="34" width="12" height="12" rx="2"><title>XDspDeactivate: Missing</title></rect>
+    <rect class="missing" x="57" y="34" width="12" height="12" rx="2"><title>XDspDisconnect: Missing</title></rect>
+    <rect class="missing" x="72" y="34" width="12" height="12" rx="2"><title>XDspSubmitCommand: Missing</title></rect>
+  </g>
+  <g transform="translate(259,440)">
+    <rect class="card" width="96" height="73" rx="8"/>
+    <text class="label" x="12" y="23">xapu</text>
+    <text class="meta small" x="84" y="23" text-anchor="end">0/5</text>
+    <rect class="missing" x="12" y="34" width="12" height="12" rx="2"><title>XApuConnect: Missing</title></rect>
+    <rect class="missing" x="27" y="34" width="12" height="12" rx="2"><title>XApuDequeueResult: Missing</title></rect>
+    <rect class="missing" x="42" y="34" width="12" height="12" rx="2"><title>XApuDisconnect: Missing</title></rect>
+    <rect class="missing" x="57" y="34" width="12" height="12" rx="2"><title>XApuEnqueueCommand: Missing</title></rect>
+    <rect class="missing" x="72" y="34" width="12" height="12" rx="2"><title>XApuGetResultCount: Missing</title></rect>
+  </g>
+  <text class="h2" x="28" y="557">Storage</text>
+  <text class="meta" x="972" y="557" text-anchor="end">0/1 implemented (0.0%)</text>
+  <rect class="track" x="28" y="567" width="944" height="4" rx="2"/>
+  <rect class="partial" x="28" y="567" width="944" height="4" rx="2"/>
+  <g transform="translate(28,581)">
+    <rect class="card" width="105" height="58" rx="8"/>
+    <text class="label" x="12" y="23">XCRDAPI</text>
+    <text class="meta small" x="93" y="23" text-anchor="end">0/1</text>
+    <rect class="partial" x="12" y="34" width="12" height="12" rx="2"><title>DStorageGetFactory: Partial</title></rect>
+  </g>
+  <text class="h2" x="28" y="683">System</text>
+  <text class="meta" x="972" y="683" text-anchor="end">0/1 implemented (0.0%)</text>
+  <rect class="track" x="28" y="693" width="944" height="4" rx="2"/>
+  <g transform="translate(28,707)">
+    <rect class="card" width="184" height="58" rx="8"/>
+    <text class="label" x="12" y="23">XFrontPanelDisplay</text>
+    <text class="meta small" x="172" y="23" text-anchor="end">0/1</text>
+    <rect class="missing" x="12" y="34" width="12" height="12" rx="2"><title>XFrontPanelIsSupported: Missing</title></rect>
+  </g>
+  <text class="h2" x="28" y="809">Diagnostics</text>
+  <text class="meta" x="972" y="809" text-anchor="end">0/1 implemented (0.0%)</text>
+  <rect class="track" x="28" y="819" width="944" height="4" rx="2"/>
+  <g transform="translate(28,833)">
+    <rect class="card" width="98" height="58" rx="8"/>
+    <text class="label" x="12" y="23">PIXEvt</text>
+    <text class="meta small" x="86" y="23" text-anchor="end">0/1</text>
+    <rect class="missing" x="12" y="34" width="12" height="12" rx="2"><title>PIXReportCounter: Missing</title></rect>
+  </g>
+</svg>

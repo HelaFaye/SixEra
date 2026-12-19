@@ -1,0 +1,209 @@
+{
+  "emptyText": "No console-only APIs recorded yet. They are added from the unimplemented-call summaries of console title reports.",
+  "consoleModules": {
+    "xboxkrnl": "Kernel",
+    "xmem": "Memory",
+    "d3d12_x": "Direct3D 12.x",
+    "d3d12_xs": "Direct3D 12.x",
+    "xg_xs": "Direct3D 12.x",
+    "acphal": "Audio",
+    "chad": "Audio",
+    "xapu": "Audio",
+    "xcrdapi": "Storage",
+    "xfrontpaneldisplay": "System",
+    "pixevt": "Diagnostics"
+  },
+  "categories": [
+    {
+      "name": "Direct3D 12.x",
+      "modules": [
+        {
+          "name": "d3d12_xs",
+          "functions": {
+            "D3D12XboxCreateDevice": "partial",
+            "D3D12ConfigureVirtualMemoryX": "partial",
+            "D3D12SerializeVersionedRootSignature": "implemented",
+            "D3D12CreateRootSignatureDeserializer": "implemented"
+          },
+          "sources": {
+            "D3D12XboxCreateDevice": ["#104", "#147", "#156", "#162", "#166"],
+            "D3D12ConfigureVirtualMemoryX": ["#166"],
+            "D3D12SerializeVersionedRootSignature": ["#166"],
+            "D3D12CreateRootSignatureDeserializer": ["#172"]
+          }
+        },
+        {
+          "name": "xg_xs",
+          "functions": {
+            "XGComputeOptimalSwizzleMode": "missing",
+            "XGCreateTexture2DComputer": "missing",
+            "XGCreateTextureComputer": "implemented",
+            "XGSuggestSwizzleMode": "implemented"
+          },
+          "sources": {
+            "XGComputeOptimalSwizzleMode": ["#147", "#156", "#162"],
+            "XGCreateTexture2DComputer": ["#147", "#156", "#162"],
+            "XGCreateTextureComputer": ["#166"],
+            "XGSuggestSwizzleMode": ["#166"]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Memory",
+      "modules": [
+        {
+          "name": "xmem",
+          "functions": {
+            "XMemAlloc": "implemented",
+            "XMemMakeTag": "missing",
+            "XMemVirtualAlloc": "implemented",
+            "XMemGetPhysicalMemoryLayout": "missing",
+            "XMemAllocatePhysicalPages": "implemented",
+            "XMemGetWorkingSetStatistics": "missing",
+            "XMemCreateWin32Heap": "missing",
+            "XMemFreePhysicalPages": "implemented",
+            "XMemMapPhysicalPages": "implemented",
+            "XMemMapPhysicalPagesScatter": "implemented",
+            "XMemGetWriteWatch": "implemented",
+            "XMemResetWriteWatch": "implemented",
+            "XMemVirtualQuery": "missing",
+            "XMemAllocDefault": "implemented",
+            "XMemFree": "implemented",
+            "XMemFreeDefault": "implemented",
+            "XMemIsToolsMemAvailable": "implemented",
+            "XMemTransferMemory": "missing"
+          },
+          "sources": {
+            "XMemAlloc": ["#104", "#147", "#156", "#162", "#166"],
+            "XMemMakeTag": ["#104", "#147", "#156", "#162"],
+            "XMemVirtualAlloc": ["#104", "#147", "#156", "#166"],
+            "XMemGetPhysicalMemoryLayout": ["#104", "#147", "#156", "#162"],
+            "XMemAllocatePhysicalPages": ["#104", "#147", "#156", "#166"],
+            "XMemGetWorkingSetStatistics": ["#104", "#147", "#156", "#162", "#166"],
+            "XMemCreateWin32Heap": ["#104", "#147", "#156", "#162"],
+            "XMemFreePhysicalPages": ["#156"],
+            "XMemMapPhysicalPages": ["#156"],
+            "XMemMapPhysicalPagesScatter": ["#156"],
+            "XMemGetWriteWatch": ["#156"],
+            "XMemResetWriteWatch": ["#156"],
+            "XMemVirtualQuery": ["#156", "#162", "#166"],
+            "XMemAllocDefault": ["#166"],
+            "XMemFree": ["#166"],
+            "XMemFreeDefault": ["#166"],
+            "XMemIsToolsMemAvailable": ["#166"],
+            "XMemTransferMemory": ["#166"]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Audio",
+      "modules": [
+        {
+          "name": "AcpHal",
+          "functions": {
+            "ApuCreateHeap": "implemented",
+            "ApuHeapGetState": "missing",
+            "ApuAlloc": "implemented",
+            "ApuMapVirtualAddress": "implemented",
+            "ApuMapApuAddress": "implemented",
+            "ApuIsVirtualAddressValid": "implemented",
+            "AcpHalAllocateShapeContexts": "missing",
+            "AcpHalCreate": "missing",
+            "AcpHalReleaseShapeContexts": "missing",
+            "ApuFree": "implemented"
+          },
+          "sources": {
+            "ApuCreateHeap": ["#104", "#147", "#156", "#162", "#166"],
+            "ApuHeapGetState": ["#104"],
+            "ApuAlloc": ["#104", "#166"],
+            "ApuMapVirtualAddress": ["#104", "#166"],
+            "ApuMapApuAddress": ["#104", "#166"],
+            "ApuIsVirtualAddressValid": ["#104", "#166"],
+            "AcpHalAllocateShapeContexts": ["#166"],
+            "AcpHalCreate": ["#166"],
+            "AcpHalReleaseShapeContexts": ["#166"],
+            "ApuFree": ["#166"]
+          }
+        },
+        {
+          "name": "chad",
+          "functions": {
+            "XDspActivate": "missing",
+            "XDspConnectWithMaximumStreamLimit": "missing",
+            "XDspDeactivate": "missing",
+            "XDspDisconnect": "missing",
+            "XDspSubmitCommand": "missing"
+          },
+          "sources": {
+            "XDspActivate": ["#166"],
+            "XDspConnectWithMaximumStreamLimit": ["#166"],
+            "XDspDeactivate": ["#166"],
+            "XDspDisconnect": ["#166"],
+            "XDspSubmitCommand": ["#166"]
+          }
+        },
+        {
+          "name": "xapu",
+          "functions": {
+            "XApuConnect": "missing",
+            "XApuDequeueResult": "missing",
+            "XApuDisconnect": "missing",
+            "XApuEnqueueCommand": "missing",
+            "XApuGetResultCount": "missing"
+          },
+          "sources": {
+            "XApuConnect": ["#166"],
+            "XApuDequeueResult": ["#166"],
+            "XApuDisconnect": ["#166"],
+            "XApuEnqueueCommand": ["#166"],
+            "XApuGetResultCount": ["#166"]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Storage",
+      "modules": [
+        {
+          "name": "XCRDAPI",
+          "functions": {
+            "DStorageGetFactory": "partial"
+          },
+          "sources": {
+            "DStorageGetFactory": ["#104", "#147", "#156", "#162", "#166"]
+          }
+        }
+      ]
+    },
+    {
+      "name": "System",
+      "modules": [
+        {
+          "name": "XFrontPanelDisplay",
+          "functions": {
+            "XFrontPanelIsSupported": "missing"
+          },
+          "sources": {
+            "XFrontPanelIsSupported": ["#104", "#147", "#156", "#162"]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Diagnostics",
+      "modules": [
+        {
+          "name": "PIXEvt",
+          "functions": {
+            "PIXReportCounter": "missing"
+          },
+          "sources": {
+            "PIXReportCounter": ["#147", "#156", "#162"]
+          }
+        }
+      ]
+    }
+  ]
+}

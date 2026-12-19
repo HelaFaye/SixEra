@@ -1,36 +1,82 @@
-# Porting decisions and provenance
+# SixEra porting decisions and provenance
 
-Date: 2026-12-19
+Last updated: 2026-12-19
 
-## Sources
-| Source | Pinned revision | License / role |
-|---|---|---|
-| HelaFaye/OpenEra | 4512c123b1c4330e91daa361ebd2cc5c04b63573 | GPL-3.0; C++20 parent runtime |
-| HelaFaye/Belobug-HUD-Audit-Handoff | 8f27949d74de1da2caf8aa597fdcd328b85ea906 | GPL-3.0-or-later Rust VIctory fork and audit reference |
-| Marvisak/VIctory and listed forks | Pin exact commit per feature | Upstream lineage; inspect commit/path/license per port |
+## Source roles
 
-## Classification
-| Reference feature | SixEra treatment | Required evidence / target |
-|---|---|---|
-| Frame timeline, per-pass timing, diagnostic HUD | Adapt | Extend OpenEra performance stats/run reports; measure overlay overhead. |
-| Capture/replay and divergence | Adapt in stages | Synthetic command/resource captures first; real captures stay outside Git. |
-| Thin command-list recording / parallel translation | Adapt | Map to C++ task queue and D3D12 lifecycle; test ordering. |
-| Async submit preparation / joined parallel phases | Adapt | Prove dependencies, fences, lifetime and bounded worker use. |
-| Descriptor mirroring / per-submit heap sync | Adapt | Reuse OpenEra abstractions; test aliasing, lifetime and stale slots. |
-| Fine-grained memory guards / shader-write landing | Adapt | Use unified/physical memory; verify aliases, remaps and completed fences. |
-| GPU copies/fills, copy-queue uploads, texture readback | Adapt | Test D3D12 states, mips, slices, row pitch, generations and ordering. |
-| Demand mip allocation / residency budgeting | Adapt | Test budget pressure, lifetime and device removal. |
-| Shader warm-up, pipeline workers, versioned cache | Adapt | Use OpenEra DXC/cache; key by source hash, translator version, compiler and flags. |
-| RX 7900 XTX tuning values / published timings | Do not import | Hypotheses only; benchmark SixEra on its actual workload/hardware. |
-| GTA keyboard/mouse mappings | Re-establish | Do not assume GTA V/VI inputs are identical; observe/test independently. |
-| Title-derived BVH node/header formats, descriptor bits, builder structures, offsets and traversal conventions | Exclude | Do not copy title-derived or undocumented reverse-engineering observations. |
-| Generic ray/AABB and ray/triangle math | Eligible for independent implementation | Published algorithm/public driver/ISA source plus synthetic tests; not a console instruction mapping by itself. |
-| Ambient lighting stand-in | Defer | Depends on title-specific probe semantics; could obscure missing native ray tracing. |
-| FidelityFX/FSR bridge | Adapt later | Do not store AMD SDK binaries; preserve redistribution terms and adapter capability checks. |
-| Rust workspace/lock/ownership details | Re-express | Port semantics into C++, not the Rust workspace wholesale. |
+| Source | Exact revision | Role in SixEra | Boundary |
+|---|---|---|---|
+| HelaFaye/OpenEra | `4512c123b1c4330e91daa361ebd2cc5c04b63573` | Native C++20 base and primary product architecture | OpenEra's original CONTRIBUTING applies to OpenEra only and remains unchanged. |
+| HelaFaye/Belobug-HUD-Audit-Handoff | `8f27949d74de1da2caf8aa597fdcd328b85ea906` | Full VIctory feature reference, pinned as submodule `vendor/VIctory` | Private repository; access required. Workspace declares GPL-3.0-or-later. Preserve all source notices. |
+| Marvisak/VIctory, fxceless, DexNom and other credited contributors | Exact source commits are recorded in the pinned repository history and per-feature records | Upstream code provenance | Preserve upstream credits, commit attribution and licence for each file/port. |
 
-## Explicit exclusions
-No title executables or sections, DLLs, models, textures, audio/video/text, shader dumps, screenshots, game captures, memory dumps, converted assets, proprietary binaries, firmware, SDK material, keys or certificates. No undocumented IDs, interfaces, vtables, calling conventions, structures, runtime maps or hook offsets copied from VIctory/Belobug. SixEra does not inherit the BCPack binary-table exception.
+## Core decision
 
-## Port attribution
-For every future port, record immutable source repo/commit/path, original author and notices, license, destination files, copied versus independently reimplemented behavior, material deviations, tests, CI and benchmark evidence.
+SixEra is not a conservative general-purpose subset and is not a second engine launcher. Its target is the VIctory feature set implemented on OpenEra's C++ foundation. All general platform features and GTA VI-specific optimizations are in scope for parity. VIctory is kept as an immutable source reference while the native C++ modules are ported and tested.
+
+## Feature disposition
+
+| VIctory feature family | SixEra disposition |
+|---|---|
+| Loader, PE inspection, profiling, module loading, crash reporter, TLS/unwind | Port complete capability parity into the native C++ loader; preserve OpenEra implementation where stronger and add parity tests. |
+| HLE/runtime services: kernel, memory, files, storage/DirectStorage, XMem, GameInput, audio, Gaming Runtime, async | Full parity; adapt each module into OpenEra shim boundaries. |
+| D3D12 backend, D3D12.X objects, queue/list lifecycle, descriptors, memory, texture/sparse paths | Full parity; native C++ port, with explicit fences/ownership/lifetime tests. |
+| Thin recording, parallel list translation, async submit/joined preparation | Port as first-class performance features; preserve ordering and bounded workers. |
+| Write guards, descriptor journal/mirroring, shader-write landing/relay, card-side steps | Port full semantics; compare with OpenEra memory/physical-memory/GPU-address maps. |
+| Shader IR/SSA, flow structuring, EXEC/wave semantics, descriptor-resource tracing, DXIL emitter, shader/pipeline cache and warm-up | Full parity; preserve shader correctness tests and add independent synthetic fixtures. |
+| GTA build profiles, Series S/X options, output sizing, renderer patch switches, frame interval, ambient settling, texture streaming | Port all licensed feature behaviour into isolated profile/config controls. Never use source defaults without measurement. |
+| GTA keyboard/mouse and controller mapping | Port, then validate against GTA VI specifically; the source documents a GTA V-style preset, which must not be assumed correct for VI. |
+| Ray tracing/BVH/indirect lighting and visual workarounds | Port licensed source implementation with attribution, optional switch and known limitations; do not claim correctness until actual-title tests. |
+| FSR/FidelityFX integration | Port bridge and capability logic; SDK binaries remain external unless redistribution rights are verified. |
+| Frame capture/replay, pass timing, shader variants, diagnostics and HUD | Full parity; synthetic CI only, real title traces outside Git. |
+| Asset-policy guard, runtime path guard, hooks and CLI workflows | Adapt into SixEra's native repository and C++/PowerShell conventions. |
+
+## Explicit exclusions / blockers
+
+- The Belobug asset policy says its 77,982-byte `bcpack-tables.bin` is not covered by that repository's licence. Do not copy or distribute it and do not link it into a SixEra binary without a separate written licence/permission. A replacement must be lawfully sourced and independently validated.
+- Do not redistribute the game's executable, package data, models, textures, sounds, video, text, shader dumps, screenshots, memory dumps or other proprietary assets.
+- No proprietary GDK headers, samples, libraries, SDK dumps, console firmware, certificates, keys or Microsoft system binaries.
+- Third-party libraries and assets bundled or referenced by the VIctory tree require separate licence/provenance review before copying into the native SixEra distribution.
+- Runtime SDK/DLL files for FidelityFX/FSR stay external unless redistribution is explicitly licensed.
+
+## OpenEra backport rule
+
+**Only changes that independently comply with OpenEra's original `CONTRIBUTING.md` may be backported.** Each proposed backport requires a separate review of source admissibility, clean-room evidence, behavior/layout provenance, retained attribution and notices, regression tests, and all applicable OpenEra CI gates. GPL compatibility alone does not establish eligibility. If a change's compliance cannot be demonstrated, it remains SixEra-only or is omitted.
+
+## Port record template
+
+For every subsystem port, record:
+- source repo + immutable commit + paths;
+- file-level original author/notices/licence;
+- destination C++ files and architecture adaptation;
+- differences in threading, ownership, synchronization, errors and persistence;
+- tests added and exact CI run;
+- actual-title/driver/hardware benchmark evidence or explicit "not run".
+
+## D3D12 descriptor integration decisions (2026-12-19 review)
+
+These are integration constraints derived from the public D3D12 contract, not permission to copy undocumented console layouts from another project.
+
+- Descriptor handles identify opaque driver-defined descriptors. Never dereference handles or inspect/serialize descriptor bytes. A handle does not retain its descriptor heap, and descriptor contents do not retain the referenced resource for the application; SixEra must own those lifetimes.
+- CPU-timeline `CopyDescriptors` range totals must match, while source and destination range segmentation can differ. Null range-size pointers mean one descriptor per range. Heap types must match, and source ranges must be from non-shader-visible heaps.
+- CPU descriptor copies whose source and destination ranges overlap are invalid and have undefined results. They are not memmove operations. Reject overlap before tracker or metadata publication. Reject malformed bounds and conflicting destination writes without partially changing tracker state.
+- CPU descriptor APIs are free-threaded only when accesses do not conflict. Synchronize CPU writes with in-flight GPU reads of the same descriptor locations using the appropriate queue/fence model. Multi-queue use requires completion of every relevant queue.
+- `SetDescriptorHeaps` replaces all previously bound heaps. Descriptor-table state is undefined after a heap change until rebound. Track heap identity and root-table bindings with the root signature's range and volatility semantics.
+- The current SixEra console shim's mapped write methods include SRV/UAV/RTV/DSV/sampler. CBV mapping is not present in the inspected slot table and remains an explicit evidence-driven audit item. Do not invent a console-only vtable slot.
+- GPU-timeline descriptor copying is separate from the currently mapped CPU device-copy methods. Check SDK/device-interface availability and record its status separately.
+- `DescriptorDirtySet::Take()` exchanges words individually, and `DescriptorRecordTable::Get()` reads only the atomic key. The runtime owner must use guarded per-slot state and a documented publication/drain protocol; neither primitive provides a heap-wide coherent snapshot.
+
+Public references:
+- [Direct3D 12 Resource Binding Functional Specification](https://microsoft.github.io/DirectX-Specs/d3d/ResourceBinding.html)
+- [ID3D12Device::CopyDescriptors](https://learn.microsoft.com/en-us/windows/win32/api/d3d12/nf-d3d12-id3d12device-copydescriptors)
+- [ID3D12Device::CopyDescriptorsSimple](https://learn.microsoft.com/en-us/windows/win32/api/d3d12/nf-d3d12-id3d12device-copydescriptorssimple)
+- [ID3D12GraphicsCommandList::SetDescriptorHeaps](https://learn.microsoft.com/en-us/windows/win32/api/d3d12/nf-d3d12-id3d12graphicscommandlist-setdescriptorheaps)
+- [Creating Descriptor Heaps](https://learn.microsoft.com/en-us/windows/win32/direct3d12/creating-descriptor-heaps)
+
+### Descriptor API integration status — 2026-12-19
+
+The PR #5 successor extends existing SixEra D3D12 stand-in methods for mapped SRV/UAV/RTV/DSV/sampler writes and CPU descriptor copies. API operations and generation publication share tracker access transactions; multi-range copies preserve independent source/destination segmentation and reject overlapping source/destination slot sets before native execution. The tracker stores resource ownership/version metadata, not opaque descriptor memory bytes. Full descriptor mirror population, CBV support if independently verified, direct title-memory write-watch, root-table capture and queue/fence retirement remain unimplemented. No OpenEra backport is implied.
+
+### Descriptor API integration checkpoint — 2026-12-19
+
+PR #5 at `b4fb617c3586d78b19f661a7f8830af18f6770f2` now tracks native heap lifetime and mapped API descriptor writes/copies through existing SixEra stand-in entry points. Native writes/copies are serialized with metadata publication; the tracker records generation and resource lifetime metadata without inspecting descriptor bytes. CPU copy range expansion follows the documented D3D12 contract and rejects overlapping source/destination ranges. Exact-head [workflow #50548904528](https://github.com/HelaFaye/SixEra/actions/runs/50548904528) is in_progress/pending. Build and test (MSVC + Core Check): completed/failure; Build and test (Clang-CL): in_progress; clang-format and clang-tidy: completed/failure; Compatibility docs: completed/success CBV remains explicitly unaudited/unmapped in the observed console slot table; direct title-memory writes and full root-table semantics remain separate evidence-driven gates. No OpenEra backport is implied.
