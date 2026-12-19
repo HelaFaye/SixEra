@@ -1617,6 +1617,7 @@ std::optional<BoundDescriptorTable> ResolveDescriptorTable(const RootParameterLa
         BoundDescriptorTable table{};
         table.Heap = heap;
         table.Ranges.reserve(parameter.Ranges.size());
+        std::vector<DescriptorHeapRange> staticRanges;
         for (const DescriptorTableRangeLayout& range : parameter.Ranges)
         {
             const uint64_t first = baseSlot + range.Offset;
@@ -1636,26 +1637,42 @@ std::optional<BoundDescriptorTable> ResolveDescriptorTable(const RootParameterLa
             slotRange.Flags = range.Flags;
             if ((range.Flags & D3D12_DESCRIPTOR_RANGE_FLAG_DESCRIPTORS_VOLATILE) == 0)
             {
-                auto initial = heap->SnapshotRange(slotRange.FirstSlot, slotRange.Count);
-                if (!initial)
-                {
-                    return std::nullopt;
-                }
-                slotRange.InitialGenerations.reserve(initial->size());
-                for (const DescriptorSlotSnapshot& snapshot : *initial)
-                {
-                    if (!snapshot.Valid)
-                    {
-                        return std::nullopt;
-                    }
-                    slotRange.InitialGenerations.push_back(snapshot.Generation);
-                }
+                staticRanges.push_back(
+                    DescriptorHeapRange{heap, slotRange.FirstSlot, slotRange.Count});
             }
             table.Ranges.push_back(std::move(slotRange));
         }
         if (table.Ranges.empty())
         {
             return std::nullopt;
+        }
+
+        if (!staticRanges.empty())
+        {
+            auto baseline = DescriptorHeapTracker::AcquireRanges(staticRanges);
+            if (!baseline)
+            {
+                return std::nullopt;
+            }
+            const auto snapshots = baseline->Slots();
+            size_t snapshotIndex = 0;
+            for (DescriptorTableSlotRange& range : table.Ranges)
+            {
+                if ((range.Flags & D3D12_DESCRIPTOR_RANGE_FLAG_DESCRIPTORS_VOLATILE) != 0)
+                {
+                    continue;
+                }
+                range.InitialGenerations.reserve(range.Count);
+                for (uint32_t offset = 0; offset < range.Count; ++offset)
+                {
+                    const DescriptorSlotSnapshot& snapshot = snapshots[snapshotIndex++];
+                    if (!snapshot.Valid)
+                    {
+                        return std::nullopt;
+                    }
+                    range.InitialGenerations.push_back(snapshot.Generation);
+                }
+            }
         }
         return table;
     }
@@ -4997,8 +5014,8 @@ ListSetComputeRootDescriptorTable(const StandIn* self, UINT index, D3D12_GPU_DES
 {
     if (auto* const list = InnerAs<ID3D12GraphicsCommandList>(self))
     {
-        list->SetComputeRootDescriptorTable(index, handle);
         NoteRootAddress(self, true, index, handle.ptr);
+        list->SetComputeRootDescriptorTable(index, handle);
     }
 }
 
@@ -5873,8 +5890,8 @@ ListSetGraphicsRootDescriptorTable(const StandIn* self, UINT index, D3D12_GPU_DE
 {
     if (auto* const list = InnerAs<ID3D12GraphicsCommandList>(self))
     {
-        list->SetGraphicsRootDescriptorTable(index, handle);
         NoteRootAddress(self, false, index, handle.ptr);
+        list->SetGraphicsRootDescriptorTable(index, handle);
     }
 }
 
