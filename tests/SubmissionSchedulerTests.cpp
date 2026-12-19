@@ -5,6 +5,7 @@
 #include <stdexcept>
 #include <string>
 #include <thread>
+#include <utility>
 #include <vector>
 
 #include <catch2/catch_test_macros.hpp>
@@ -181,10 +182,13 @@ TEST_CASE("Submission scheduler propagates preparation failures and cancels late
     SubmissionScheduler scheduler(TestOptions(1, 4, 64));
     std::atomic<uint32_t> submitted = 0;
     std::atomic<uint32_t> cancelled = 0;
+    std::promise<void> releaseFailure;
+    const auto releaseFailureFuture = releaseFailure.get_future().share();
 
     const auto failed = scheduler.Enqueue(
-        8, [](std::stop_token) -> SubmissionScheduler::PreparedSubmission
+        8, [&](std::stop_token) -> SubmissionScheduler::PreparedSubmission
         {
+            releaseFailureFuture.wait();
             throw std::runtime_error("synthetic prepare failure");
         });
     REQUIRE(failed);
@@ -198,6 +202,7 @@ TEST_CASE("Submission scheduler propagates preparation failures and cancels late
             return submission;
         });
     REQUIRE(later);
+    releaseFailure.set_value();
 
     CHECK(scheduler.Wait(*failed) == SubmissionScheduler::WaitResult::Failed);
     CHECK(scheduler.Wait(*later) == SubmissionScheduler::WaitResult::Cancelled);
