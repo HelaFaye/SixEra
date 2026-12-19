@@ -17,7 +17,7 @@ namespace
 DescriptorHeapInfo HeapInfo(uint32_t logical = 8, uint32_t native = 8, uint32_t reserved = 0,
                             uint32_t type = 0) noexcept
 {
-    return DescriptorHeapInfo{.Id = 7,
+    return DescriptorHeapInfo{.Id = 0,
                               .LifetimeGeneration = 1,
                               .Type = type,
                               .Flags = 0,
@@ -52,9 +52,10 @@ TEST_CASE("Descriptor heap tracker advances generations and leases old resource 
     auto heap = std::make_shared<DescriptorHeapTracker>(HeapInfo());
     auto resource = std::make_shared<uint64_t>(0x1234);
     std::weak_ptr<uint64_t> weak = resource;
-    const std::array<DescriptorResourceRef, 1> refs{resource};
+    std::array<DescriptorResourceRef, 1> refs{resource};
 
     REQUIRE(heap->Write(2, refs));
+    refs[0].reset();
     const std::array<uint32_t, 1> slots{2};
     auto lease = heap->Acquire(slots);
     REQUIRE(lease);
@@ -77,6 +78,7 @@ TEST_CASE("Descriptor heap tracker copies metadata only for valid non-overlappin
 {
     auto source = std::make_shared<DescriptorHeapTracker>(HeapInfo(8, 8, 0, 0));
     auto destination = std::make_shared<DescriptorHeapTracker>(HeapInfo(8, 8, 0, 0));
+    CHECK(source->Info().Id != destination->Info().Id);
     auto resource = std::make_shared<uint64_t>(0x5678);
     const std::array<DescriptorResourceRef, 1> refs{resource};
     REQUIRE(source->Write(1, refs));
@@ -102,13 +104,18 @@ TEST_CASE("Descriptor heap tracker retains dirty marks across concurrent writers
     constexpr uint32_t kWritesPerSlot = 64;
     auto heap = std::make_shared<DescriptorHeapTracker>(HeapInfo(kSlots, kSlots));
     std::atomic<bool> failed{false};
+    std::vector<std::atomic<bool>> observed(kSlots);
+    for (auto& slot : observed)
+    {
+        slot.store(false, std::memory_order_relaxed);
+    }
     std::vector<std::thread> writers;
     writers.reserve(kWriters);
 
     for (uint32_t worker = 0; worker < kWriters; ++worker)
     {
         writers.emplace_back(
-            [heap, worker, &failed]
+            [heap, worker, &failed, &observed]
             {
                 for (uint32_t slot = worker; slot < kSlots; slot += kWriters)
                 {
@@ -120,7 +127,11 @@ TEST_CASE("Descriptor heap tracker retains dirty marks across concurrent writers
                         }
                         if ((write % 8) == 0)
                         {
-                            static_cast<void>(heap->TakeDirty());
+                            const auto dirty = heap->TakeDirty();
+                            for (const auto& entry : dirty)
+                            {
+                                observed[entry.Slot].store(true, std::memory_order_relaxed);
+                            }
                         }
                     }
                 }
@@ -131,9 +142,16 @@ TEST_CASE("Descriptor heap tracker retains dirty marks across concurrent writers
         writer.join();
     }
 
-    CHECK_FALSE(failed.load(std::memory_order_relaxed));
     const auto final = heap->TakeDirty();
-    CHECK(final.size() == kSlots);
+    for (const auto& entry : final)
+    {
+        observed[entry.Slot].store(true, std::memory_order_relaxed);
+    }
+    CHECK_FALSE(failed.load(std::memory_order_relaxed));
+    for (const auto& slot : observed)
+    {
+        CHECK(slot.load(std::memory_order_relaxed));
+    }
     const auto all = heap->SnapshotRange(0, kSlots);
     REQUIRE(all);
     for (const auto& slot : *all)
