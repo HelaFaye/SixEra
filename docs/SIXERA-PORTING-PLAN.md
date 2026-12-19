@@ -129,3 +129,7 @@ Successor PR #5 is at `b4fb617c3586d78b19f661a7f8830af18f6770f2`. Native heap li
 ### Descriptor runtime checkpoint — c98b0c860a7763d7b826af8f83736b3cfbf55bdc
 
 PR #5 has connected the tracker to native heap lifetime, mapped API descriptor writes and CPU descriptor copies. [Workflow #50549303123](https://github.com/HelaFaye/SixEra/actions/runs/50549303123) in_progress/pending; Build and test (MSVC + Core Check)=in_progress/pending; Build and test (Clang-CL)=in_progress/pending; clang-format and clang-tidy=in_progress/pending; Compatibility docs=completed/success. This is not full descriptor mirror parity. Root-signature/table-range resolution, opaque mirror population/versioning, direct title-memory write-watch, and queue/fence retirement remain mandatory gates. See the latest progress checkpoint in `docs/SIXERA-PORTING-PROGRESS.md`.
+
+### Descriptor implementation update — e0c616a826c1e5b47bec58563795fb406bb111f6
+
+The native heap/write/copy integration is in draft PR #5 and has the exact CI state: No exact-head workflow run is visible yet. The implementation now rejects overlapping heap-range registrations and limits ViewTargets metadata copying to RTV/DSV. It remains incomplete pending root-signature/table capture, mirror descriptor storage/versioning, title-memory write-watch and E2 queue/fence retirement.

@@ -127,3 +127,7 @@ At successor head `b4fb617c3586d78b19f661a7f8830af18f6770f2`, the current descri
 ### Descriptor runtime status — c98b0c860a7763d7b826af8f83736b3cfbf55bdc
 
 The current PR #5 implementation integrates tracked native heap lifetime, mapped API writes and CPU descriptor copies into the existing D3D12 stand-in methods. Per-heap transactions serialize native operations with dirty/generation publication; multi-heap copy transactions lock their participants in stable order. [Workflow #50549303123](https://github.com/HelaFaye/SixEra/actions/runs/50549303123) in_progress/pending; Build and test (MSVC + Core Check)=in_progress/pending; Build and test (Clang-CL)=in_progress/pending; clang-format and clang-tidy=in_progress/pending; Compatibility docs=completed/success. The root-signature/table, actual opaque mirror and queue/fence-retirement stages remain unimplemented.
+
+### Descriptor implementation update — e0c616a826c1e5b47bec58563795fb406bb111f6
+
+PR #5 integrates native heap lifetime, mapped API writes and CPU descriptor copies into the existing `ConsoleDevice.cpp` path. Heap-range registration rejects overlap/overflow; native writes/copies execute in tracker transactions; multi-heap copy batches lock participants in stable order; RTV/DSV metadata is propagated separately from other heap types. No exact-head workflow run is visible yet. Root-table semantics, actual mirror population and queue/fence lease association remain unimplemented.

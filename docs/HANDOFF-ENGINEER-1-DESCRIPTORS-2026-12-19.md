@@ -154,3 +154,9 @@ Do not consider this the complete mirror path. Next owned stage: parse public ro
 The successor contains native heap lifetime tracking, mapped SRV/UAV/RTV/DSV/sampler API write tracking, CPU ranged/simple copy tracking, transactional tracker publication, fail-closed partial-copy handling, and ViewTargets propagation for RTV/DSV copies. [Workflow #50549303123](https://github.com/HelaFaye/SixEra/actions/runs/50549303123) in_progress/pending; Build and test (MSVC + Core Check)=in_progress/pending; Build and test (Clang-CL)=in_progress/pending; clang-format and clang-tidy=in_progress/pending; Compatibility docs=completed/success.
 
 Continue with public root-signature deserialization (including v1.0/v1.1 ranges and descriptor volatility flags), command-list binding capture and pre-submit lease preparation. The actual mirror heap population and direct title-memory descriptor write-watch remain incomplete. Do not edit queue scheduler files; agree with Engineer 2 on the fence-retirement interface first.
+
+### Latest code and CI checkpoint — e0c616a826c1e5b47bec58563795fb406bb111f6
+
+The current branch includes non-overlapping title descriptor-range registration and RTV/DSV-only `ViewTargets` propagation in addition to heap/write/copy transaction integration. Exact-head CI: No exact-head workflow run is visible yet.
+
+Proceed next with root-signature v1.0/v1.1 table-layout parsing from the public root-signature serialization, capturing bound heaps and graphics/compute table handles in the existing command-list state, and an explicit pre-submit lease-preparation method. Keep queue/fence invocation and retirement with Engineer 2; do not modify shared scheduler files before agreeing on the API.

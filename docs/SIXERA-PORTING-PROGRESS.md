@@ -182,3 +182,11 @@ Only changes independently compliant with OpenEra's original `CONTRIBUTING.md` m
 - Still outstanding before descriptor parity: parse and retain public root-signature descriptor table layouts and static/volatile flags; capture graphics/compute root table bindings and bound heap identities; materialize/version the native mirror descriptors; directly observe title-memory descriptor stores with an evidence-based write-watch; define and integrate E2's pre-submit move-only lease/fence association, multi-queue retirement and failed-signal/device-removal quarantine; add Windows D3D12 integration tests.
 - No GTA VI run, GPU hardware test, performance measurement or compatibility claim is made.
 
+<!-- descriptor-runtime-update:e0c616a826c1e5b47bec58563795fb406bb111f6 -->
+## Descriptor implementation update — e0c616a826c1e5b47bec58563795fb406bb111f6
+
+PR #5 remains a draft successor to PR #3. Native descriptor heap creation/lifetime now retains the actual COM heap and title allocation through lease ownership. The existing ConsoleDevice API-write methods for SRV/UAV/RTV/DSV/sampler update tracked generations and resource references. CPU simple/ranged copies expand source/destination ranges independently, apply null-size-array defaults, validate totals and heap semantics, reject overlapping source/destination and duplicate destinations, and fail closed if only part of the operation is tracked. Native write/copy calls execute under tracker access transactions; multi-heap batches lock participants in stable order. Descriptor range registration rejects address overlap/overflow. RTV/DSV copy metadata is propagated through `ViewTargets`; other descriptor heap types do not touch that table.
+
+Exact-head CI: No exact-head workflow run is visible yet.
+
+Outstanding: public root-signature deserialization and descriptor-table range/flag capture; graphics/compute root-table binding capture and GPU-handle resolution; native opaque mirror population/versioning; direct title-memory descriptor write-watch; submission-lease association with Engineer 2's queue/fence scheduler; multi-queue retirement/device-removal quarantine; Windows D3D12 integration tests. CBV is not mapped in the existing console stand-in table and no undocumented slot has been added. No GTA VI runtime or performance result is claimed.
