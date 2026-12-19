@@ -122,7 +122,7 @@ These work packages are separate from OpenEra. The OpenEra main policy and sourc
 |---|---|---|---|
 | [SixEra #1](https://github.com/HelaFaye/SixEra/pull/1) | integration/victory-full-port-20261219 / `1a6170b34add5c65ccaa0e028c467a1f6682b8e7` | OpenEra source import, policy, source pin, full parity plan and delegated handoffs | Exact-head CI [#50536613267](https://github.com/HelaFaye/SixEra/actions/runs/50536613267) passed all four jobs. No full VIctory runtime port in this PR. |
 | [SixEra #2](https://github.com/HelaFaye/SixEra/pull/2) | feat/descriptor-dirty-set-20261219 / 554a9948f2740594c6e01b689a8be1b2d314e88f | Atomic descriptor dirty-slot set | Run 50532841793 passed all four CI jobs. |
-| [SixEra #4](https://github.com/HelaFaye/SixEra/pull/4) | `feat/async-command-submit-20261219` / `f5805d0f3e2ad1e6b7b5a2ace681ebe3547d5993` | Bounded worker-preparation and FIFO submit primitive with tests | Draft; exact-head checks absent. Last available run `#50545144978` on older `da88a76` failed builds and clang-format; compatibility docs passed. PR is dirty against integration (32 ahead/4 behind). Not a D3D12 queue adapter or completed runtime integration. |
+| [SixEra #4](https://github.com/HelaFaye/SixEra/pull/4) | `feat/async-command-submit-20261219` / `1dcddd82875c3c7aba4437d9291e028d0cebd4b4` | Bounded worker-preparation and FIFO submit primitive with tests | Draft; exact-head checks absent. Last available run `#50545144978` on older `da88a76` failed builds and clang-format; compatibility docs passed. PR is dirty against integration (34 ahead/5 behind). No D3D12 queue/fence runtime. |
 | [SixEra #3](https://github.com/HelaFaye/SixEra/pull/3) | feat/descriptor-record-table-20261219 / 3495633fc40acd235141db044571499626d8696d | Generation-keyed descriptor records and striped locks | Base for draft PR #5; descriptor implementation remains separate. |
 
 ## Blockers and acceptance gates
@@ -137,9 +137,9 @@ The port is incomplete until every VIctory source module, API, command, title-sp
 
 ## Descriptor and scheduler validation refresh — 2026-12-19
 
-| PR | Exact branch/head | Current scope | Verified status |
+| PR | Exact branch/head | Scope | Verified state |
 |---|---|---|---|
-| [SixEra #4](https://github.com/HelaFaye/SixEra/pull/4) | `feat/async-command-submit-20261219` / `f5805d0f3e2ad1e6b7b5a2ace681ebe3547d5993` | Bounded worker-preparation and FIFO ordered submit primitive | Draft; exact-head CI absent; integration diverged 32 ahead / 4 behind; GitHub reports dirty merge state. No descriptor lease or fence integration. |
-| [SixEra #5](https://github.com/HelaFaye/SixEra/pull/5) | `feat/descriptor-mirror-runtime-20261219` / `de7ed94131d8d6343902f9470ada7e40f7aef895` | Native tracked heap/write/simple and segmented copies, explicit-slot lease primitive | Draft; exact-head run [#50548387591](https://github.com/HelaFaye/SixEra/actions/runs/50548387591) failed MSVC, Clang-CL and clang-format; compatibility docs passed, tests/clang-tidy skipped. Command-list lease acquisition and queue/fence retirement absent. |
+| [SixEra #4](https://github.com/HelaFaye/SixEra/pull/4) | `feat/async-command-submit-20261219` / `1dcddd82875c3c7aba4437d9291e028d0cebd4b4` | Bounded worker-preparation and FIFO ordered-submit primitive | Draft; no exact-head checks. Integration drift is 34 ahead / 5 behind, dirty merge state. Not descriptor/fence integrated. |
+| [SixEra #5](https://github.com/HelaFaye/SixEra/pull/5) | `feat/descriptor-mirror-runtime-20261219` / `b4fb617c3586d78b19f661a7f8830af18f6770f2` | Native descriptor heap/write/simple and segmented copy tracking; explicit-slot lease primitive | Draft; exact-head run [#50548904528](https://github.com/HelaFaye/SixEra/actions/runs/50548904528) in progress: compatibility docs passed, clang-format failed, MSVC/Clang-CL builds still running; tests/clang-tidy not yet run. |
 
-PR #5 now rejects partially tracked descriptor copies and malformed tracked handles, but still does not connect descriptor leases to command-list submission. The Engineer 2 handoff records the exact compiler/style diagnostics and adapter contract.
+PR #5's `fb1394a` compile correction is being evaluated at the current head. Command-list lease acquisition, CBV coverage, root-table resolution and queue/fence retirement remain unimplemented.
