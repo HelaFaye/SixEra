@@ -1,0 +1,138 @@
+#pragma once
+
+#include <atomic>
+#include <cstddef>
+#include <cstdint>
+#include <memory>
+#include <optional>
+#include <span>
+#include <vector>
+
+#include "Graphics/DescriptorDirtySet.h"
+#include "Graphics/DescriptorRecordTable.h"
+
+namespace OpenEra::Graphics
+{
+using DescriptorResourceRef = std::shared_ptr<const void>;
+
+struct DescriptorHeapInfo
+{
+    uint64_t Id = 0;
+    uint64_t LifetimeGeneration = 1;
+    uint32_t Type = 0;
+    uint32_t Flags = 0;
+    uint32_t Increment = 0;
+    uint32_t LogicalCapacity = 0;
+    uint32_t NativeCapacity = 0;
+    uint32_t ReservedCapacity = 0;
+    uint64_t CpuStart = 0;
+    uint64_t GpuStart = 0;
+
+    [[nodiscard]] uint32_t UsableCapacity() const noexcept;
+};
+
+struct DescriptorSlotSnapshot
+{
+    uint32_t Slot = 0;
+    uint64_t Generation = 0;
+    bool Valid = false;
+    std::vector<DescriptorResourceRef> Resources;
+};
+
+class DescriptorHeapTracker;
+
+// A move-only set of heap and resource references for one command submission.
+// The submission scheduler must retain it until every relevant queue fence completes.
+class DescriptorSubmissionLease
+{
+public:
+    DescriptorSubmissionLease() = default;
+    DescriptorSubmissionLease(const DescriptorSubmissionLease&) = delete;
+    DescriptorSubmissionLease& operator=(const DescriptorSubmissionLease&) = delete;
+    DescriptorSubmissionLease(DescriptorSubmissionLease&&) noexcept = default;
+    DescriptorSubmissionLease& operator=(DescriptorSubmissionLease&&) noexcept = default;
+    ~DescriptorSubmissionLease() = default;
+
+    [[nodiscard]] bool Empty() const noexcept { return m_heaps.empty(); }
+    [[nodiscard]] size_t HeapCount() const noexcept { return m_heaps.size(); }
+    [[nodiscard]] size_t SlotCount() const noexcept { return m_slots.size(); }
+    [[nodiscard]] std::span<const DescriptorSlotSnapshot> Slots() const noexcept { return m_slots; }
+
+    // Combines leases for a batch. On allocation failure neither input is consumed.
+    [[nodiscard]] bool Merge(DescriptorSubmissionLease&& other) noexcept;
+
+private:
+    friend class DescriptorHeapTracker;
+    std::vector<std::shared_ptr<const DescriptorHeapTracker>> m_heaps;
+    std::vector<DescriptorSlotSnapshot> m_slots;
+};
+
+class DescriptorHeapTracker : public std::enable_shared_from_this<DescriptorHeapTracker>
+{
+public:
+    explicit DescriptorHeapTracker(DescriptorHeapInfo info, std::shared_ptr<const void> heapOwner = {});
+
+    DescriptorHeapTracker(const DescriptorHeapTracker&) = delete;
+    DescriptorHeapTracker& operator=(const DescriptorHeapTracker&) = delete;
+    DescriptorHeapTracker(DescriptorHeapTracker&&) = delete;
+    DescriptorHeapTracker& operator=(DescriptorHeapTracker&&) = delete;
+    ~DescriptorHeapTracker() = default;
+
+    [[nodiscard]] const DescriptorHeapInfo& Info() const noexcept { return m_info; }
+    [[nodiscard]] uint32_t Size() const noexcept { return m_info.UsableCapacity(); }
+    [[nodiscard]] bool IsClosed() const noexcept { return m_closed; }
+    [[nodiscard]] bool IsPoisoned() const noexcept { return m_poisoned; }
+
+    // A successful write publishes a new slot generation and marks the slot dirty.
+    // Resource references are opaque lifetime tokens; descriptor bytes are never inspected.
+    [[nodiscard]] bool Write(uint32_t slot, std::span<const DescriptorResourceRef> resources = {}) noexcept;
+    [[nodiscard]] bool Invalidate(uint32_t slot) noexcept;
+
+    // Copies tracker metadata for one valid, non-overlapping CPU descriptor range.
+    // The native D3D12 copy must be performed separately by the caller.
+    [[nodiscard]] bool CopyFrom(const DescriptorHeapTracker& source, uint32_t sourceStart,
+                                uint32_t destinationStart, uint32_t count) noexcept;
+
+    // Captures the state of a range. Invalid/unallocated slots are included as invalid
+    // snapshots for copy propagation; out-of-range requests fail.
+    [[nodiscard]] std::optional<std::vector<DescriptorSlotSnapshot>> SnapshotRange(uint32_t start,
+                                                                                     uint32_t count) const noexcept;
+
+    // Prepares a submission lease for explicit slots. Any invalid/unallocated slot
+    // fails closed; the lease retains the heap owner and each slot's resource version.
+    [[nodiscard]] std::optional<DescriptorSubmissionLease> Acquire(std::span<const uint32_t> slots) const noexcept;
+
+    // Drains dirty marks and returns the corresponding current slot versions.
+    // Concurrent writes racing the drain remain dirty for this call or the next one.
+    [[nodiscard]] std::vector<DescriptorSlotSnapshot> TakeDirty() noexcept;
+
+    // Prevents new writes/snapshots. Existing leases keep the heap owner and old
+    // resource versions alive until the scheduler releases them after fence completion.
+    void Close() noexcept;
+
+    // Used when metadata cannot be kept coherent with a native descriptor operation.
+    // A poisoned heap cannot produce new submission leases.
+    void Poison() noexcept;
+
+private:
+    struct Slot
+    {
+        uint64_t Generation = 0;
+        bool Valid = false;
+        std::vector<DescriptorResourceRef> Resources;
+    };
+
+    [[nodiscard]] std::optional<DescriptorSlotSnapshot> SnapshotOne(uint32_t slot,
+                                                                      bool allowInvalid) const noexcept;
+    [[nodiscard]] bool Publish(uint32_t slot, bool valid,
+                               std::vector<DescriptorResourceRef>&& resources) noexcept;
+
+    DescriptorHeapInfo m_info;
+    std::shared_ptr<const void> m_heapOwner;
+    DescriptorDirtySet m_dirty;
+    mutable DescriptorRecordTable m_records;
+    std::vector<Slot> m_slots;
+    std::atomic<bool> m_closed{false};
+    std::atomic<bool> m_poisoned{false};
+};
+} // namespace OpenEra::Graphics

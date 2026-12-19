@@ -1,0 +1,326 @@
+#include "Graphics/DescriptorHeapTracker.h"
+
+#include <algorithm>
+#include <iterator>
+#include <limits>
+#include <utility>
+
+namespace OpenEra::Graphics
+{
+namespace
+{
+uint64_t NextDescriptorHeapId() noexcept
+{
+    static std::atomic<uint64_t> next{1};
+    uint64_t value = next.load(std::memory_order_relaxed);
+    while (value != 0 && value != std::numeric_limits<uint64_t>::max())
+    {
+        if (next.compare_exchange_weak(value, value + 1, std::memory_order_relaxed))
+        {
+            return value;
+        }
+    }
+    return 0; // Exhausted: callers fail closed rather than reusing an identity.
+}
+} // namespace
+
+uint32_t DescriptorHeapInfo::UsableCapacity() const noexcept
+{
+    const uint32_t backed = NativeCapacity > ReservedCapacity ? NativeCapacity - ReservedCapacity : 0;
+    return std::min(LogicalCapacity, backed);
+}
+
+bool DescriptorSubmissionLease::Merge(DescriptorSubmissionLease&& other) noexcept
+{
+    try
+    {
+        m_heaps.reserve(m_heaps.size() + other.m_heaps.size());
+        m_slots.reserve(m_slots.size() + other.m_slots.size());
+        m_heaps.insert(m_heaps.end(), std::make_move_iterator(other.m_heaps.begin()),
+                       std::make_move_iterator(other.m_heaps.end()));
+        m_slots.insert(m_slots.end(), std::make_move_iterator(other.m_slots.begin()),
+                       std::make_move_iterator(other.m_slots.end()));
+        other.m_heaps.clear();
+        other.m_slots.clear();
+        return true;
+    }
+    catch (...)
+    {
+        return false;
+    }
+}
+
+DescriptorHeapTracker::DescriptorHeapTracker(DescriptorHeapInfo info, std::shared_ptr<const void> heapOwner)
+    : m_info(std::move(info))
+    , m_heapOwner(std::move(heapOwner))
+    , m_dirty(m_info.UsableCapacity())
+    , m_records(m_info.UsableCapacity())
+    , m_slots(m_info.UsableCapacity())
+{
+    if (m_info.Id == 0)
+    {
+        m_info.Id = NextDescriptorHeapId();
+    }
+    if (m_info.LifetimeGeneration == 0)
+    {
+        m_info.LifetimeGeneration = 1;
+    }
+    if (m_info.Id == 0 || m_info.Increment == 0 || m_info.UsableCapacity() > m_slots.max_size())
+    {
+        m_closed.store(true, std::memory_order_relaxed);
+        m_poisoned.store(true, std::memory_order_relaxed);
+    }
+}
+
+bool DescriptorHeapTracker::Write(uint32_t slot, std::span<const DescriptorResourceRef> resources) noexcept
+{
+    if (slot >= Size() || m_closed.load(std::memory_order_acquire) || m_poisoned.load(std::memory_order_acquire))
+    {
+        return false;
+    }
+
+    std::vector<DescriptorResourceRef> prepared;
+    try
+    {
+        prepared.assign(resources.begin(), resources.end());
+    }
+    catch (...)
+    {
+        Poison();
+        return false;
+    }
+    return Publish(slot, true, std::move(prepared));
+}
+
+bool DescriptorHeapTracker::Invalidate(uint32_t slot) noexcept
+{
+    if (slot >= Size() || m_closed.load(std::memory_order_acquire) || m_poisoned.load(std::memory_order_acquire))
+    {
+        return false;
+    }
+    return Publish(slot, false, {});
+}
+
+bool DescriptorHeapTracker::Publish(uint32_t slot, bool valid,
+                                    std::vector<DescriptorResourceRef>&& resources) noexcept
+{
+    auto guard = m_records.Lock(slot);
+    if (!guard)
+    {
+        return false;
+    }
+
+    Slot& record = m_slots.at(slot);
+    const uint64_t current = guard->Get();
+    if (record.Generation != current || current == std::numeric_limits<uint64_t>::max())
+    {
+        Poison();
+        return false;
+    }
+
+    const uint64_t next = current + 1;
+    record.Resources = std::move(resources);
+    record.Valid = valid;
+    record.Generation = next;
+    guard->Set(next);
+
+    // The record is published under its slot guard before its dirty bit is set.
+    // A drain racing this mark either sees the completed record now or the mark next time.
+    if (!m_dirty.Mark(slot))
+    {
+        Poison();
+        return false;
+    }
+    return true;
+}
+
+std::optional<DescriptorSlotSnapshot> DescriptorHeapTracker::SnapshotOne(uint32_t slot,
+                                                                          bool allowInvalid) const noexcept
+{
+    if (slot >= Size() || m_poisoned.load(std::memory_order_acquire))
+    {
+        return std::nullopt;
+    }
+
+    auto guard = const_cast<DescriptorRecordTable&>(m_records).Lock(slot);
+    if (!guard)
+    {
+        return std::nullopt;
+    }
+
+    const Slot& record = m_slots.at(slot);
+    const uint64_t generation = guard->Get();
+    if (record.Generation != generation || (!allowInvalid && !record.Valid))
+    {
+        return std::nullopt;
+    }
+
+    try
+    {
+        return DescriptorSlotSnapshot{.Slot = slot,
+                                       .Generation = generation,
+                                       .Valid = record.Valid,
+                                       .Resources = record.Resources};
+    }
+    catch (...)
+    {
+        return std::nullopt;
+    }
+}
+
+std::optional<std::vector<DescriptorSlotSnapshot>>
+DescriptorHeapTracker::SnapshotRange(uint32_t start, uint32_t count) const noexcept
+{
+    if (m_closed.load(std::memory_order_acquire) || m_poisoned.load(std::memory_order_acquire) ||
+        start > Size() || count > Size() - start)
+    {
+        return std::nullopt;
+    }
+
+    std::vector<DescriptorSlotSnapshot> snapshots;
+    try
+    {
+        snapshots.reserve(count);
+        for (uint32_t offset = 0; offset < count; ++offset)
+        {
+            auto snapshot = SnapshotOne(start + offset, true);
+            if (!snapshot)
+            {
+                return std::nullopt;
+            }
+            snapshots.push_back(std::move(*snapshot));
+        }
+    }
+    catch (...)
+    {
+        return std::nullopt;
+    }
+    return snapshots;
+}
+
+bool DescriptorHeapTracker::CopyFrom(const DescriptorHeapTracker& source, uint32_t sourceStart,
+                                      uint32_t destinationStart, uint32_t count) noexcept
+{
+    if (m_closed.load(std::memory_order_acquire) || m_poisoned.load(std::memory_order_acquire) ||
+        source.m_closed.load(std::memory_order_acquire) || source.m_poisoned.load(std::memory_order_acquire) ||
+        m_info.Type != source.m_info.Type || sourceStart > source.Size() || count > source.Size() - sourceStart ||
+        destinationStart > Size() || count > Size() - destinationStart)
+    {
+        return false;
+    }
+
+    if (this == &source && count != 0)
+    {
+        const uint64_t sourceEnd = static_cast<uint64_t>(sourceStart) + count;
+        const uint64_t destinationEnd = static_cast<uint64_t>(destinationStart) + count;
+        if (sourceStart < destinationEnd && destinationStart < sourceEnd)
+        {
+            return false;
+        }
+    }
+
+    auto snapshots = source.SnapshotRange(sourceStart, count);
+    if (!snapshots)
+    {
+        return false;
+    }
+
+    // Allocate all copies before publishing any destination slot. This keeps
+    // ordinary allocation failure from leaving a partially updated range.
+    std::vector<std::vector<DescriptorResourceRef>> prepared;
+    try
+    {
+        prepared.reserve(count);
+        for (const auto& snapshot : *snapshots)
+        {
+            prepared.push_back(snapshot.Resources);
+        }
+    }
+    catch (...)
+    {
+        Poison();
+        return false;
+    }
+
+    for (uint32_t offset = 0; offset < count; ++offset)
+    {
+        if (!Publish(destinationStart + offset, snapshots->at(offset).Valid, std::move(prepared[offset])))
+        {
+            Poison();
+            return false;
+        }
+    }
+    return true;
+}
+
+std::optional<DescriptorSubmissionLease> DescriptorHeapTracker::Acquire(std::span<const uint32_t> slots) const noexcept
+{
+    if (m_closed.load(std::memory_order_acquire) || m_poisoned.load(std::memory_order_acquire))
+    {
+        return std::nullopt;
+    }
+
+    DescriptorSubmissionLease lease;
+    try
+    {
+        lease.m_heaps.push_back(shared_from_this());
+        lease.m_slots.reserve(slots.size());
+        for (const uint32_t slot : slots)
+        {
+            auto snapshot = SnapshotOne(slot, false);
+            if (!snapshot)
+            {
+                return std::nullopt;
+            }
+            lease.m_slots.push_back(std::move(*snapshot));
+        }
+    }
+    catch (...)
+    {
+        return std::nullopt;
+    }
+    return lease;
+}
+
+std::vector<DescriptorSlotSnapshot> DescriptorHeapTracker::TakeDirty() noexcept
+{
+    std::vector<DescriptorSlotSnapshot> snapshots;
+    if (m_poisoned.load(std::memory_order_acquire))
+    {
+        return snapshots;
+    }
+
+    try
+    {
+        const auto dirty = m_dirty.Take();
+        snapshots.reserve(dirty.size());
+        for (const uint32_t slot : dirty)
+        {
+            auto snapshot = SnapshotOne(slot, true);
+            if (!snapshot)
+            {
+                Poison();
+                snapshots.clear();
+                return snapshots;
+            }
+            snapshots.push_back(std::move(*snapshot));
+        }
+    }
+    catch (...)
+    {
+        Poison();
+        snapshots.clear();
+    }
+    return snapshots;
+}
+
+void DescriptorHeapTracker::Close() noexcept
+{
+    m_closed.store(true, std::memory_order_release);
+}
+
+void DescriptorHeapTracker::Poison() noexcept
+{
+    m_poisoned.store(true, std::memory_order_release);
+}
+} // namespace OpenEra::Graphics

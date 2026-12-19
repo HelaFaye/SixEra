@@ -1,0 +1,164 @@
+#include <array>
+#include <atomic>
+#include <cstdint>
+#include <memory>
+#include <thread>
+#include <vector>
+
+#include <catch2/catch_test_macros.hpp>
+
+#include "Graphics/DescriptorHeapTracker.h"
+
+using OpenEra::Graphics::DescriptorHeapInfo;
+using OpenEra::Graphics::DescriptorHeapTracker;
+using OpenEra::Graphics::DescriptorResourceRef;
+
+namespace
+{
+DescriptorHeapInfo HeapInfo(uint32_t logical = 8, uint32_t native = 8, uint32_t reserved = 0,
+                            uint32_t type = 0) noexcept
+{
+    return DescriptorHeapInfo{.Id = 7,
+                              .LifetimeGeneration = 1,
+                              .Type = type,
+                              .Flags = 0,
+                              .Increment = 32,
+                              .LogicalCapacity = logical,
+                              .NativeCapacity = native,
+                              .ReservedCapacity = reserved,
+                              .CpuStart = 0x1000,
+                              .GpuStart = 0x2000};
+}
+} // namespace
+
+TEST_CASE("Descriptor heap tracker uses actual backing capacity and reserved slots", "[graphics][descriptors]")
+{
+    auto heap = std::make_shared<DescriptorHeapTracker>(HeapInfo(8, 6, 2));
+    CHECK(heap->Size() == 4);
+    CHECK_FALSE(heap->Write(4));
+    CHECK_FALSE(heap->Invalidate(4));
+    CHECK(heap->Write(0));
+    CHECK(heap->Write(3));
+
+    const auto dirty = heap->TakeDirty();
+    REQUIRE(dirty.size() == 2);
+    CHECK(dirty[0].Slot == 0);
+    CHECK(dirty[1].Slot == 3);
+    CHECK(dirty[0].Valid);
+    CHECK(dirty[1].Valid);
+}
+
+TEST_CASE("Descriptor heap tracker advances generations and leases old resource versions", "[graphics][descriptors]")
+{
+    auto heap = std::make_shared<DescriptorHeapTracker>(HeapInfo());
+    auto resource = std::make_shared<uint64_t>(0x1234);
+    std::weak_ptr<uint64_t> weak = resource;
+    const std::array<DescriptorResourceRef, 1> refs{resource};
+
+    REQUIRE(heap->Write(2, refs));
+    const std::array<uint32_t, 1> slots{2};
+    auto lease = heap->Acquire(slots);
+    REQUIRE(lease);
+    REQUIRE(lease->SlotCount() == 1);
+    const uint64_t oldGeneration = lease->Slots().front().Generation;
+
+    REQUIRE(heap->Write(2));
+    const auto current = heap->SnapshotRange(2, 1);
+    REQUIRE(current);
+    CHECK(current->front().Generation > oldGeneration);
+    CHECK(current->front().Resources.empty());
+
+    resource.reset();
+    CHECK_FALSE(weak.expired());
+    lease.reset();
+    CHECK(weak.expired());
+}
+
+TEST_CASE("Descriptor heap tracker copies metadata only for valid non-overlapping ranges", "[graphics][descriptors]")
+{
+    auto source = std::make_shared<DescriptorHeapTracker>(HeapInfo(8, 8, 0, 0));
+    auto destination = std::make_shared<DescriptorHeapTracker>(HeapInfo(8, 8, 0, 0));
+    auto resource = std::make_shared<uint64_t>(0x5678);
+    const std::array<DescriptorResourceRef, 1> refs{resource};
+    REQUIRE(source->Write(1, refs));
+    REQUIRE(source->Write(2));
+
+    CHECK(destination->CopyFrom(*source, 1, 3, 2));
+    auto copied = destination->SnapshotRange(3, 2);
+    REQUIRE(copied);
+    CHECK(copied->at(0).Valid);
+    CHECK(copied->at(0).Resources.size() == 1);
+    CHECK(copied->at(1).Valid);
+    CHECK(copied->at(1).Resources.empty());
+
+    CHECK_FALSE(source->CopyFrom(*source, 1, 2, 2));
+    CHECK_FALSE(destination->CopyFrom(*source, 7, 0, 2));
+    CHECK_FALSE(destination->CopyFrom(*source, 0, 7, 2));
+}
+
+TEST_CASE("Descriptor heap tracker retains dirty marks across concurrent writers and drains", "[graphics][descriptors]")
+{
+    constexpr uint32_t kSlots = 512;
+    constexpr uint32_t kWriters = 8;
+    constexpr uint32_t kWritesPerSlot = 64;
+    auto heap = std::make_shared<DescriptorHeapTracker>(HeapInfo(kSlots, kSlots));
+    std::atomic<bool> failed{false};
+    std::vector<std::thread> writers;
+    writers.reserve(kWriters);
+
+    for (uint32_t worker = 0; worker < kWriters; ++worker)
+    {
+        writers.emplace_back([heap, worker, &failed]
+        {
+            for (uint32_t slot = worker; slot < kSlots; slot += kWriters)
+            {
+                for (uint32_t write = 0; write < kWritesPerSlot; ++write)
+                {
+                    if (!heap->Write(slot))
+                    {
+                        failed.store(true, std::memory_order_relaxed);
+                    }
+                    if ((write % 8) == 0)
+                    {
+                        static_cast<void>(heap->TakeDirty());
+                    }
+                }
+            }
+        });
+    }
+    for (auto& writer : writers)
+    {
+        writer.join();
+    }
+
+    CHECK_FALSE(failed.load(std::memory_order_relaxed));
+    const auto final = heap->TakeDirty();
+    CHECK(final.size() == kSlots);
+    const auto all = heap->SnapshotRange(0, kSlots);
+    REQUIRE(all);
+    for (const auto& slot : *all)
+    {
+        CHECK(slot.Valid);
+        CHECK(slot.Generation == kWritesPerSlot);
+    }
+}
+
+TEST_CASE("Descriptor submission lease prevents heap close from destroying captured state", "[graphics][descriptors]")
+{
+    auto owner = std::make_shared<uint64_t>(0xfeed);
+    std::weak_ptr<uint64_t> weak = owner;
+    auto heap = std::make_shared<DescriptorHeapTracker>(HeapInfo(), owner);
+    REQUIRE(heap->Write(0));
+    const std::array<uint32_t, 1> slots{0};
+    auto lease = heap->Acquire(slots);
+    REQUIRE(lease);
+
+    heap->Close();
+    CHECK(heap->IsClosed());
+    CHECK_FALSE(heap->Write(0));
+    heap.reset();
+    owner.reset();
+    CHECK_FALSE(weak.expired());
+    lease.reset();
+    CHECK(weak.expired());
+}

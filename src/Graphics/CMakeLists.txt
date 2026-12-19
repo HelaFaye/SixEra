@@ -9,6 +9,8 @@ add_library(OpenEraGraphics STATIC
     DescriptorDirtySet.cpp
     DescriptorRecordTable.h
     DescriptorRecordTable.cpp
+    DescriptorHeapTracker.h
+    DescriptorHeapTracker.cpp
     DxgiFactory.h
     DxgiFactory.cpp
     DxilContainer.h
