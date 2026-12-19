@@ -11,6 +11,7 @@
 #include <cstring>
 #include <format>
 #include <initializer_list>
+#include <map>
 #include <memory>
 #include <mutex>
 #include <optional>
@@ -567,6 +568,18 @@ struct RootSignatureLayout
     std::vector<RootParameterLayout> Parameters;
 };
 
+struct DescriptorTableSlotRange
+{
+    uint32_t FirstSlot = 0;
+    uint32_t Count = 0;
+};
+
+struct BoundDescriptorTable
+{
+    std::shared_ptr<DescriptorHeapTracker> Heap;
+    std::vector<DescriptorTableSlotRange> Ranges;
+};
+
 bool DescriptorHeapTypeForRange(D3D12_DESCRIPTOR_RANGE_TYPE type, D3D12_DESCRIPTOR_HEAP_TYPE& heapType) noexcept
 {
     switch (type)
@@ -718,6 +731,8 @@ struct ListBindings
     std::shared_ptr<const RootSignatureLayout> ComputeLayout;
     std::shared_ptr<DescriptorHeapTracker> ViewHeap;
     std::shared_ptr<DescriptorHeapTracker> SamplerHeap;
+    std::map<uint32_t, BoundDescriptorTable> GraphicsTables;
+    std::map<uint32_t, BoundDescriptorTable> ComputeTables;
     std::shared_ptr<const PipelineUserData> Pipeline;
     std::shared_ptr<const std::wstring> Label;        // The pipeline's.
     std::optional<D3D12_GPU_DESCRIPTOR_HANDLE> Views; // ShaderMemory's views in the bound view heap.
@@ -1394,6 +1409,8 @@ void ResetBindings(const StandIn* list, void* allocator, const void* pipeline) n
         bindings->ComputeLayout.reset();
         bindings->ViewHeap.reset();
         bindings->SamplerHeap.reset();
+        bindings->GraphicsTables.clear();
+        bindings->ComputeTables.clear();
         bindings->Views.reset();
         bindings->Targets = {};
         NotePipeline(*bindings, pipeline);
@@ -1421,6 +1438,7 @@ void NoteRootSignature(const StandIn* list, bool compute, const void* signature)
     if (ListBindings* const bindings = BindingsOf(list))
     {
         (compute ? bindings->Compute : bindings->Graphics).clear();
+        (compute ? bindings->ComputeTables : bindings->GraphicsTables).clear();
         const StandIn* const root = IsStandIn(signature) ? static_cast<const StandIn*>(signature) : nullptr;
         const std::optional<uint32_t> memory = root == nullptr ? std::nullopt : root->MemoryParameter;
         (compute ? bindings->ComputeMemory : bindings->GraphicsMemory) = memory;
@@ -1446,17 +1464,107 @@ void InvalidateRootTables(
     }
 }
 
+std::optional<BoundDescriptorTable> ResolveDescriptorTable(const RootParameterLayout& parameter,
+                                                                          uint64_t gpuHandle,
+                                                                          const std::shared_ptr<DescriptorHeapTracker>& heap) noexcept
+{
+    if (parameter.Type != D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE || !parameter.HeapType || heap == nullptr)
+    {
+        return std::nullopt;
+    }
+
+    const DescriptorHeapInfo& info = heap->Info();
+    if (info.Type != static_cast<uint32_t>(*parameter.HeapType) ||
+        (info.Flags & D3D12_DESCRIPTOR_HEAP_FLAG_SHADER_VISIBLE) == 0 || info.Increment == 0 ||
+        info.GpuStart == 0 || gpuHandle < info.GpuStart)
+    {
+        return std::nullopt;
+    }
+
+    const uint64_t byteOffset = gpuHandle - info.GpuStart;
+    if (byteOffset % info.Increment != 0)
+    {
+        return std::nullopt;
+    }
+    const uint64_t baseSlot = byteOffset / info.Increment;
+    const uint64_t capacity = heap->Size();
+    if (baseSlot >= capacity)
+    {
+        return std::nullopt;
+    }
+
+    try
+    {
+        BoundDescriptorTable table{};
+        table.Heap = heap;
+        table.Ranges.reserve(parameter.Ranges.size());
+        for (const DescriptorTableRangeLayout& range : parameter.Ranges)
+        {
+            const uint64_t first = baseSlot + range.Offset;
+            if (first >= capacity)
+            {
+                return std::nullopt;
+            }
+
+            const uint64_t count = range.NumDescriptors == UINT_MAX ? capacity - first : range.NumDescriptors;
+            if (count > capacity - first || first > UINT32_MAX || count > UINT32_MAX)
+            {
+                return std::nullopt;
+            }
+            table.Ranges.push_back(
+                DescriptorTableSlotRange{.FirstSlot = static_cast<uint32_t>(first), .Count = static_cast<uint32_t>(count)});
+        }
+        if (table.Ranges.empty())
+        {
+            return std::nullopt;
+        }
+        return table;
+    }
+    catch (...)
+    {
+        return std::nullopt;
+    }
+}
+
 void NoteRootAddress(const StandIn* list, bool compute, uint32_t parameter, uint64_t address) noexcept
 {
     try
     {
-        if (RootArguments* const arguments = ArgumentsOf(list, compute))
+        ListBindings* const bindings = BindingsOf(list);
+        RootArguments* const arguments = ArgumentsOf(list, compute);
+        if (bindings == nullptr || arguments == nullptr)
         {
-            (*arguments)[parameter].Address = address;
+            return;
         }
+
+        (*arguments)[parameter].Address = address;
+        const auto& layout = compute ? bindings->ComputeLayout : bindings->GraphicsLayout;
+        auto& tables = compute ? bindings->ComputeTables : bindings->GraphicsTables;
+        if (layout == nullptr || parameter >= layout->Parameters.size() ||
+            layout->Parameters[parameter].Type != D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE)
+        {
+            tables.erase(parameter);
+            return;
+        }
+
+        const RootParameterLayout& rootParameter = layout->Parameters[parameter];
+        const std::shared_ptr<DescriptorHeapTracker>& heap =
+            rootParameter.HeapType == D3D12_DESCRIPTOR_HEAP_TYPE_SAMPLER ? bindings->SamplerHeap : bindings->ViewHeap;
+        auto table = ResolveDescriptorTable(rootParameter, address, heap);
+        if (!table)
+        {
+            tables.erase(parameter);
+            Record("list::SetRootDescriptorTable", "GPU handle does not resolve to the declared shader-visible heap");
+            return;
+        }
+        tables.insert_or_assign(parameter, std::move(*table));
     }
-    catch (...) // NOLINT(bugprone-empty-catch): the user data then lacks it.
+    catch (...)
     {
+        if (ListBindings* const bindings = BindingsOf(list))
+        {
+            (compute ? bindings->ComputeTables : bindings->GraphicsTables).erase(parameter);
+        }
     }
 }
 
@@ -5601,6 +5709,8 @@ constexpr D3D12_RESOURCE_STATES DesktopState(D3D12_RESOURCE_STATES state) noexce
 
         InvalidateRootTables(bindings->Graphics, bindings->GraphicsLayout);
         InvalidateRootTables(bindings->Compute, bindings->ComputeLayout);
+        bindings->GraphicsTables.clear();
+        bindings->ComputeTables.clear();
     }
 }
 
