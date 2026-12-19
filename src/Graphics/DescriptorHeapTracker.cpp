@@ -245,13 +245,17 @@ bool DescriptorHeapTracker::CopyFrom(const DescriptorHeapTracker& source, uint32
         return false;
     }
 
-    for (uint32_t offset = 0; offset < count; ++offset)
+    auto preparedEntry = prepared.begin();
+    uint32_t offset = 0;
+    for (const auto& snapshot : *snapshots)
     {
-        if (!Publish(destinationStart + offset, snapshots->at(offset).Valid, std::move(prepared[offset])))
+        if (!Publish(destinationStart + offset, snapshot.Valid, std::move(*preparedEntry)))
         {
             Poison();
             return false;
         }
+        ++preparedEntry;
+        ++offset;
     }
     return true;
 }
