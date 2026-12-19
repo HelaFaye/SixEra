@@ -231,4 +231,3 @@ TEST_CASE("Descriptor batch copies reject overlap and repeated destinations befo
     CHECK_FALSE(DescriptorHeapTracker::CopyBatchWith(repeatedDestination, [&] { nativeCopyCalled = true; }));
     CHECK_FALSE(nativeCopyCalled);
 }
-

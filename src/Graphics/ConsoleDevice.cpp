@@ -232,11 +232,6 @@ public:
         return nullptr;
     }
 
-    [[nodiscard]] bool Owns(uint64_t handle)
-    {
-        return Owner(handle) != nullptr;
-    }
-
     // Resolves a CPU handle into a tracked heap slot. Unaligned, unbacked and
     // unknown handles fail closed; callers still forward native D3D12 handles
     // through ToDesktop when they are outside the title's translated ranges.
@@ -708,8 +703,7 @@ public:
     void CopyRange(D3D12_CPU_DESCRIPTOR_HANDLE source, D3D12_CPU_DESCRIPTOR_HANDLE destination, UINT count,
                    UINT increment) noexcept
     {
-        if (count == 0 || increment == 0 ||
-            static_cast<uint64_t>(count) * increment > UINT64_MAX - source.ptr ||
+        if (count == 0 || increment == 0 || static_cast<uint64_t>(count) * increment > UINT64_MAX - source.ptr ||
             static_cast<uint64_t>(count) * increment > UINT64_MAX - destination.ptr)
         {
             return;
@@ -2350,13 +2344,12 @@ DeviceCreateRenderTargetView(const StandIn* self, void* resource, const D3D12_RE
         }
         ID3D12Resource* const nativeResource = Unwrap<ID3D12Resource>(resource);
         TrackDescriptorWrite(handle, D3D12_DESCRIPTOR_HEAP_TYPE_RTV, {nativeResource},
-                             "device::CreateRenderTargetView",
-                             [&]
-                             {
-                                 device->CreateRenderTargetView(nativeResource, view ? &*view : nullptr, *desktop);
-                                 ViewTargets::Instance().Set(*desktop, nativeResource,
-                                                             view ? view->Format : DXGI_FORMAT_UNKNOWN);
-                             });
+                              "device::CreateRenderTargetView", [&]
+                              {
+                                  device->CreateRenderTargetView(nativeResource, view ? &*view : nullptr, *desktop);
+                                  ViewTargets::Instance().Set(*desktop, nativeResource,
+                                                              view ? view->Format : DXGI_FORMAT_UNKNOWN);
+                              });
     }
 }
 
@@ -2375,8 +2368,10 @@ DeviceCreateShaderResourceView(const StandIn* self, void* resource, const D3D12_
         }
         ID3D12Resource* const nativeResource = Unwrap<ID3D12Resource>(resource);
         TrackDescriptorWrite(handle, D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV, {nativeResource},
-                             "device::CreateShaderResourceView",
-                             [&] { device->CreateShaderResourceView(nativeResource, view ? &*view : nullptr, *desktop); });
+                              "device::CreateShaderResourceView", [&]
+                              {
+                                  device->CreateShaderResourceView(nativeResource, view ? &*view : nullptr, *desktop);
+                              });
     }
 }
 
@@ -2541,7 +2536,7 @@ D3D12_SAMPLER_DESC DesktopSampler(const ConsoleSamplerDesc& console) noexcept
 }
 
 // device slot 23: CopyDescriptors (desktop slot), each range's start made the desktop's.
-[[gsl::suppress("f.6")] ] void STDMETHODCALLTYPE
+[[gsl::suppress("f.6")]] void STDMETHODCALLTYPE
 DeviceCopyDescriptors(const StandIn* self, UINT destinationRanges, const D3D12_CPU_DESCRIPTOR_HANDLE* destinationStarts,
                       const UINT* destinationSizes, UINT sourceRanges, const D3D12_CPU_DESCRIPTOR_HANDLE* sourceStarts,
                       const UINT* sourceSizes, D3D12_DESCRIPTOR_HEAP_TYPE type) noexcept
@@ -2611,7 +2606,8 @@ DeviceCopyDescriptors(const StandIn* self, UINT destinationRanges, const D3D12_C
         }
         if (destinationTotal != sourceTotal || destinationTotal > std::vector<DescriptorCopySlot>{}.max_size())
         {
-            Record("device::CopyDescriptors", "source and destination descriptor totals differ or exceed addressable size");
+            Record("device::CopyDescriptors",
+                   "source and destination descriptor totals differ or exceed addressable size");
             return;
         }
 
@@ -2646,8 +2642,7 @@ DeviceCopyDescriptors(const StandIn* self, UINT destinationRanges, const D3D12_C
                     {
                         const auto& info = location->Heap->Info();
                         if (info.Type != static_cast<uint32_t>(type) || info.Increment != increment ||
-                            (!isDestination &&
-                             (info.Flags & D3D12_DESCRIPTOR_HEAP_FLAG_SHADER_VISIBLE) != 0))
+                            (!isDestination && (info.Flags & D3D12_DESCRIPTOR_HEAP_FLAG_SHADER_VISIBLE) != 0))
                         {
                             invalidOwnedHandle = true;
                         }
@@ -2694,7 +2689,8 @@ DeviceCopyDescriptors(const StandIn* self, UINT destinationRanges, const D3D12_C
             {
                 heap->Poison();
             }
-            Record("device::CopyDescriptors", "descriptor range has invalid alignment, heap type, visibility or backing");
+            Record("device::CopyDescriptors",
+                   "descriptor range has invalid alignment, heap type, visibility or backing");
             return;
         }
 
@@ -2727,11 +2723,11 @@ DeviceCopyDescriptors(const StandIn* self, UINT destinationRanges, const D3D12_C
                     const auto& sourceLocation = sourceLocations.at(index);
                     const auto& destinationLocation = destinationLocations.at(index);
                     const D3D12_CPU_DESCRIPTOR_HANDLE sourceHandle{
-                        .ptr = sourceLocation->Heap->Info().CpuStart +
-                               static_cast<uint64_t>(sourceLocation->Slot) * increment};
+                        sourceLocation->Heap->Info().CpuStart +
+                        (static_cast<uint64_t>(sourceLocation->Slot) * increment)};
                     const D3D12_CPU_DESCRIPTOR_HANDLE destinationHandle{
-                        .ptr = destinationLocation->Heap->Info().CpuStart +
-                               static_cast<uint64_t>(destinationLocation->Slot) * increment};
+                        destinationLocation->Heap->Info().CpuStart +
+                        (static_cast<uint64_t>(destinationLocation->Slot) * increment)};
                     ViewTargets::Instance().CopyRange(sourceHandle, destinationHandle, 1, increment);
                 }
             }
@@ -2748,15 +2744,19 @@ DeviceCopyDescriptors(const StandIn* self, UINT destinationRanges, const D3D12_C
                         location->Heap->Poison();
                     }
                 }
-                Record("device::CopyDescriptors", "invalid overlapping ranges or descriptor tracker publication failed");
+                Record("device::CopyDescriptors",
+                       "invalid overlapping ranges or descriptor tracker publication failed");
             }
             return;
         }
 
-        const bool anyTracked = std::ranges::any_of(sourceLocations, [](const auto& location) { return location.has_value(); }) ||
-                                std::ranges::any_of(destinationLocations,
-                                                    [](const auto& location) { return location.has_value(); }) ||
-                                !trackedDestinationHeaps.empty();
+        const auto hasTrackedLocation = [](const auto& locations)
+        {
+            return std::ranges::any_of(locations, [](const auto& location) { return location.has_value(); });
+        };
+        const bool anyTracked =
+            hasTrackedLocation(sourceLocations) || hasTrackedLocation(destinationLocations) ||
+            !trackedDestinationHeaps.empty();
         if (anyTracked)
         {
             for (const auto& location : destinationLocations)
@@ -3580,13 +3580,12 @@ DeviceCreateDepthStencilView(const StandIn* self, void* resource, const D3D12_DE
         }
         ID3D12Resource* const nativeResource = Unwrap<ID3D12Resource>(resource);
         TrackDescriptorWrite(handle, D3D12_DESCRIPTOR_HEAP_TYPE_DSV, {nativeResource},
-                             "device::CreateDepthStencilView",
-                             [&]
-                             {
-                                 device->CreateDepthStencilView(nativeResource, view ? &*view : nullptr, *desktop);
-                                 ViewTargets::Instance().Set(*desktop, nativeResource,
-                                                             view ? view->Format : DXGI_FORMAT_UNKNOWN);
-                             });
+                              "device::CreateDepthStencilView", [&]
+                              {
+                                  device->CreateDepthStencilView(nativeResource, view ? &*view : nullptr, *desktop);
+                                  ViewTargets::Instance().Set(*desktop, nativeResource,
+                                                              view ? view->Format : DXGI_FORMAT_UNKNOWN);
+                              });
     }
 }
 
@@ -4338,12 +4337,11 @@ constexpr bool IsShaderSubobject(uint32_t type) noexcept
         ID3D12Resource* const nativeResource = Unwrap<ID3D12Resource>(resource);
         ID3D12Resource* const nativeCounter = Unwrap<ID3D12Resource>(counter);
         TrackDescriptorWrite(handle, D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV, {nativeResource, nativeCounter},
-                             "device::CreateUnorderedAccessView",
-                             [&]
-                             {
-                                 device->CreateUnorderedAccessView(nativeResource, nativeCounter,
-                                                                   view ? &*view : nullptr, *desktop);
-                             });
+                              "device::CreateUnorderedAccessView", [&]
+                              {
+                                  device->CreateUnorderedAccessView(nativeResource, nativeCounter,
+                                                                    view ? &*view : nullptr, *desktop);
+                              });
     }
 }
 

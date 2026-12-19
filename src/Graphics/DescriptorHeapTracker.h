@@ -142,8 +142,7 @@ public:
     // heaps are exclusively locked in stable order while the native copy and slot
     // metadata publication run; source/destination overlap is rejected.
     template <typename NativeCopy>
-    [[nodiscard]] static bool CopyBatchWith(std::span<const DescriptorCopySlot> slots,
-                                            NativeCopy&& nativeCopy) noexcept
+    [[nodiscard]] static bool CopyBatchWith(std::span<const DescriptorCopySlot> slots, NativeCopy&& nativeCopy) noexcept
     {
         try
         {
