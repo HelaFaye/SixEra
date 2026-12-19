@@ -63,16 +63,17 @@ TEST_CASE("Descriptor dirty slot tracking retains marks made by concurrent write
 
     for (uint32_t worker = 0; worker < kWorkers; ++worker)
     {
-        workers.emplace_back([worker, &slots, &invalidSlot]
-        {
-            for (uint32_t slot = worker; slot < kSlots; slot += kWorkers)
+        workers.emplace_back(
+            [worker, &slots, &invalidSlot]
             {
-                if (!slots.Mark(slot))
+                for (uint32_t slot = worker; slot < kSlots; slot += kWorkers)
                 {
-                    invalidSlot.store(true, std::memory_order_relaxed);
+                    if (!slots.Mark(slot))
+                    {
+                        invalidSlot.store(true, std::memory_order_relaxed);
+                    }
                 }
-            }
-        });
+            });
     }
     for (auto& worker : workers)
     {
