@@ -201,9 +201,8 @@ public:
     bool Add(DescriptorRange range) noexcept
     {
         const std::scoped_lock lock(m_lock);
-        if (range.Title == 0 || range.TitleBytes == 0 || range.Increment == 0 ||
-            range.TitleBytes > UINT64_MAX - range.Title ||
-            range.DesktopBytes > UINT64_MAX - range.Desktop || range.State == nullptr)
+        if (range.Title == 0 || range.TitleBytes == 0 || range.Increment == 0 || range.State == nullptr ||
+            range.TitleBytes > UINT64_MAX - range.Title || range.DesktopBytes > UINT64_MAX - range.Desktop)
         {
             return false;
         }
@@ -2364,13 +2363,13 @@ DeviceCreateRenderTargetView(const StandIn* self, void* resource, const D3D12_RE
             view->Format = ToDesktopFormat(view->Format);
         }
         ID3D12Resource* const nativeResource = Unwrap<ID3D12Resource>(resource);
+        const auto nativeWrite = [&]
+        {
+            device->CreateRenderTargetView(nativeResource, view ? &*view : nullptr, *desktop);
+            ViewTargets::Instance().Set(*desktop, nativeResource, view ? view->Format : DXGI_FORMAT_UNKNOWN);
+        };
         TrackDescriptorWrite(handle, D3D12_DESCRIPTOR_HEAP_TYPE_RTV, {nativeResource},
-                             "device::CreateRenderTargetView", [&]
-                             {
-                                 device->CreateRenderTargetView(nativeResource, view ? &*view : nullptr, *desktop);
-                                 ViewTargets::Instance().Set(*desktop, nativeResource,
-                                                             view ? view->Format : DXGI_FORMAT_UNKNOWN);
-                             });
+                             "device::CreateRenderTargetView", nativeWrite);
     }
 }
 
@@ -2388,11 +2387,12 @@ DeviceCreateShaderResourceView(const StandIn* self, void* resource, const D3D12_
             view->Format = ToDesktopFormat(view->Format);
         }
         ID3D12Resource* const nativeResource = Unwrap<ID3D12Resource>(resource);
+        const auto nativeWrite = [&]
+        {
+            device->CreateShaderResourceView(nativeResource, view ? &*view : nullptr, *desktop);
+        };
         TrackDescriptorWrite(handle, D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV, {nativeResource},
-                             "device::CreateShaderResourceView", [&]
-                             {
-                                 device->CreateShaderResourceView(nativeResource, view ? &*view : nullptr, *desktop);
-                             });
+                             "device::CreateShaderResourceView", nativeWrite);
     }
 }
 
@@ -3608,13 +3608,13 @@ DeviceCreateDepthStencilView(const StandIn* self, void* resource, const D3D12_DE
             view->Format = ToDesktopFormat(view->Format);
         }
         ID3D12Resource* const nativeResource = Unwrap<ID3D12Resource>(resource);
+        const auto nativeWrite = [&]
+        {
+            device->CreateDepthStencilView(nativeResource, view ? &*view : nullptr, *desktop);
+            ViewTargets::Instance().Set(*desktop, nativeResource, view ? view->Format : DXGI_FORMAT_UNKNOWN);
+        };
         TrackDescriptorWrite(handle, D3D12_DESCRIPTOR_HEAP_TYPE_DSV, {nativeResource},
-                             "device::CreateDepthStencilView", [&]
-                             {
-                                 device->CreateDepthStencilView(nativeResource, view ? &*view : nullptr, *desktop);
-                                 ViewTargets::Instance().Set(*desktop, nativeResource,
-                                                             view ? view->Format : DXGI_FORMAT_UNKNOWN);
-                             });
+                             "device::CreateDepthStencilView", nativeWrite);
     }
 }
 
@@ -4365,12 +4365,12 @@ constexpr bool IsShaderSubobject(uint32_t type) noexcept
         }
         ID3D12Resource* const nativeResource = Unwrap<ID3D12Resource>(resource);
         ID3D12Resource* const nativeCounter = Unwrap<ID3D12Resource>(counter);
+        const auto nativeWrite = [&]
+        {
+            device->CreateUnorderedAccessView(nativeResource, nativeCounter, view ? &*view : nullptr, *desktop);
+        };
         TrackDescriptorWrite(handle, D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV, {nativeResource, nativeCounter},
-                             "device::CreateUnorderedAccessView", [&]
-                             {
-                                 device->CreateUnorderedAccessView(nativeResource, nativeCounter,
-                                                                   view ? &*view : nullptr, *desktop);
-                             });
+                             "device::CreateUnorderedAccessView", nativeWrite);
     }
 }
 
