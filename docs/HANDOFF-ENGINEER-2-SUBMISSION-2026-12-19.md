@@ -103,3 +103,9 @@ A synthetic queue/fence model is acceptable for CI only where it accurately capt
 - A source CI failure report in the Belobug handoff/progress record, containing exact failed job/step/error evidence and any minimal fix PR.
 - A focused SixEra command-recording/submission PR, with exact source mapping, tests, and exact-head C++ CI.
 - Updated parity matrix/progress with per-feature disposition and evidence. No performance claim until repeatable like-for-like benchmarks exist.
+
+## Descriptor integration status — c2e1ad44caf905369a2b8c62f16a362b5fbfec33
+
+Engineer 1's descriptor successor is draft [PR #5](https://github.com/HelaFaye/SixEra/pull/5), current head [`c2e1ad44caf905369a2b8c62f16a362b5fbfec33`](https://github.com/HelaFaye/SixEra/commit/c2e1ad44caf905369a2b8c62f16a362b5fbfec33), based on PR #3. It now has a native heap tracker connected to mapped API writes and CPU simple/segmented copies, with transactional publication and synthetic tests. Exact-head [workflow #50549877744](https://github.com/HelaFaye/SixEra/actions/runs/50549877744) is in progress; Compatibility docs passed, while both compiler/test jobs and clang-format/clang-tidy remain pending.
+
+The root-signature/table binding capture and a descriptor-side `PrepareSubmission` API have not yet been completed. Engineer 1 owns resolving table layouts/generations and returning the move-only lease. Engineer 2 remains owner of the actual scheduler insertion point, selected queue, `ExecuteCommandLists`, queue-ordered fence signal and retention until all relevant queue completions. Do not modify shared queue/command-list integration files until the concrete lease API and error/quarantine path are agreed in writing.

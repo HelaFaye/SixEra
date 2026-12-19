@@ -133,3 +133,7 @@ PR #5 has connected the tracker to native heap lifetime, mapped API descriptor w
 ### Descriptor implementation update — e0c616a826c1e5b47bec58563795fb406bb111f6
 
 The native heap/write/copy integration is in draft PR #5 and has the exact CI state: No exact-head workflow run is visible yet. The implementation now rejects overlapping heap-range registrations and limits ViewTargets metadata copying to RTV/DSV. It remains incomplete pending root-signature/table capture, mirror descriptor storage/versioning, title-memory write-watch and E2 queue/fence retirement.
+
+### Descriptor runtime checkpoint — c2e1ad44caf905369a2b8c62f16a362b5fbfec33
+
+PR #5 is at [`c2e1ad44caf905369a2b8c62f16a362b5fbfec33`](https://github.com/HelaFaye/SixEra/commit/c2e1ad44caf905369a2b8c62f16a362b5fbfec33) on `feat/descriptor-mirror-runtime-20261219`. It now covers native heap lifetime, mapped API descriptor writes, CPU simple/ranged copies, tracked-range continuity, overlap/partial-tracking rejection, transactional publication, and RTV/DSV-only metadata copying. Exact-head [workflow #50549877744](https://github.com/HelaFaye/SixEra/actions/runs/50549877744) has Compatibility docs passing while MSVC, Clang-CL and clang-format/clang-tidy are still running. The remaining gates are public root-signature range/flag parsing, bound heap/root-table capture and GPU-handle resolution, actual mirror storage/versioning, title-memory write-watch, and Engineer 2's pre-submit lease attachment and queue/fence retirement. Keep the PR draft; do not call this full descriptor parity.
