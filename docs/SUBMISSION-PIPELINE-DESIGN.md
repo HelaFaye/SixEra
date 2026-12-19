@@ -83,3 +83,13 @@ SixEra-only implementation is not automatically eligible for OpenEra. A backport
 Run [#50544744185](https://github.com/HelaFaye/SixEra/actions/runs/50544744185) tested pre-fix code head `be642e88...`. MSVC Core Check failed on C26432 for `ActiveSchedulerScope`; Clang-CL failed at `SubmissionSchedulerTests.cpp:120` and `:248` because `std::future::get()` was called on const futures. Run [#50545144978](https://github.com/HelaFaye/SixEra/actions/runs/50545144978) tested the docs-only `da88a76...` head, not the code fix, and reproduced the Clang-CL future errors. Code commit `e5d39a6...` deletes the guard's move operations explicitly and makes both test futures mutable. Exact-head validation is still required.
 
 Clang-format 22.1.8 reports 114 violations across the three scheduler/test files. The formatting executable was not available locally, so no style-only manual approximation or lint suppression was applied. Run the repository's formatter on those files before treating Stage 1 as CI-clean.
+
+
+## Exact-head CI dispatch limitation
+
+- Current scheduler code fix is commit `e5d39a69463e37a0e0e272227d1af729153fea5e`; current branch/docs tip at this check was `f95c0a5278f0e5182b46e1b1a922ae869281fb89`.
+- Confirmed by GitHub API: `.github/workflows/ci.yml` exists on the scheduler branch, but `.github/workflows` on default branch `main` contains only `sixera-bootstrap.yml`.
+- The CI workflow declares `workflow_dispatch`, but GitHub's Actions UI does not offer its manual dispatch control until that workflow file is present on the default branch. An authenticated UI check confirmed the control is absent for CI and present for the bootstrap workflow; no manual run was created.
+- The available GitHub API connection is read-only for workflow dispatch. No CI workflow was copied to `main`, no workflow configuration was changed, and no old run was rerun against a different revision.
+- Current exact-head check records for `f95c0a5278f0e5182b46e1b1a922ae869281fb89` are empty. The only scheduler-branch runs available remain [#50544744185](https://github.com/HelaFaye/SixEra/actions/runs/50544744185) on pre-fix `be642e...` and [#50545144978](https://github.com/HelaFaye/SixEra/actions/runs/50545144978) on pre-fix `da88a76...`. Neither validates `e5d39a6...`.
+- Keep PR #4 draft. A maintainer must decide whether to add the CI workflow to `main` (a persistent repository-policy change) or use another approved CI trigger. Do not alter the default branch solely to obtain a green status without reviewing the impact on `main`.
