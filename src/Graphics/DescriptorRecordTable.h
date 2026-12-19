@@ -64,7 +64,7 @@ public:
     [[nodiscard]] uint32_t Size() const noexcept { return m_slotCount; }
 
 private:
-    [[nodiscard]] static uint32_t StripeIndex(uint32_t slot) noexcept;
+    [[nodiscard]] static constexpr uint32_t StripeIndex(uint32_t slot) noexcept;
 
     uint32_t m_slotCount = 0;
     std::vector<std::atomic<std::uint64_t>> m_keys;
