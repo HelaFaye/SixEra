@@ -2432,8 +2432,8 @@ DeviceCreateRenderTargetView(const StandIn* self, void* resource, const D3D12_RE
         write.Destination = *desktop;
         write.Rtv = view ? &*view : nullptr;
         write.Format = view ? view->Format : DXGI_FORMAT_UNKNOWN;
-        TrackDescriptorWrite(write, D3D12_DESCRIPTOR_HEAP_TYPE_RTV,
-                             {nativeResource}, "device::CreateRenderTargetView");
+        TrackDescriptorWrite(write,
+                             D3D12_DESCRIPTOR_HEAP_TYPE_RTV, {nativeResource}, "device::CreateRenderTargetView");
     }
 }
 
@@ -3690,8 +3690,8 @@ DeviceCreateDepthStencilView(const StandIn* self, void* resource, const D3D12_DE
         write.Destination = *desktop;
         write.Dsv = view ? &*view : nullptr;
         write.Format = view ? view->Format : DXGI_FORMAT_UNKNOWN;
-        TrackDescriptorWrite(write, D3D12_DESCRIPTOR_HEAP_TYPE_DSV,
-                             {nativeResource}, "device::CreateDepthStencilView");
+        TrackDescriptorWrite(write,
+                             D3D12_DESCRIPTOR_HEAP_TYPE_DSV, {nativeResource}, "device::CreateDepthStencilView");
     }
 }
 
