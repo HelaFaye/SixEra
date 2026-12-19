@@ -41,7 +41,7 @@ SixEra is not a conservative general-purpose subset and is not a second engine l
 
 ## OpenEra backport rule
 
-A change implemented in SixEra does not automatically qualify for OpenEra. Any proposed backport must independently meet OpenEra's original `CONTRIBUTING.md`: a public/compatible source for every structure/constant/API behaviour, runtime observations only from titles the contributor owns, no reverse-engineered layouts copied from another project, preserved attribution, and the full OpenEra CI gates.
+A change implemented in SixEra is SixEra-only by default. Do not backport it to `HelaFaye/OpenEra` unless a separate, per-change review demonstrates compliance with the unchanged original OpenEra `CONTRIBUTING.md`. A compatible source licence is necessary but not sufficient. Every structure, constant and API behaviour must be grounded in public documentation or runtime observations from titles the contributor owns; do not copy undocumented console layouts or other reverse-engineered mappings from VIctory/Belobug or any other reverse-engineering project. Preserve required attribution and pass every applicable OpenEra compiler, test, clang-tidy and documentation gate before proposing a backport. If any condition is unknown or unsupported, keep the change in SixEra and record the reason.
 
 ## Port record template
 
