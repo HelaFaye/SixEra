@@ -78,6 +78,35 @@ bool DescriptorHeapTracker::Write(uint32_t slot, std::span<const DescriptorResou
     return WriteWith(slot, resources, [] {});
 }
 
+bool DescriptorHeapTracker::WriteWithContext(uint32_t slot, std::span<const DescriptorResourceRef> resources,
+                                             DescriptorNativeWrite nativeWrite, void* context) noexcept
+{
+    if (slot >= Size() || m_closed.load(std::memory_order_acquire) || m_poisoned.load(std::memory_order_acquire))
+    {
+        return false;
+    }
+
+    try
+    {
+        std::vector<DescriptorResourceRef> prepared(resources.begin(), resources.end());
+        const std::unique_lock access(m_access);
+        if (m_closed.load(std::memory_order_acquire) || m_poisoned.load(std::memory_order_acquire))
+        {
+            return false;
+        }
+        if (nativeWrite != nullptr)
+        {
+            nativeWrite(context);
+        }
+        return Publish(slot, true, std::move(prepared));
+    }
+    catch (...)
+    {
+        Poison();
+        return false;
+    }
+}
+
 bool DescriptorHeapTracker::Invalidate(uint32_t slot) noexcept
 {
     return ApplyWrite(slot, false, {}, [] {});
@@ -362,9 +391,16 @@ bool DescriptorHeapTracker::CopyBatchOperation(std::span<const DescriptorCopySlo
 
         const auto lessHeap = [](const auto& left, const auto& right) noexcept
         { return std::less<const DescriptorHeapTracker*>{}(left.get(), right.get()); };
-        const auto sameHeap = [](const auto& left, const auto& right) { return left.get() == right.get(); };
+        struct SameHeap
+        {
+            bool operator()(const std::shared_ptr<DescriptorHeapTracker>& left,
+                            const std::shared_ptr<DescriptorHeapTracker>& right) const noexcept
+            {
+                return left.get() == right.get();
+            }
+        };
         std::ranges::sort(heaps, lessHeap);
-        heaps.erase(std::unique(heaps.begin(), heaps.end(), sameHeap), heaps.end());
+        heaps.erase(std::unique(heaps.begin(), heaps.end(), SameHeap{}), heaps.end());
 
         std::vector<std::unique_lock<std::shared_mutex>> accessLocks;
         accessLocks.reserve(heaps.size());

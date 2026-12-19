@@ -17,6 +17,7 @@
 namespace OpenEra::Graphics
 {
 using DescriptorResourceRef = std::shared_ptr<const void>;
+using DescriptorNativeWrite = void (*)(void*) noexcept;
 
 struct DescriptorHeapInfo
 {
@@ -96,6 +97,8 @@ public:
     // A successful write publishes a new slot generation and marks the slot dirty.
     // Resource references are opaque lifetime tokens; descriptor bytes are never inspected.
     [[nodiscard]] bool Write(uint32_t slot, std::span<const DescriptorResourceRef> resources = {}) noexcept;
+    [[nodiscard]] bool WriteWithContext(uint32_t slot, std::span<const DescriptorResourceRef> resources,
+                                        DescriptorNativeWrite nativeWrite, void* context) noexcept;
 
     // Executes the native descriptor operation while holding the heap's exclusive
     // access lock, then publishes the new slot version before readers can snapshot it.
