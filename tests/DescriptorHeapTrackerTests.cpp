@@ -16,12 +16,12 @@ using OpenEra::Graphics::DescriptorResourceRef;
 namespace
 {
 DescriptorHeapInfo HeapInfo(uint32_t logical = 8, uint32_t native = 8, uint32_t reserved = 0,
-                            uint32_t type = 0) noexcept
+                            uint32_t type = 0, uint32_t flags = 0) noexcept
 {
     return DescriptorHeapInfo{.Id = 0,
                               .LifetimeGeneration = 1,
                               .Type = type,
-                              .Flags = 0,
+                              .Flags = flags,
                               .Increment = 32,
                               .LogicalCapacity = logical,
                               .NativeCapacity = native,
@@ -46,6 +46,26 @@ TEST_CASE("Descriptor heap tracker uses actual backing capacity and reserved slo
     CHECK(dirty[1].Slot == 3);
     CHECK(dirty[0].Valid);
     CHECK(dirty[1].Valid);
+}
+
+TEST_CASE("Descriptor heap tracker resolves GPU handles only within a shader-visible heap", "[graphics][descriptors]")
+{
+    constexpr uint32_t kViewHeap = 0;
+    constexpr uint32_t kShaderVisible = 1;
+    auto heap = std::make_shared<DescriptorHeapTracker>(HeapInfo(8, 8, 2, kViewHeap, kShaderVisible));
+
+    CHECK(heap->ResolveGpuHandle(0x2000, kViewHeap, kShaderVisible) == 0);
+    CHECK(heap->ResolveGpuHandle(0x2040, kViewHeap, kShaderVisible) == 2);
+    CHECK_FALSE(heap->ResolveGpuHandle(0x2001, kViewHeap, kShaderVisible));
+    CHECK_FALSE(heap->ResolveGpuHandle(0x1FE0, kViewHeap, kShaderVisible));
+    CHECK_FALSE(heap->ResolveGpuHandle(0x20A0, kViewHeap, kShaderVisible));
+    CHECK_FALSE(heap->ResolveGpuHandle(0x2000, 1, kShaderVisible));
+    CHECK_FALSE(heap->ResolveGpuHandle(0x2000, kViewHeap, 2));
+
+    auto zeroStart = HeapInfo(8, 8, 0, kViewHeap, kShaderVisible);
+    zeroStart.GpuStart = 0;
+    auto withoutGpuBase = std::make_shared<DescriptorHeapTracker>(zeroStart);
+    CHECK_FALSE(withoutGpuBase->ResolveGpuHandle(0, kViewHeap, kShaderVisible));
 }
 
 TEST_CASE("Descriptor heap tracker advances generations and leases old resource versions", "[graphics][descriptors]")

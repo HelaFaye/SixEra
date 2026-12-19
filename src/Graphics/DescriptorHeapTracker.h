@@ -91,6 +91,8 @@ public:
 
     [[nodiscard]] const DescriptorHeapInfo& Info() const noexcept { return m_info; }
     [[nodiscard]] uint32_t Size() const noexcept { return m_info.UsableCapacity(); }
+    [[nodiscard]] std::optional<uint32_t> ResolveGpuHandle(uint64_t handle, uint32_t expectedType,
+                                                           uint32_t requiredFlags) const noexcept;
     [[nodiscard]] bool IsClosed() const noexcept { return m_closed; }
     [[nodiscard]] bool IsPoisoned() const noexcept { return m_poisoned; }
 

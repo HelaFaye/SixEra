@@ -1473,25 +1473,14 @@ std::optional<BoundDescriptorTable> ResolveDescriptorTable(const RootParameterLa
         return std::nullopt;
     }
 
-    const DescriptorHeapInfo& info = heap->Info();
-    if (info.Type != static_cast<uint32_t>(*parameter.HeapType) ||
-        (info.Flags & D3D12_DESCRIPTOR_HEAP_FLAG_SHADER_VISIBLE) == 0 || info.Increment == 0 ||
-        info.GpuStart == 0 || gpuHandle < info.GpuStart)
+    const auto base = heap->ResolveGpuHandle(gpuHandle, static_cast<uint32_t>(*parameter.HeapType),
+                                             D3D12_DESCRIPTOR_HEAP_FLAG_SHADER_VISIBLE);
+    if (!base)
     {
         return std::nullopt;
     }
-
-    const uint64_t byteOffset = gpuHandle - info.GpuStart;
-    if (byteOffset % info.Increment != 0)
-    {
-        return std::nullopt;
-    }
-    const uint64_t baseSlot = byteOffset / info.Increment;
+    const uint64_t baseSlot = *base;
     const uint64_t capacity = heap->Size();
-    if (baseSlot >= capacity)
-    {
-        return std::nullopt;
-    }
 
     try
     {

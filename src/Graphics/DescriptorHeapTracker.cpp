@@ -73,6 +73,30 @@ DescriptorHeapTracker::DescriptorHeapTracker(DescriptorHeapInfo info, std::share
     }
 }
 
+std::optional<uint32_t> DescriptorHeapTracker::ResolveGpuHandle(uint64_t handle, uint32_t expectedType,
+                                                                            uint32_t requiredFlags) const noexcept
+{
+    if (m_poisoned.load(std::memory_order_acquire) || m_info.Type != expectedType ||
+        (m_info.Flags & requiredFlags) != requiredFlags || m_info.GpuStart == 0 || m_info.Increment == 0 ||
+        handle < m_info.GpuStart)
+    {
+        return std::nullopt;
+    }
+
+    const uint64_t offset = handle - m_info.GpuStart;
+    if (offset % m_info.Increment != 0)
+    {
+        return std::nullopt;
+    }
+
+    const uint64_t slot = offset / m_info.Increment;
+    if (slot >= Size() || slot > UINT32_MAX)
+    {
+        return std::nullopt;
+    }
+    return static_cast<uint32_t>(slot);
+}
+
 bool DescriptorHeapTracker::Write(uint32_t slot, std::span<const DescriptorResourceRef> resources) noexcept
 {
     return WriteWith(slot, resources, [] {});
