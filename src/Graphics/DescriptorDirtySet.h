@@ -43,7 +43,7 @@ public:
     [[nodiscard]] uint32_t Size() const noexcept { return m_slotCount; }
 
 private:
-    static void Append(std::size_t word, uint64_t bits, std::vector<uint32_t>& slots);
+    static void Append(uint32_t word, uint64_t bits, std::vector<uint32_t>& slots);
 
     uint32_t m_slotCount = 0;
     std::size_t m_wordCount = 0;
