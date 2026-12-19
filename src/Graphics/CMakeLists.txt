@@ -7,6 +7,8 @@ add_library(OpenEraGraphics STATIC
     DeviceDiagnostics.cpp
     DescriptorDirtySet.h
     DescriptorDirtySet.cpp
+    DescriptorRecordTable.h
+    DescriptorRecordTable.cpp
     DxgiFactory.h
     DxgiFactory.cpp
     DxilContainer.h
