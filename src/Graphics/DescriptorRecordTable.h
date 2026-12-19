@@ -2,7 +2,6 @@
 
 #include <atomic>
 #include <cstdint>
-#include <vector>
 #include <mutex>
 #include <optional>
 #include <vector>
