@@ -117,3 +117,7 @@ The descriptor workstream is a runtime integration milestone, not another pair o
 8. Test concurrent writes/drains, multi-range copies, invalid overlaps, root-table invalidation/rebinding, heap and slot reuse, multi-queue fence retirement, device removal, and partial failure with deterministic synthetic fixtures. Use Windows D3D12 integration tests where supported. No live title or game asset is a CI dependency.
 
 Do not claim descriptor runtime parity until the native path is wired and these lifecycle gates pass. Data-structure CI alone is not descriptor-runtime verification.
+
+### Descriptor runtime status update — 2026-12-19
+
+The current successor PR is [#5](https://github.com/HelaFaye/SixEra/pull/5), head `0af01708e4f287670c9f9c8b13f03a358cd6b84d`. It has progressed beyond the standalone data structures into native heap lifetime, mapped API writes and CPU descriptor copies. Workflow [#50548150278](https://github.com/HelaFaye/SixEra/actions/runs/50548150278) is in_progress/pending; Build and test (MSVC + Core Check): in_progress; Build and test (Clang-CL): in_progress; clang-format and clang-tidy: completed/failure; Compatibility docs: completed/success. The remaining runtime gates are listed in `docs/SIXERA-PORTING-PROGRESS.md`; do not mark descriptor parity complete until native mirroring, root-table resolution, write-watch, queue/fence retirement and integration tests pass.

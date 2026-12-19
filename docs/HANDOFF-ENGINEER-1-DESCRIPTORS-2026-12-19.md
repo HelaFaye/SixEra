@@ -134,3 +134,11 @@ Use D3D12 APIs to create/copy opaque descriptors. Do not inspect descriptor memo
 - Engineer 2 owns command-list recording and submission scheduling.
 - Do not independently edit the same shared queue/command-list files. Agree on the hook API, then isolate implementation files and use a small adapter change where needed.
 - Raise conflicts or architectural changes in the SixEra integration PR discussion; do not change OpenEra main or its contribution policy.
+
+## Current native implementation status — 2026-12-19
+
+Successor PR [#5](https://github.com/HelaFaye/SixEra/pull/5), `feat/descriptor-mirror-runtime-20261219`, is at exact head `0af01708e4f287670c9f9c8b13f03a358cd6b84d`. Workflow [#50548150278](https://github.com/HelaFaye/SixEra/actions/runs/50548150278) is in_progress/pending; Build and test (MSVC + Core Check): in_progress; Build and test (Clang-CL): in_progress; clang-format and clang-tidy: completed/failure; Compatibility docs: completed/success.
+
+The current implementation extends the pre-existing `ConsoleDevice.cpp` heap/handle, descriptor-write and descriptor-copy seams. It has a retained native heap owner and generation/dirty tracking for mapped API writes and CPU descriptor copies, with batch copy semantics and synthetic tests. It is not yet complete: no full opaque native mirror heap has been populated, root-table state is not yet captured against full root-signature range/volatility semantics, direct title-memory descriptor write watching is not wired, and leases are not yet connected to Engineer 2's queue/fence scheduler. The move-only lease API is the intended boundary, not proof of fence retirement.
+
+Do not amend PRs #2/#3. Do not merge drafts. Only backport changes independently demonstrated to comply with OpenEra's original `CONTRIBUTING.md`.

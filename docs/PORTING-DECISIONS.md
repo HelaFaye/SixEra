@@ -72,3 +72,7 @@ Public references:
 - [ID3D12Device::CopyDescriptorsSimple](https://learn.microsoft.com/en-us/windows/win32/api/d3d12/nf-d3d12-id3d12device-copydescriptorssimple)
 - [ID3D12GraphicsCommandList::SetDescriptorHeaps](https://learn.microsoft.com/en-us/windows/win32/api/d3d12/nf-d3d12-id3d12graphicscommandlist-setdescriptorheaps)
 - [Creating Descriptor Heaps](https://learn.microsoft.com/en-us/windows/win32/direct3d12/creating-descriptor-heaps)
+
+### Descriptor API integration status — 2026-12-19
+
+The PR #5 successor extends existing SixEra D3D12 stand-in methods for mapped SRV/UAV/RTV/DSV/sampler writes and CPU descriptor copies. API operations and generation publication share tracker access transactions; multi-range copies preserve independent source/destination segmentation and reject overlapping source/destination slot sets before native execution. The tracker stores resource ownership/version metadata, not opaque descriptor memory bytes. Full descriptor mirror population, CBV support if independently verified, direct title-memory write-watch, root-table capture and queue/fence retirement remain unimplemented. No OpenEra backport is implied.

@@ -139,3 +139,19 @@ The existing implementation already has concrete integration seams in `src/Graph
 ### OpenEra backport gate
 
 Only changes independently compliant with OpenEra's original `CONTRIBUTING.md` may be backported. Each candidate requires a separate evidence/provenance review and the full applicable OpenEra gates. SixEra licensing, a green SixEra workflow, or VIctory GPL compatibility does not waive that requirement.
+
+<!-- descriptor-runtime-native-status:0af01708e4f287670c9f9c8b13f03a358cd6b84d -->
+## Descriptor runtime implementation update — 2026-12-19
+
+- Successor branch: `feat/descriptor-mirror-runtime-20261219`, created from PR #3's exact head `3495633fc40acd235141db044571499626d8696d`.
+- Draft PR: [#5](https://github.com/HelaFaye/SixEra/pull/5), based on `feat/descriptor-record-table-20261219`; exact current head: `0af01708e4f287670c9f9c8b13f03a358cd6b84d`.
+- Native heap lifecycle is now connected to the existing `ConsoleDevice.cpp` stand-in. Each tracked heap retains the native `ID3D12DescriptorHeap` and title allocation through a shared lifetime owner; heap identity, type, increment, logical capacity, native capacity and internal reserved capacity are recorded.
+- Existing SRV/UAV/RTV/DSV/sampler write shims (including the special buffer-SRV-at-address path) resolve to tracked slots, retain referenced COM resources and publish slot generations/dirty marks. CBV is still not mapped in the current stand-in table and remains an evidence-driven audit item.
+- CPU `CopyDescriptorsSimple` and segmented `CopyDescriptors` are being tracked. The batch path expands independent source/destination ranges, honors null-size-array one-descriptor semantics, validates equal totals, heap type/visibility/backing, rejects source-destination overlap and duplicate destinations, retains source resources, and propagates/clears `ViewTargets` metadata.
+- Native descriptor operations are executed inside the tracker transaction. Writers/copies take exclusive heap access; snapshots and drains take shared access. Multi-heap copy batches lock participating heaps together, execute the native copy, then publish the destination versions. Any partial/uncertain destination state is poisoned rather than exposed as valid.
+- Added deterministic tests for heap capacity, generation changes, resource/heap lease retention, concurrent writers/drains, simple metadata copy, multi-heap copy batches, overlap and duplicate-destination rejection.
+- Exact-head CI: Workflow [#50548150278](https://github.com/HelaFaye/SixEra/actions/runs/50548150278) is in_progress/pending; Build and test (MSVC + Core Check): in_progress; Build and test (Clang-CL): in_progress; clang-format and clang-tidy: completed/failure; Compatibility docs: completed/success.
+- Reported job state: Compatibility docs=completed/success, clang-format and clang-tidy=completed/failure, Build and test (MSVC + Core Check)=in_progress/pending, Build and test (Clang-CL)=in_progress/pending
+- This is not yet a complete native mirror/runtime path. Still outstanding: explicit native descriptor mirror storage/copying and mirror versioning, command-list root-table capture/resolution from full root-signature ranges/volatility, descriptor-store write-watch for direct title-memory writes, queue/fence lease attachment with Engineer 2, multi-queue deferred retirement and device-removal quarantine, and Windows D3D12 shim integration coverage.
+- No GTA VI compatibility, game rendering, GPU performance or hardware result is claimed.
+

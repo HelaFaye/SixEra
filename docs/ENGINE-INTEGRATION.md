@@ -115,3 +115,7 @@ No thread may wait for a GPU fence while holding descriptor slot guards or heap 
 - [Creating Descriptor Heaps](https://learn.microsoft.com/en-us/windows/win32/direct3d12/creating-descriptor-heaps) — handle semantics, descriptor heap capacities and lifetime.
 - [SetDescriptorHeaps](https://learn.microsoft.com/en-us/windows/win32/api/d3d12/nf-d3d12-id3d12graphicscommandlist-setdescriptorheaps) — heap replacement and descriptor-table state.
 - [Creating and Recording Command Lists and Bundles](https://learn.microsoft.com/en-us/windows/win32/direct3d12/recording-command-lists-and-bundles) — command-list object lifetime and application-owned resource retention.
+
+### Native descriptor transaction contract — implementation status
+
+The current PR #5 implementation uses per-heap exclusive access for native writes/copies and shared access for snapshots/drains. Multi-heap `CopyDescriptors` batches lock all participant heaps before the native call and publish destination versions afterward. The tracker stores opaque resource lifetime references, not descriptor bytes. The native mirror heap population, command-list root-table snapshot semantics and queue/fence lease association remain to be integrated; this contract is a staged implementation rather than a completion claim.
