@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <iterator>
 #include <limits>
+#include <mutex>
 #include <utility>
 
 namespace OpenEra::Graphics
@@ -283,6 +284,140 @@ bool DescriptorHeapTracker::CopyFromOperation(const DescriptorHeapTracker& sourc
         return false;
     }
 }
+
+bool DescriptorHeapTracker::CopyBatchOperation(std::span<const DescriptorCopySlot> slots,
+                                                const std::function<void()>& nativeCopy) noexcept
+{
+    struct HeapSlotKey
+    {
+        const DescriptorHeapTracker* Heap = nullptr;
+        uint32_t Slot = 0;
+    };
+    const auto lessKey = [](const HeapSlotKey& left, const HeapSlotKey& right) noexcept
+    {
+        if (left.Heap != right.Heap)
+        {
+            return std::less<const DescriptorHeapTracker*>{}(left.Heap, right.Heap);
+        }
+        return left.Slot < right.Slot;
+    };
+    const auto equalKey = [](const HeapSlotKey& left, const HeapSlotKey& right) noexcept
+    { return left.Heap == right.Heap && left.Slot == right.Slot; };
+
+    std::vector<HeapSlotKey> sourceKeys;
+    std::vector<HeapSlotKey> destinationKeys;
+    std::vector<std::shared_ptr<DescriptorHeapTracker>> heaps;
+    std::vector<DescriptorSlotSnapshot> snapshots;
+    try
+    {
+        sourceKeys.reserve(slots.size());
+        destinationKeys.reserve(slots.size());
+        heaps.reserve(slots.size() * 2);
+        snapshots.reserve(slots.size());
+
+        for (const DescriptorCopySlot& slot : slots)
+        {
+            if (slot.Source == nullptr || slot.Destination == nullptr ||
+                slot.SourceSlot >= slot.Source->Size() || slot.DestinationSlot >= slot.Destination->Size() ||
+                slot.Source->m_info.Type != slot.Destination->m_info.Type ||
+                (slot.Source->m_info.Flags & D3D12_DESCRIPTOR_HEAP_FLAG_SHADER_VISIBLE) != 0)
+            {
+                return false;
+            }
+            sourceKeys.push_back({slot.Source.get(), slot.SourceSlot});
+            destinationKeys.push_back({slot.Destination.get(), slot.DestinationSlot});
+            heaps.push_back(slot.Source);
+            heaps.push_back(slot.Destination);
+        }
+
+        std::ranges::sort(sourceKeys, lessKey);
+        std::ranges::sort(destinationKeys, lessKey);
+        for (std::size_t index = 1; index < destinationKeys.size(); ++index)
+        {
+            if (equalKey(destinationKeys.at(index - 1), destinationKeys.at(index)))
+            {
+                return false;
+            }
+        }
+        std::size_t sourceIndex = 0;
+        std::size_t destinationIndex = 0;
+        while (sourceIndex < sourceKeys.size() && destinationIndex < destinationKeys.size())
+        {
+            if (equalKey(sourceKeys.at(sourceIndex), destinationKeys.at(destinationIndex)))
+            {
+                return false;
+            }
+            if (lessKey(sourceKeys.at(sourceIndex), destinationKeys.at(destinationIndex)))
+            {
+                ++sourceIndex;
+            }
+            else
+            {
+                ++destinationIndex;
+            }
+        }
+
+        std::ranges::sort(heaps, [](const auto& left, const auto& right) noexcept
+                          { return std::less<const DescriptorHeapTracker*>{}(left.get(), right.get()); });
+        heaps.erase(std::unique(heaps.begin(), heaps.end(),
+                                [](const auto& left, const auto& right) noexcept
+                                { return left.get() == right.get(); }),
+                    heaps.end());
+
+        std::vector<std::unique_lock<std::shared_mutex>> accessLocks;
+        accessLocks.reserve(heaps.size());
+        for (const auto& heap : heaps)
+        {
+            accessLocks.emplace_back(heap->m_access);
+        }
+
+        for (const DescriptorCopySlot& slot : slots)
+        {
+            if (slot.Source->m_closed.load(std::memory_order_acquire) ||
+                slot.Source->m_poisoned.load(std::memory_order_acquire) ||
+                slot.Destination->m_closed.load(std::memory_order_acquire) ||
+                slot.Destination->m_poisoned.load(std::memory_order_acquire))
+            {
+                return false;
+            }
+            auto snapshot = slot.Source->SnapshotOne(slot.SourceSlot, true);
+            if (!snapshot)
+            {
+                return false;
+            }
+            snapshots.push_back(std::move(*snapshot));
+        }
+
+        nativeCopy();
+
+        for (std::size_t index = 0; index < slots.size(); ++index)
+        {
+            const DescriptorCopySlot& slot = slots.at(index);
+            const DescriptorSlotSnapshot& snapshot = snapshots.at(index);
+            if (!slot.Destination->Publish(slot.DestinationSlot, snapshot.Valid, snapshot.Resources))
+            {
+                for (const DescriptorCopySlot& affected : slots)
+                {
+                    affected.Destination->Poison();
+                }
+                return false;
+            }
+        }
+        return true;
+    }
+    catch (...)
+    {
+        for (const DescriptorCopySlot& slot : slots)
+        {
+            if (slot.Destination != nullptr)
+            {
+                slot.Destination->Poison();
+            }
+        }
+        return false;
+    }
+}
+
 std::optional<DescriptorSubmissionLease> DescriptorHeapTracker::Acquire(std::span<const uint32_t> slots) const noexcept
 {
     const std::shared_lock access(m_access);
