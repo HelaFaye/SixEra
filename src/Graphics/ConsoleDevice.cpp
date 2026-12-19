@@ -612,18 +612,19 @@ bool AppendDescriptorRange(RootParameterLayout& parameter, const Range& range, u
     }
 
     parameter.HeapType = heapType;
-    parameter.Ranges.push_back(DescriptorTableRangeLayout{.Type = range.RangeType,
-                                                           .NumDescriptors = range.NumDescriptors,
-                                                           .BaseShaderRegister = range.BaseShaderRegister,
-                                                           .RegisterSpace = range.RegisterSpace,
-                                                           .Flags = flags,
-                                                           .Offset = static_cast<UINT>(offset)});
+    DescriptorTableRangeLayout descriptorRange{};
+    descriptorRange.Type = range.RangeType;
+    descriptorRange.NumDescriptors = range.NumDescriptors;
+    descriptorRange.BaseShaderRegister = range.BaseShaderRegister;
+    descriptorRange.RegisterSpace = range.RegisterSpace;
+    descriptorRange.Flags = flags;
+    descriptorRange.Offset = static_cast<UINT>(offset);
+    parameter.Ranges.push_back(std::move(descriptorRange));
     appendOffset = range.NumDescriptors == UINT_MAX ? UINT_MAX : offset + range.NumDescriptors;
     return true;
 }
 
-bool AppendDescriptorRanges(RootParameterLayout& parameter, UINT count,
-                            const D3D12_DESCRIPTOR_RANGE* ranges)
+bool AppendDescriptorRanges(RootParameterLayout& parameter, UINT count, const D3D12_DESCRIPTOR_RANGE* ranges)
 {
     if (count != 0 && ranges == nullptr)
     {
@@ -640,8 +641,7 @@ bool AppendDescriptorRanges(RootParameterLayout& parameter, UINT count,
     return true;
 }
 
-bool AppendDescriptorRanges(RootParameterLayout& parameter, UINT count,
-                            const D3D12_DESCRIPTOR_RANGE1* ranges)
+bool AppendDescriptorRanges(RootParameterLayout& parameter, UINT count, const D3D12_DESCRIPTOR_RANGE1* ranges)
 {
     if (count != 0 && ranges == nullptr)
     {
@@ -1057,9 +1057,8 @@ void TrackDescriptorWrite(DescriptorWriteContext& write, D3D12_DESCRIPTOR_HEAP_T
 
 void TrackDescriptorWrite(DescriptorWriteContext& write) noexcept
 {
-    TrackDescriptorWrite(write.Destination, write.HeapType,
-                         std::span<ID3D12Resource* const>(write.Resources.data(), write.ResourceCount),
-                         write.Method, &ExecuteDescriptorWrite, &write);
+    const std::span<ID3D12Resource* const> resources(write.Resources.data(), write.ResourceCount);
+    TrackDescriptorWrite(write.Destination, write.HeapType, resources, write.Method, &ExecuteDescriptorWrite, &write);
 }
 
 
@@ -1431,13 +1430,12 @@ void NoteRootSignature(const StandIn* list, bool compute, const void* signature)
         const StandIn* const root = IsStandIn(signature) ? static_cast<const StandIn*>(signature) : nullptr;
         const std::optional<uint32_t> memory = root == nullptr ? std::nullopt : root->MemoryParameter;
         (compute ? bindings->ComputeMemory : bindings->GraphicsMemory) = memory;
-        (compute ? bindings->ComputeLayout : bindings->GraphicsLayout) =
-            root == nullptr ? nullptr : root->RootLayout;
+        (compute ? bindings->ComputeLayout : bindings->GraphicsLayout) = root == nullptr ? nullptr : root->RootLayout;
     }
 }
 
-void InvalidateRootTables(RootArguments& arguments,
-                          const std::shared_ptr<const RootSignatureLayout>& layout) noexcept
+void InvalidateRootTables(
+    RootArguments& arguments, const std::shared_ptr<const RootSignatureLayout>& layout) noexcept
 {
     if (layout == nullptr)
     {
@@ -3313,14 +3311,14 @@ std::shared_ptr<const RootSignatureLayout> ParseRootSignatureLayout(const void* 
     try
     {
         ComPtr<ID3D12VersionedRootSignatureDeserializer> deserializer;
-        if (FAILED(D3D12CreateVersionedRootSignatureDeserializer(
-                blob, size, IID_PPV_ARGS(&deserializer))))
+        const HRESULT deserialized =
+            D3D12CreateVersionedRootSignatureDeserializer(blob, size, IID_PPV_ARGS(&deserializer));
+        if (FAILED(deserialized))
         {
             return {};
         }
 
-        const D3D12_VERSIONED_ROOT_SIGNATURE_DESC* const versioned =
-            deserializer->GetUnconvertedRootSignatureDesc();
+        const auto* const versioned = deserializer->GetUnconvertedRootSignatureDesc();
         if (versioned == nullptr)
         {
             return {};
@@ -3332,16 +3330,13 @@ std::shared_ptr<const RootSignatureLayout> ParseRootSignatureLayout(const void* 
         switch (versioned->Version)
         {
         case D3D_ROOT_SIGNATURE_VERSION_1_0:
-            parsed = AppendRootParameters(*layout, versioned->Desc_1_0.NumParameters,
-                                          versioned->Desc_1_0.pParameters);
+            parsed = AppendRootParameters(*layout, versioned->Desc_1_0.NumParameters, versioned->Desc_1_0.pParameters);
             break;
         case D3D_ROOT_SIGNATURE_VERSION_1_1:
-            parsed = AppendRootParameters(*layout, versioned->Desc_1_1.NumParameters,
-                                          versioned->Desc_1_1.pParameters);
+            parsed = AppendRootParameters(*layout, versioned->Desc_1_1.NumParameters, versioned->Desc_1_1.pParameters);
             break;
         case D3D_ROOT_SIGNATURE_VERSION_1_2:
-            parsed = AppendRootParameters(*layout, versioned->Desc_1_2.NumParameters,
-                                          versioned->Desc_1_2.pParameters);
+            parsed = AppendRootParameters(*layout, versioned->Desc_1_2.NumParameters, versioned->Desc_1_2.pParameters);
             break;
         default:
             return {};
@@ -5596,8 +5591,7 @@ constexpr D3D12_RESOURCE_STATES DesktopState(D3D12_RESOURCE_STATES state) noexce
                 bindings->Views = standIn->ViewTableGpu;
             }
             const auto& state = standIn->DescriptorState;
-            if (state == nullptr ||
-                (state->Info().Flags & D3D12_DESCRIPTOR_HEAP_FLAG_SHADER_VISIBLE) == 0)
+            if (state == nullptr || (state->Info().Flags & D3D12_DESCRIPTOR_HEAP_FLAG_SHADER_VISIBLE) == 0)
             {
                 continue;
             }
