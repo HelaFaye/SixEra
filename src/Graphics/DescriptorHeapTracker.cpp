@@ -74,33 +74,40 @@ DescriptorHeapTracker::DescriptorHeapTracker(DescriptorHeapInfo info, std::share
 
 bool DescriptorHeapTracker::Write(uint32_t slot, std::span<const DescriptorResourceRef> resources) noexcept
 {
+    return WriteWith(slot, resources, [] {});
+}
+
+bool DescriptorHeapTracker::Invalidate(uint32_t slot) noexcept
+{
+    return ApplyWrite(slot, false, {}, [] {});
+}
+
+bool DescriptorHeapTracker::ApplyWrite(uint32_t slot, bool valid, std::span<const DescriptorResourceRef> resources,
+                                       const std::function<void()>& nativeWrite) noexcept
+{
     if (slot >= Size() || m_closed.load(std::memory_order_acquire) || m_poisoned.load(std::memory_order_acquire))
     {
         return false;
     }
 
-    std::vector<DescriptorResourceRef> prepared;
     try
     {
-        prepared.assign(resources.begin(), resources.end());
+        std::vector<DescriptorResourceRef> prepared(resources.begin(), resources.end());
+        const std::unique_lock access(m_access);
+        if (m_closed.load(std::memory_order_acquire) || m_poisoned.load(std::memory_order_acquire))
+        {
+            return false;
+        }
+
+        nativeWrite();
+        return Publish(slot, valid, std::move(prepared));
     }
     catch (...)
     {
         Poison();
         return false;
     }
-    return Publish(slot, true, std::move(prepared));
 }
-
-bool DescriptorHeapTracker::Invalidate(uint32_t slot) noexcept
-{
-    if (slot >= Size() || m_closed.load(std::memory_order_acquire) || m_poisoned.load(std::memory_order_acquire))
-    {
-        return false;
-    }
-    return Publish(slot, false, {});
-}
-
 bool DescriptorHeapTracker::Publish(uint32_t slot, bool valid, std::vector<DescriptorResourceRef>&& resources) noexcept
 {
     try
@@ -174,6 +181,7 @@ std::optional<DescriptorSlotSnapshot> DescriptorHeapTracker::SnapshotOne(uint32_
 std::optional<std::vector<DescriptorSlotSnapshot>> DescriptorHeapTracker::SnapshotRange(uint32_t start,
                                                                                         uint32_t count) const noexcept
 {
+    const std::shared_lock access(m_access);
     if (m_closed.load(std::memory_order_acquire) || m_poisoned.load(std::memory_order_acquire) || start > Size() ||
         count > Size() - start)
     {
@@ -202,66 +210,82 @@ std::optional<std::vector<DescriptorSlotSnapshot>> DescriptorHeapTracker::Snapsh
 }
 
 bool DescriptorHeapTracker::CopyFrom(const DescriptorHeapTracker& source, uint32_t sourceStart,
-                                     uint32_t destinationStart, uint32_t count) noexcept
+                                      uint32_t destinationStart, uint32_t count) noexcept
 {
-    if (m_closed.load(std::memory_order_acquire) || m_poisoned.load(std::memory_order_acquire) ||
-        source.m_closed.load(std::memory_order_acquire) || source.m_poisoned.load(std::memory_order_acquire) ||
-        m_info.Type != source.m_info.Type || sourceStart > source.Size() || count > source.Size() - sourceStart ||
-        destinationStart > Size() || count > Size() - destinationStart)
-    {
-        return false;
-    }
+    return CopyFromWith(source, sourceStart, destinationStart, count, [] {});
+}
 
-    if (this == &source && count != 0)
+bool DescriptorHeapTracker::CopyFromOperation(const DescriptorHeapTracker& source, uint32_t sourceStart,
+                                              uint32_t destinationStart, uint32_t count,
+                                              const std::function<void()>& nativeCopy) noexcept
+{
+    try
     {
-        const uint64_t sourceEnd = static_cast<uint64_t>(sourceStart) + count;
-        const uint64_t destinationEnd = static_cast<uint64_t>(destinationStart) + count;
-        if (sourceStart < destinationEnd && destinationStart < sourceEnd)
+        std::unique_lock destinationAccess(m_access, std::defer_lock);
+        std::shared_lock sourceAccess(source.m_access, std::defer_lock);
+        if (this == &source)
+        {
+            destinationAccess.lock();
+        }
+        else
+        {
+            std::lock(destinationAccess, sourceAccess);
+        }
+
+        if (m_closed.load(std::memory_order_acquire) || m_poisoned.load(std::memory_order_acquire) ||
+            source.m_closed.load(std::memory_order_acquire) || source.m_poisoned.load(std::memory_order_acquire) ||
+            m_info.Type != source.m_info.Type || sourceStart > source.Size() || count > source.Size() - sourceStart ||
+            destinationStart > Size() || count > Size() - destinationStart)
         {
             return false;
         }
-    }
 
-    auto snapshots = source.SnapshotRange(sourceStart, count);
-    if (!snapshots)
-    {
-        return false;
-    }
-
-    // Allocate all copies before publishing any destination slot. This keeps
-    // ordinary allocation failure from leaving a partially updated range.
-    std::vector<std::vector<DescriptorResourceRef>> prepared;
-    try
-    {
-        prepared.reserve(count);
-        for (const auto& snapshot : *snapshots)
+        if (this == &source && count != 0)
         {
-            prepared.push_back(snapshot.Resources);
+            const uint64_t sourceEnd = static_cast<uint64_t>(sourceStart) + count;
+            const uint64_t destinationEnd = static_cast<uint64_t>(destinationStart) + count;
+            if (sourceStart < destinationEnd && destinationStart < sourceEnd)
+            {
+                return false;
+            }
         }
+
+        std::vector<DescriptorSlotSnapshot> snapshots;
+        std::vector<std::vector<DescriptorResourceRef>> prepared;
+        snapshots.reserve(count);
+        prepared.reserve(count);
+        for (uint32_t offset = 0; offset < count; ++offset)
+        {
+            auto snapshot = source.SnapshotOne(sourceStart + offset, true);
+            if (!snapshot)
+            {
+                return false;
+            }
+            prepared.push_back(snapshot->Resources);
+            snapshots.push_back(std::move(*snapshot));
+        }
+
+        nativeCopy();
+
+        for (uint32_t offset = 0; offset < count; ++offset)
+        {
+            if (!Publish(destinationStart + offset, snapshots.at(offset).Valid, std::move(prepared.at(offset))))
+            {
+                Poison();
+                return false;
+            }
+        }
+        return true;
     }
     catch (...)
     {
         Poison();
         return false;
     }
-
-    auto preparedEntry = prepared.begin();
-    uint32_t offset = 0;
-    for (const auto& snapshot : *snapshots)
-    {
-        if (!Publish(destinationStart + offset, snapshot.Valid, std::move(*preparedEntry)))
-        {
-            Poison();
-            return false;
-        }
-        ++preparedEntry;
-        ++offset;
-    }
-    return true;
 }
-
 std::optional<DescriptorSubmissionLease> DescriptorHeapTracker::Acquire(std::span<const uint32_t> slots) const noexcept
 {
+    const std::shared_lock access(m_access);
     if (m_closed.load(std::memory_order_acquire) || m_poisoned.load(std::memory_order_acquire))
     {
         return std::nullopt;
@@ -291,6 +315,7 @@ std::optional<DescriptorSubmissionLease> DescriptorHeapTracker::Acquire(std::spa
 
 std::vector<DescriptorSlotSnapshot> DescriptorHeapTracker::TakeDirty() noexcept
 {
+    const std::shared_lock access(m_access);
     std::vector<DescriptorSlotSnapshot> snapshots;
     if (m_poisoned.load(std::memory_order_acquire))
     {

@@ -3,9 +3,12 @@
 #include <atomic>
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <memory>
 #include <optional>
+#include <shared_mutex>
 #include <span>
+#include <utility>
 #include <vector>
 
 #include "Graphics/DescriptorDirtySet.h"
@@ -84,12 +87,47 @@ public:
     // A successful write publishes a new slot generation and marks the slot dirty.
     // Resource references are opaque lifetime tokens; descriptor bytes are never inspected.
     [[nodiscard]] bool Write(uint32_t slot, std::span<const DescriptorResourceRef> resources = {}) noexcept;
+
+    // Executes the native descriptor operation while holding the heap's exclusive
+    // access lock, then publishes the new slot version before readers can snapshot it.
+    template <typename NativeWrite>
+    [[nodiscard]] bool WriteWith(uint32_t slot, std::span<const DescriptorResourceRef> resources,
+                                 NativeWrite&& nativeWrite) noexcept
+    {
+        try
+        {
+            const std::function<void()> operation(std::forward<NativeWrite>(nativeWrite));
+            return ApplyWrite(slot, true, resources, operation);
+        }
+        catch (...)
+        {
+            Poison();
+            return false;
+        }
+    }
+
     [[nodiscard]] bool Invalidate(uint32_t slot) noexcept;
 
     // Copies tracker metadata for one valid, non-overlapping CPU descriptor range.
-    // The native D3D12 copy must be performed separately by the caller.
+    // The native D3D12 copy is performed inside the same ordered transaction.
     [[nodiscard]] bool CopyFrom(const DescriptorHeapTracker& source, uint32_t sourceStart, uint32_t destinationStart,
                                 uint32_t count) noexcept;
+
+    template <typename NativeCopy>
+    [[nodiscard]] bool CopyFromWith(const DescriptorHeapTracker& source, uint32_t sourceStart,
+                                    uint32_t destinationStart, uint32_t count, NativeCopy&& nativeCopy) noexcept
+    {
+        try
+        {
+            const std::function<void()> operation(std::forward<NativeCopy>(nativeCopy));
+            return CopyFromOperation(source, sourceStart, destinationStart, count, operation);
+        }
+        catch (...)
+        {
+            Poison();
+            return false;
+        }
+    }
 
     // Captures the state of a range. Invalid/unallocated slots are included as invalid
     // snapshots for copy propagation; out-of-range requests fail.
@@ -121,10 +159,16 @@ private:
     };
 
     [[nodiscard]] std::optional<DescriptorSlotSnapshot> SnapshotOne(uint32_t slot, bool allowInvalid) const noexcept;
+    [[nodiscard]] bool ApplyWrite(uint32_t slot, bool valid, std::span<const DescriptorResourceRef> resources,
+                                  const std::function<void()>& nativeWrite) noexcept;
+    [[nodiscard]] bool CopyFromOperation(const DescriptorHeapTracker& source, uint32_t sourceStart,
+                                         uint32_t destinationStart, uint32_t count,
+                                         const std::function<void()>& nativeCopy) noexcept;
     [[nodiscard]] bool Publish(uint32_t slot, bool valid, std::vector<DescriptorResourceRef>&& resources) noexcept;
 
     DescriptorHeapInfo m_info;
     std::shared_ptr<const void> m_heapOwner;
+    mutable std::shared_mutex m_access;
     DescriptorDirtySet m_dirty;
     mutable DescriptorRecordTable m_records;
     std::vector<Slot> m_slots;
