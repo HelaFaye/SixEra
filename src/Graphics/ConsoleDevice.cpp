@@ -2527,10 +2527,14 @@ D3D12_SAMPLER_DESC DesktopSampler(const ConsoleSamplerDesc& console) noexcept
             return;
         }
 
-        if (destinationLocation)
+        if (sourceLocation || destinationLocation)
         {
-            destinationLocation->Heap->Poison();
-            Record("device::CopyDescriptorsSimple", "destination is tracked but source metadata is unavailable");
+            if (destinationLocation)
+            {
+                destinationLocation->Heap->Poison();
+            }
+            Record("device::CopyDescriptorsSimple", "only one side of the descriptor copy is tracked; copy rejected");
+            return;
         }
         device->CopyDescriptorsSimple(count, *to, *from, type);
     }
@@ -2749,12 +2753,25 @@ DeviceCopyDescriptors(const StandIn* self, UINT destinationRanges, const D3D12_C
             return;
         }
 
-        for (const auto& location : destinationLocations)
+        const bool anyTracked = std::ranges::any_of(sourceLocations, [](const auto& location) { return location.has_value(); }) ||
+                                std::ranges::any_of(destinationLocations,
+                                                    [](const auto& location) { return location.has_value(); }) ||
+                                !trackedDestinationHeaps.empty();
+        if (anyTracked)
         {
-            if (location)
+            for (const auto& location : destinationLocations)
             {
-                location->Heap->Poison();
+                if (location)
+                {
+                    location->Heap->Poison();
+                }
             }
+            for (const auto& heap : trackedDestinationHeaps)
+            {
+                heap->Poison();
+            }
+            Record("device::CopyDescriptors", "only part of the descriptor copy is tracked; copy rejected");
+            return;
         }
         nativeCopy();
     }

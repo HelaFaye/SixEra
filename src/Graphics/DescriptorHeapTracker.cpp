@@ -483,7 +483,15 @@ std::vector<DescriptorSlotSnapshot> DescriptorHeapTracker::TakeDirty() noexcept
 
 void DescriptorHeapTracker::Close() noexcept
 {
-    m_closed.store(true, std::memory_order_release);
+    try
+    {
+        const std::unique_lock access(m_access);
+        m_closed.store(true, std::memory_order_release);
+    }
+    catch (...)
+    {
+        m_closed.store(true, std::memory_order_release);
+    }
 }
 
 void DescriptorHeapTracker::Poison() noexcept
