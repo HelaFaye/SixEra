@@ -1,6 +1,6 @@
 # SixEra porting progress
 
-Last updated: 2026-12-19 (scheduler exact-head verification refresh)
+Last updated: 2026-12-19 (scheduler CI and integration-base drift review)
 
 ## Mission and architecture
 
@@ -135,3 +135,13 @@ The previous PR #4 head `be642e88e144a2a59ac8452c816088c3bfa8a5f2` produced exac
 - The source workflow `.github/workflows/ci.yml` exists on the integration branch, but GitHub API inspection of default-branch `main` shows only `sixera-bootstrap.yml` under `.github/workflows`. The workflow's `workflow_dispatch` trigger is therefore not manually dispatchable from the current default-branch state. The GitHub connection available in this session exposes read and rerun operations, but no workflow-dispatch operation. No change was made to `main`.
 - clang-format 22.1.8 remains an unresolved gate: the previous run reported 114 violations across `SubmissionScheduler.cpp`, `SubmissionScheduler.h`, and `SubmissionSchedulerTests.cpp`. No formatter pass has been run on the compiler-fix head.
 - Keep PR #4 draft. Before review/merge, format the three affected files with the repository's exact clang-format 22.1.8, obtain an authorized CI trigger for the resulting exact head, and pass MSVC + Core Check, Clang-CL, tests, clang-tidy, and compatibility docs. Do not reuse an older run as evidence for a newer SHA.
+
+## Integration-base drift — 2026-12-19
+
+- Current integration branch tip: `abac7551f418684f3cabdb7b4ac4044a3cd15ce6`. Scheduler branch tip when checked: `d0570a0a5adfee0223d1c10fdd8a245b267110a4`.
+- The merge base remains `1a6170b34add5c65ccaa0e028c467a1f6682b8e7`. GitHub's compare endpoint reports the scheduler branch as diverged: 27 commits ahead and 3 commits behind the current integration tip.
+- The three integration-only commits are `07a92864f54676f79bae5adea4b841101d63ef4d`, `5eb73df235ac671844b6dc9af877a95b5f93ee94`, and `abac7551f418684f3cabdb7b4ac4044a3cd15ce6`. Their changes are documentation and policy only; no scheduler C++ or test source path appears in that base-branch change set.
+- Shared modified documentation paths include `docs/HANDOFF-ENGINEER-2-SUBMISSION-2026-12-19.md`, `docs/PORTING-DECISIONS.md`, `docs/SIXERA-PORTING-PLAN.md`, `docs/SIXERA-PORTING-PROGRESS.md`, and `docs/VICTORY-FEATURE-PARITY.md`. The integration commits also update `AGENTS.md`, `docs/ENGINE-INTEGRATION.md`, and Engineer 1's descriptor handoff.
+- GitHub currently reports PR #4 `mergeable_state=dirty`. The compare result and shared-file overlap require deliberate three-way reconciliation; the exact conflicting hunks have not been individually resolved.
+- No merge, rebase, reset, or force update was performed. Preserve both engineer workstreams. Before PR #4 can be reviewed against the current integration tip, reconcile the overlapping documentation while retaining Engineer 1's descriptor lease and policy updates. The scheduler implementation files themselves are not among the three new integration-base changes.
+- PR #4 remains draft. Its latest scheduler head still has no check runs, statuses, or workflow run; base synchronization does not substitute for exact-head CI.
