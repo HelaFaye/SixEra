@@ -181,3 +181,54 @@ TEST_CASE("Descriptor submission lease prevents heap close from destroying captu
     lease.reset();
     CHECK(weak.expired());
 }
+
+TEST_CASE("Descriptor batch copies publish all mapped destination slots in one transaction", "[graphics][descriptors]")
+{
+    auto sourceA = std::make_shared<DescriptorHeapTracker>(HeapInfo());
+    auto sourceB = std::make_shared<DescriptorHeapTracker>(HeapInfo());
+    auto destination = std::make_shared<DescriptorHeapTracker>(HeapInfo());
+    auto resource = std::make_shared<uint64_t>(0x9ABC);
+    const std::array<DescriptorResourceRef, 1> refs{resource};
+    REQUIRE(sourceA->Write(1, refs));
+    REQUIRE(sourceB->Write(2));
+
+    const std::array<OpenEra::Graphics::DescriptorCopySlot, 2> copies{{
+        {.Source = sourceA, .SourceSlot = 1, .Destination = destination, .DestinationSlot = 4},
+        {.Source = sourceB, .SourceSlot = 2, .Destination = destination, .DestinationSlot = 5},
+    }};
+    bool nativeCopyCalled = false;
+    REQUIRE(DescriptorHeapTracker::CopyBatchWith(copies, [&] { nativeCopyCalled = true; }));
+    CHECK(nativeCopyCalled);
+
+    const auto copied = destination->SnapshotRange(4, 2);
+    REQUIRE(copied);
+    CHECK(copied->at(0).Valid);
+    CHECK(copied->at(0).Generation == 1);
+    CHECK(copied->at(0).Resources.size() == 1);
+    CHECK(copied->at(1).Valid);
+    CHECK(copied->at(1).Generation == 1);
+}
+
+TEST_CASE("Descriptor batch copies reject overlap and repeated destinations before native copy",
+          "[graphics][descriptors]")
+{
+    auto heap = std::make_shared<DescriptorHeapTracker>(HeapInfo());
+    REQUIRE(heap->Write(1));
+    REQUIRE(heap->Write(2));
+
+    const std::array<OpenEra::Graphics::DescriptorCopySlot, 2> overlapping{{
+        {.Source = heap, .SourceSlot = 1, .Destination = heap, .DestinationSlot = 2},
+        {.Source = heap, .SourceSlot = 2, .Destination = heap, .DestinationSlot = 3},
+    }};
+    bool nativeCopyCalled = false;
+    CHECK_FALSE(DescriptorHeapTracker::CopyBatchWith(overlapping, [&] { nativeCopyCalled = true; }));
+    CHECK_FALSE(nativeCopyCalled);
+
+    const std::array<OpenEra::Graphics::DescriptorCopySlot, 2> repeatedDestination{{
+        {.Source = heap, .SourceSlot = 1, .Destination = heap, .DestinationSlot = 4},
+        {.Source = heap, .SourceSlot = 2, .Destination = heap, .DestinationSlot = 4},
+    }};
+    CHECK_FALSE(DescriptorHeapTracker::CopyBatchWith(repeatedDestination, [&] { nativeCopyCalled = true; }));
+    CHECK_FALSE(nativeCopyCalled);
+}
+
