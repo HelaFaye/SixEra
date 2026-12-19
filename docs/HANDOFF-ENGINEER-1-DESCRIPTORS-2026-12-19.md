@@ -10,12 +10,13 @@ Turn the two already-tested descriptor primitives into a working native D3D12 de
 
 ## Exact starting state
 
-- SixEra integration PR [#1](https://github.com/HelaFaye/SixEra/pull/1), branch `integration/victory-full-port-20261219`, pre-review docs head `1a6170b34add5c65ccaa0e028c467a1f6682b8e7`; exact-head workflow [#50536613267](https://github.com/HelaFaye/SixEra/actions/runs/50536613267) passed all four jobs (MSVC + Core Check, Clang-CL, clang-format/clang-tidy and compatibility docs). The older docs-tip run [#50536443247](https://github.com/HelaFaye/SixEra/actions/runs/50536443247) was cancelled and is superseded. The documentation revision containing this handoff needs its own exact-head CI.
+- SixEra integration PR [#1](https://github.com/HelaFaye/SixEra/pull/1), branch `integration/victory-full-port-20261219`, prior docs head `abac7551f418684f3cabdb7b4ac4044a3cd15ce6`; exact-head workflow [#50545448096](https://github.com/HelaFaye/SixEra/actions/runs/50545448096) passed all four jobs. The documentation revision containing this handoff needs its own exact-head CI.
 - Descriptor dirty-set PR [#2](https://github.com/HelaFaye/SixEra/pull/2), head `554a9948f2740594c6e01b689a8be1b2d314e88f`; [workflow #50532841793](https://github.com/HelaFaye/SixEra/actions/runs/50532841793) passed all four jobs.
 - Descriptor-record PR [#3](https://github.com/HelaFaye/SixEra/pull/3), head `3495633fc40acd235141db044571499626d8696d`; [workflow #50533414407](https://github.com/HelaFaye/SixEra/actions/runs/50533414407) passed all four jobs. PR #3 is stacked on PR #2.
+- Descriptor runtime successor [PR #5](https://github.com/HelaFaye/SixEra/pull/5), branch `feat/descriptor-mirror-runtime-20261219`, current head `a93a0ee221460f90d3ee70443acf1ab9c131f0e3`; draft, based on PR #3. Exact-head workflow [#50546594463](https://github.com/HelaFaye/SixEra/actions/runs/50546594463) is in progress. This slice contains tracker/lease foundations and synthetic tests only; native D3D12 interception and queue/fence attachment remain open.
 - Source reference: private submodule `vendor/VIctory`, pinned to `8f27949d74de1da2caf8aa597fdcd328b85ea906`. Authorized submodule access is required.
 
-Do not amend or force-push PR #2 or #3. Develop a successor branch from the PR #3 feature head once the owner has reviewed the stack; suggested branch: `feat/descriptor-mirror-runtime-20261219`. Keep PR #2 → #3 → descriptor integration as a reviewable sequence. PRs remain drafts; do not merge them on behalf of maintainers.
+Do not amend or force-push PR #2 or #3. The successor branch `feat/descriptor-mirror-runtime-20261219` already exists from PR #3's exact feature head, and PR #5 is the draft successor. Keep PR #2 → #3 → PR #5 as a reviewable sequence. PRs remain drafts; do not merge them on behalf of maintainers.
 
 ## Authoritative reading
 

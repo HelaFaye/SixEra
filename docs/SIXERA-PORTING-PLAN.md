@@ -105,7 +105,7 @@ Source-side CI diagnosis for Belobug PR #9 is assigned to Engineer 2 but is a se
 
 ## Descriptor runtime integration gate (2026-12-19)
 
-The descriptor workstream is a runtime integration milestone, not another pair of isolated data-structure ports.
+The descriptor workstream is a runtime integration milestone, not another pair of isolated data-structure ports. The first tracker/lease foundation is in draft PR #5 on `feat/descriptor-mirror-runtime-20261219`; it does not yet constitute native D3D12 mirror behavior. Track the remaining native wiring and exact-head CI in `docs/SIXERA-PORTING-PROGRESS.md`.
 
 1. Preserve the reviewable dependency chain: PR #2 dirty-slot primitive → PR #3 generation-record primitive → a successor descriptor-runtime PR based on PR #3's feature head. Do not amend or force-push PR #2/#3.
 2. Audit the existing native D3D12 seams in `src/Graphics/ConsoleDevice.cpp`: heap creation/range translation/destruction; descriptor creation; CPU descriptor copies; heap and root-table binding; draw/dispatch; queue execution; and the `ViewTargets` resource/format/sample metadata.

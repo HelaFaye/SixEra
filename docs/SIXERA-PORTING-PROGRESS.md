@@ -89,7 +89,16 @@ Engineer 1 owns the descriptor synchronization hook and descriptor state contrac
 4. GTA VI profiles, renderer patches, keyboard/mouse/controller mapping, ray tracing/ambient and external FSR bridge.
 5. CLI census/inspect/translate/warm/replay and diagnostics parity.
 
-## Descriptor runtime review — implementation not started
+## Descriptor runtime review — tracker foundation started; native D3D12 wiring pending
+### Tracker implementation update — 2026-12-19
+
+- Successor branch: `feat/descriptor-mirror-runtime-20261219`, created from PR #3's exact feature head `3495633fc40acd235141db044571499626d8696d`.
+- Draft integration PR: [#5](https://github.com/HelaFaye/SixEra/pull/5), based on `feat/descriptor-record-table-20261219`. Current head: `a93a0ee221460f90d3ee70443acf1ab9c131f0e3`.
+- PR #5 adds `DescriptorHeapTracker`, composing #2's dirty set and #3's record table; logical/native/reserved-capacity accounting; generated heap IDs when not supplied; generation-checked per-slot resource references; snapshots and a move-only submission lease; metadata-copy validation; synthetic tests and CMake registration.
+- Exact-head workflow [#50546594463](https://github.com/HelaFaye/SixEra/actions/runs/50546594463) is in progress. It is not yet a pass.
+- Superseded first attempt [#50546124141](https://github.com/HelaFaye/SixEra/actions/runs/50546124141) exposed clang-format violations, MSVC Core Check C26456 warnings, a test that retained its own caller `shared_ptr`, and a concurrent-drain test that incorrectly expected the final drain alone to contain previously drained slots. These were corrected in `a93a0ee...`; the replacement run is authoritative.
+- This is a tracker/lease foundation only. It does not yet create/copy native mirror descriptors, hook native heap creation/destruction, intercept native descriptor writes/copies, propagate `ViewTargets` metadata, capture root-signature descriptor ranges, or attach leases to queue/fence completion. No GPU or title test is claimed.
+
 
 ### Verified repository baseline
 
@@ -107,17 +116,17 @@ The existing implementation already has concrete integration seams in `src/Graph
 - PR #2 provides an atomic dirty-slot bitset; PR #3 provides generation-keyed per-slot keys and striped guards. Both pass their exact-head four-job workflows.
 - `DescriptorDirtySet::Take()` exchanges words individually; it is not a single heap-wide atomic snapshot.
 - `DescriptorRecordTable::Get()` reads the atomic 64-bit key only. It is not a coherent snapshot of external resource/descriptor metadata. Publish and inspect associated per-slot state under the appropriate slot guard.
-- The current primitives do not implement heap identity, actual descriptor contents, resource retention, command-list snapshots, queue association or fence retirement.
-- No descriptor mirror/journal runtime integration has started. No GPU or title test is claimed.
+- PR #5 now adds a tracker layer for heap identity, actual-backed slot bounds, per-slot generations, resource-reference snapshots and a move-only lease. It does not contain opaque native descriptor contents or create a mirror heap; native D3D12 integration remains unwired.
+- Command-list root-table snapshots, native write/copy interception, queue association and fence-based retirement remain outstanding. No GPU or title test is claimed.
 
 ### Shared implementation gates
 
-1. Agree on the descriptor submission lease and fence-retirement semantics in both handoffs before touching shared queue/command-list integration points.
-2. Implement heap/slot identity and generation semantics plus actual-backed bounds.
-3. Wire supported write/copy interception and metadata propagation.
-4. Capture descriptor heap/root-table state and validate root signature ranges/volatility.
-5. Implement queue/fence-scoped retention and deferred retirement, including multi-queue and failed-signal/device-removal cases.
-6. Add synthetic concurrency/lifetime tests and available Windows D3D12 integration tests.
+1. Keep Engineer 1/Engineer 2's move-only lease and per-queue fence contract synchronized; do not edit shared scheduler files without the agreed interface.
+2. Wire the tracker into native heap creation/destruction with stable lifetime ownership and requested/native/reserved capacity.
+3. Intercept supported native API descriptor writes and CPU copies, and propagate/invalidate `ViewTargets` metadata.
+4. Track command-list heap/root-table bindings and resolve root-signature range/volatility semantics.
+5. Add actual native descriptor mirroring/versioning and queue/fence-scoped retention/deferred retirement, including multi-queue and failed-signal/device-removal cases.
+6. Complete shim-level, synthetic concurrency/lifetime and available Windows D3D12 integration tests.
 7. Only then add the descriptor journal and title descriptor-store interception.
 
 ### Unresolved items / blockers
@@ -125,7 +134,7 @@ The existing implementation already has concrete integration seams in `src/Graph
 - Source-instructions access is no longer a blocker: the sole root `AGENTS.md` at the pinned VIctory commit was read directly from the source repository and the recursive tree contained no nested `AGENTS.md`. Engineer 1 must still initialize the authorized private submodule locally to inspect source files and run the prescribed Rust/Windows checks.
 - Confirm the pinned Windows SDK / supported device interface for GPU-timeline descriptor-copy APIs; do not conflate these with the existing CPU-timeline device copy methods.
 - Establish how the title/native allocator signals per-slot free/reuse. D3D12 exposes heap lifetime, not a generic per-slot free operation. If no allocator/interception signal is observable, record the limitation rather than inventing a free hook.
-- Exact-head CI for the new documentation commit is pending; the previous integration docs head passed run #50536613267. PRs #2/#3 remain separate and unchanged.
+- The prior integration documentation head `abac7551f418684f3cabdb7b4ac4044a3cd15ce6` passed all four jobs in [#50545448096](https://github.com/HelaFaye/SixEra/actions/runs/50545448096). This progress update needs a new exact-head run. PRs #2/#3 remain separate and unchanged.
 
 ### OpenEra backport gate
 
