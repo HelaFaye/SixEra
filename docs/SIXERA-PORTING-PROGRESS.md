@@ -13,7 +13,8 @@ OpenEra remains a separate general GameCore project governed by its original `CO
 - OpenEra base: `4512c123b1c4330e91daa361ebd2cc5c04b63573`.
 - History-preserving SixEra import commit: `99f2075ceb2d66d86c1924bacd3a960df9c348de`; its second parent is the exact OpenEra base.
 - VIctory reference: private submodule `vendor/VIctory`, pinned to `8f27949d74de1da2caf8aa597fdcd328b85ea906`.
-- Engineers and CI require explicit read access to the private source repository. The submodule pin stays fixed during the current ports.
+- The pinned source root `AGENTS.md` was read directly from `HelaFaye/Belobug-HUD-Audit-Handoff` at that commit (blob `d831e4535d607f28ff68e0b9cb3c95df9a961212`). A recursive tree check found no nested `AGENTS.md` files at the pin.
+- Also inspected pinned source `README.md` (blob `ef201af2d3a86258ef591b127efe6b683567a897`), `docs/architecture.md` (`90baaf9b6648ef3d8e017605ffbb0abdc138b3d8`), `docs/findings.md` (`6ad9b32b11b8bc1b9e827fb22c09829f807bdac5`), `docs/replay.md` (`11c01d65f397753e6231603116efc853871cf78a`) and `docs/asset-policy.md` (`e8957a5d040160d80486e5536162804eb6ce074a`). The submodule pin stays fixed during current ports; source-side implementation still requires authorized submodule initialization for local builds/tests.
 - Preserve one native C++ product. The Rust tree remains a pinned, immutable implementation/reference and provenance source while ports are under review.
 
 ## Current exact-head pull requests
@@ -121,7 +122,7 @@ The existing implementation already has concrete integration seams in `src/Graph
 
 ### Unresolved items / blockers
 
-- The private submodule's `vendor/VIctory/AGENTS.md` could not be retrieved through the current GitHub file-access route (404). Engineer 1 must read it from an authorized initialized submodule before source-derived implementation; do not assume its contents.
+- Source-instructions access is no longer a blocker: the sole root `AGENTS.md` at the pinned VIctory commit was read directly from the source repository and the recursive tree contained no nested `AGENTS.md`. Engineer 1 must still initialize the authorized private submodule locally to inspect source files and run the prescribed Rust/Windows checks.
 - Confirm the pinned Windows SDK / supported device interface for GPU-timeline descriptor-copy APIs; do not conflate these with the existing CPU-timeline device copy methods.
 - Establish how the title/native allocator signals per-slot free/reuse. D3D12 exposes heap lifetime, not a generic per-slot free operation. If no allocator/interception signal is observable, record the limitation rather than inventing a free hook.
 - Exact-head CI for the new documentation commit is pending; the previous integration docs head passed run #50536613267. PRs #2/#3 remain separate and unchanged.

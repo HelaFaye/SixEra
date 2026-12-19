@@ -27,7 +27,8 @@ Read before coding:
 - `docs/ENGINE-INTEGRATION.md`
 - `docs/VICTORY-FEATURE-PARITY.md`
 - `docs/PORTING-DECISIONS.md` and `docs/ASSET-POLICY.md`
-- Pinned VIctory: `AGENTS.md` first, then `crates/victory-gpu/src/descriptor.rs`, `descriptor/host.rs`, `shadow.rs`, `book.rs`, `port_descriptors.rs`, and `port_journal.rs`. The private submodule's `vendor/VIctory/AGENTS.md` was not readable through the current GitHub file-access route; obtain authorized submodule access and read it locally before any source-derived implementation. If access is unavailable, pause source porting and record the blocker.
+- Pinned VIctory source instructions and design documents have been read at `8f27949d74de1da2caf8aa597fdcd328b85ea906`: root `AGENTS.md` (blob `d831e4535d607f28ff68e0b9cb3c95df9a961212`; the recursive source tree has no nested `AGENTS.md`), `README.md`, `docs/architecture.md`, `docs/findings.md`, `docs/replay.md`, and `docs/asset-policy.md`. The source tree is private; obtain approved access and initialize the submodule locally before inspecting descriptor code or running source-side tests.
+- Then inspect `crates/victory-gpu/src/descriptor.rs`, `descriptor/host.rs`, `shadow.rs`, `book.rs`, `port_descriptors.rs`, and `port_journal.rs`. Preserve exact pinned revisions and source-file provenance; do not infer missing behavior from README/performance descriptions.
 
 Inspect current SixEra D3D12 heap, descriptor write/copy, command-list and resource-release paths before choosing integration points. Reuse or extend the existing OpenEra-derived architecture; do not create a parallel descriptor subsystem without documenting why.
 
