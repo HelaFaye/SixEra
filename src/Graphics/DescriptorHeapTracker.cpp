@@ -604,8 +604,8 @@ std::optional<DescriptorSubmissionLease> DescriptorHeapTracker::Acquire(std::spa
     }
 }
 
-std::optional<DescriptorSubmissionLease> DescriptorHeapTracker::AcquireRange(uint32_t start,
-                                                                             uint32_t count) noexcept
+std::optional<DescriptorSubmissionLease> DescriptorHeapTracker::AcquireRange(
+    uint32_t start, uint32_t count) noexcept
 {
     try
     {
@@ -686,21 +686,12 @@ std::optional<DescriptorSubmissionLease> DescriptorHeapTracker::AcquireRanges(
             }
         }
 
-        const auto lessPin = [](const DescriptorSubmissionLease::SlotPin& left,
-                                const DescriptorSubmissionLease::SlotPin& right) noexcept
+        const auto lessPin = [](const auto& left, const auto& right) noexcept
         {
-            if (left.Heap.owner_before(right.Heap))
-            {
-                return true;
-            }
-            if (right.Heap.owner_before(left.Heap))
-            {
-                return false;
-            }
-            return left.Slot < right.Slot;
+            return left.Heap.owner_before(right.Heap) ||
+                   (!right.Heap.owner_before(left.Heap) && left.Slot < right.Slot);
         };
-        const auto samePin = [](const DescriptorSubmissionLease::SlotPin& left,
-                                const DescriptorSubmissionLease::SlotPin& right) noexcept
+        const auto samePin = [](const auto& left, const auto& right) noexcept
         {
             return left.Heap.get() == right.Heap.get() && left.Slot == right.Slot;
         };
