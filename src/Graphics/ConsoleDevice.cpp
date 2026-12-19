@@ -763,23 +763,28 @@ struct ListBindings
     [[nodiscard]] std::optional<DescriptorSubmissionLease> PrepareDescriptorLease() const noexcept;
 };
 
+struct RootTableBindingState
+{
+    const RootArguments& Arguments;
+    const std::shared_ptr<const RootSignatureLayout>& Layout;
+    const std::map<uint32_t, BoundDescriptorTable>& Tables;
+    bool LayoutUnavailable;
+};
+
 std::optional<DescriptorSubmissionLease> ListBindings::PrepareDescriptorLease() const noexcept
 {
     try
     {
         std::vector<DescriptorHeapRange> ranges;
-        const auto appendTables = [&](const RootArguments& arguments,
-                                      const std::shared_ptr<const RootSignatureLayout>& layout,
-                                      const std::map<uint32_t, BoundDescriptorTable>& tables,
-                                      bool layoutUnavailable)
+        const auto appendTables = [&](const RootTableBindingState& state)
         {
-            if (layoutUnavailable)
+            if (state.LayoutUnavailable)
             {
                 return false;
             }
-            if (layout == nullptr)
+            if (state.Layout == nullptr)
             {
-                for (const auto& [parameter, argument] : arguments)
+                for (const auto& [parameter, argument] : state.Arguments)
                 {
                     static_cast<void>(parameter);
                     if (argument.Address != 0)
@@ -787,26 +792,24 @@ std::optional<DescriptorSubmissionLease> ListBindings::PrepareDescriptorLease() 
                         return false;
                     }
                 }
-                return tables.empty();
+                return state.Tables.empty();
             }
 
-            constexpr UINT kDirectHeapIndexingFlags =
-                D3D12_ROOT_SIGNATURE_FLAG_CBV_SRV_UAV_HEAP_DIRECTLY_INDEXED |
-                D3D12_ROOT_SIGNATURE_FLAG_SAMPLER_HEAP_DIRECTLY_INDEXED;
-            if ((layout->Flags & kDirectHeapIndexingFlags) != 0)
+            if ((state.Layout->Flags & D3D12_ROOT_SIGNATURE_FLAG_CBV_SRV_UAV_HEAP_DIRECTLY_INDEXED) != 0 ||
+                (state.Layout->Flags & D3D12_ROOT_SIGNATURE_FLAG_SAMPLER_HEAP_DIRECTLY_INDEXED) != 0)
             {
                 return false;
             }
 
             uint32_t parameterIndex = 0;
-            for (const RootParameterLayout& parameter : layout->Parameters)
+            for (const RootParameterLayout& parameter : state.Layout->Parameters)
             {
                 if (parameter.Type == D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE)
                 {
-                    const auto argument = arguments.find(parameterIndex);
-                    const auto table = tables.find(parameterIndex);
-                    if (argument == arguments.end() || argument->second.Address == 0 || table == tables.end() ||
-                        table->second.Heap == nullptr || table->second.Ranges.empty())
+                    const auto argument = state.Arguments.find(parameterIndex);
+                    const auto table = state.Tables.find(parameterIndex);
+                    if (argument == state.Arguments.end() || argument->second.Address == 0 ||
+                        table == state.Tables.end() || table->second.Heap == nullptr || table->second.Ranges.empty())
                     {
                         return false;
                     }
@@ -820,8 +823,8 @@ std::optional<DescriptorSubmissionLease> ListBindings::PrepareDescriptorLease() 
             return true;
         };
 
-        if (!appendTables(Graphics, GraphicsLayout, GraphicsTables, GraphicsLayoutUnavailable) ||
-            !appendTables(Compute, ComputeLayout, ComputeTables, ComputeLayoutUnavailable))
+        if (!appendTables(RootTableBindingState{Graphics, GraphicsLayout, GraphicsTables, GraphicsLayoutUnavailable}) ||
+            !appendTables(RootTableBindingState{Compute, ComputeLayout, ComputeTables, ComputeLayoutUnavailable}))
         {
             return std::nullopt;
         }
