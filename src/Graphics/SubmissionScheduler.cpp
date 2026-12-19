@@ -12,6 +12,29 @@
 
 namespace OpenEra::Graphics
 {
+namespace
+{
+thread_local const void* t_runningScheduler = nullptr;
+
+class ActiveSchedulerScope final
+{
+public:
+    explicit ActiveSchedulerScope(const void* scheduler) noexcept
+        : m_previous(t_runningScheduler)
+    {
+        t_runningScheduler = scheduler;
+    }
+
+    ~ActiveSchedulerScope() { t_runningScheduler = m_previous; }
+
+    ActiveSchedulerScope(const ActiveSchedulerScope&) = delete;
+    ActiveSchedulerScope& operator=(const ActiveSchedulerScope&) = delete;
+
+private:
+    const void* m_previous;
+};
+} // namespace
+
 struct SubmissionScheduler::Impl
 {
     enum class State
@@ -85,13 +108,14 @@ struct SubmissionScheduler::Impl
         }
     }
 
-    ~Impl()
-    {
-        Shutdown(ShutdownMode::CancelPending);
-    }
+    ~Impl() = default;
 
     std::optional<Sequence> Enqueue(size_t retainedBytes, PrepareFunction prepare)
     {
+        if (IsOwnThread())
+        {
+            throw std::logic_error("submission scheduler cannot enqueue from one of its callbacks");
+        }
         if (!prepare)
         {
             throw std::invalid_argument("submission preparation callback is empty");
@@ -126,6 +150,10 @@ struct SubmissionScheduler::Impl
 
     WaitResult Wait(Sequence sequence)
     {
+        if (IsOwnThread())
+        {
+            throw std::logic_error("submission scheduler cannot wait from one of its callbacks");
+        }
         std::unique_lock lock(m_mutex);
         if (sequence >= m_nextSequence)
         {
@@ -219,15 +247,9 @@ struct SubmissionScheduler::Impl
         return m_failure ? m_failure : m_cleanupFailure;
     }
 
-    bool IsOwnThread() const
+    bool IsOwnThread() const noexcept
     {
-        const std::thread::id current = std::this_thread::get_id();
-        if (m_submitter.joinable() && m_submitter.get_id() == current)
-        {
-            return true;
-        }
-        return std::ranges::any_of(m_workers, [current](const std::thread& worker)
-                                   { return worker.joinable() && worker.get_id() == current; });
+        return t_runningScheduler == this;
     }
 
     void ReleaseOutstandingLocked(size_t bytes)
@@ -268,6 +290,7 @@ struct SubmissionScheduler::Impl
 
     void WorkerLoop() noexcept
     {
+        const ActiveSchedulerScope active(this);
         for (;;)
         {
             Pending item;
@@ -365,6 +388,7 @@ struct SubmissionScheduler::Impl
 
     void SubmitLoop() noexcept
     {
+        const ActiveSchedulerScope active(this);
         for (;;)
         {
             Ready current;
@@ -406,7 +430,8 @@ struct SubmissionScheduler::Impl
 
             if (current.Error)
             {
-                Fail(std::move(current), current.Error);
+                const std::exception_ptr error = current.Error;
+                Fail(std::move(current), error);
                 return;
             }
 
