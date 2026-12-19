@@ -49,7 +49,7 @@ void DescriptorDirtySet::Append(uint32_t word, uint64_t bits, std::vector<uint32
             first >>= 1;
             ++bit;
         }
-        slots.push_back(word * 64U + bit);
+        slots.push_back((word * 64U) + bit);
         bits &= bits - 1;
     }
 }
