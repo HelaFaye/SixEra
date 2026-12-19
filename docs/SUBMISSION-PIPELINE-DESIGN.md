@@ -1,7 +1,7 @@
 # SixEra submission pipeline design
 
 Last revised: 2026-12-19  
-Status: design and source mapping; runtime implementation not yet wired.
+Status: Stage 1 bounded scheduler primitive is implemented in draft PR #4; it is not wired into the D3D12 runtime. Exact-head CI has a known clang-format failure.
 
 ## Scope and ownership
 
@@ -53,7 +53,7 @@ The source's performance observations in `docs/findings.md` are Belobug measurem
 ## Initial implementation sequence
 
 - Stage 0: source-to-native crosswalk, ordering/lifetime contract and tests plan (this document).
-- Stage 1: **implemented on the scheduler branch; exact-head CI pending** — host-testable bounded batch/worker/coordinator primitive with count and byte limits, FIFO sequence assignment, bounded producer backpressure, cancellation, exception propagation, pre-submit hook seam and deterministic shutdown. It is not integrated into the console queue yet.
+- Stage 1: **implemented as an isolated primitive in draft PR #4; not yet CI-clean** — host-testable bounded batch/worker/coordinator with count and byte limits, FIFO sequence assignment, producer backpressure, cancellation, exception propagation, pre-submit hook seam and deterministic shutdown. Exact-head run #50544744185 failed clang-format (114 diagnostics); the compatibility-doc job passed and the two compiler/test jobs were still running. It is not integrated into the console queue yet.
 - Stage 2: add per-list operation encoding and host-list replay, with command-call coverage tests and call-time argument ownership.
 - Stage 3: connect a per-D3D12-queue lane; sequence execute/wait/signal/present consistently and hold resource ownership through fence retirement.
 - Stage 4: integrate Engineer 1's agreed pre-submit hook, then test the combined descriptor/scheduler boundary. Avoid shared `ConsoleDevice.cpp` edits before that agreement.

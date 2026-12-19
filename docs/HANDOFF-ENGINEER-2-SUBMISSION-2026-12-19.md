@@ -131,3 +131,25 @@ The scheduler primitive is not yet integrated: there is no per-list recording/re
 ### OpenEra backport gate
 
 OpenEra's unchanged original `CONTRIBUTING.md` has been read. SixEra work is not eligible for automatic backport. Every proposed OpenEra backport needs a separate per-change compliance review: compatible licence and attribution, public documentation or observations from titles the contributor owns for every structure/constant/API behaviour, no layouts copied from VIctory/Belobug or other reverse-engineering projects, and all applicable OpenEra compiler/test/clang-tidy/documentation gates. When compliance is not proven, keep the implementation SixEra-only.
+
+
+## Execution update — scheduler PR #4 CI and source revision follow-up
+
+### SixEra exact-head validation
+
+- Scheduler branch: `feat/async-command-submit-20261219`; PR #4 head `be642e88e144a2a59ac8452c816088c3bfa8a5f2`, based on integration head `1a6170b34add5c65ccaa0e028c467a1f6682b8e7`.
+- Exact-head run: [#50544744185](https://github.com/HelaFaye/SixEra/actions/runs/50544744185).
+- Formatting job [#155960334724](https://github.com/HelaFaye/SixEra/actions/runs/50544744185/job/155960334724) failed at `clang-format --dry-run --Werror`. The Windows runner was Server 2025 image `windows-2025-vs2026` version `20261213.340.1`; clang-format was `22.1.8`. The log reports 114 violations across `SubmissionScheduler.cpp` (22), `SubmissionScheduler.h` (2) and `SubmissionSchedulerTests.cpp` (90). Clang-tidy was skipped as a consequence.
+- Compatibility docs passed. MSVC + Core Check and Clang-CL jobs were still running at the latest metadata check; neither result is claimed as passed.
+- Next: run the configured formatter on those three files, commit only the formatted output, then inspect the completed results of this exact-head run and the follow-up run. Keep PR #4 draft.
+
+### Belobug PR #9 newest revision
+
+- Current PR #9 head is `f309097f829155873a8351a66f0ffa06bc0e6630`; its exact-head run is [#50543790636](https://github.com/HelaFaye/Belobug-HUD-Audit-Handoff/actions/runs/50543790636).
+- Run #50543790636 reports failure for Default tests, Diagnostics tests, Clippy and aggregate `check` in job metadata. Its check annotation was not individually inspected, so do not claim that this newest run's precise cause was independently established.
+- The account billing/spending-limit annotation was directly verified for the two earlier runs #50535652005 and #50536484484. Those runs did not allocate runners or execute Rust steps. The current source head still has no successful source-validation evidence.
+- Keep PR #9 draft; no source fix or submodule pin movement is justified by these metadata-only failures. Restore Actions eligibility, then rerun the full source workflow on this exact head and independently validate pinned commit `8f27949d74de1da2caf8aa597fdcd328b85ea906`.
+
+### OpenEra eligibility
+
+No scheduler or VIctory-derived change is authorized for automatic OpenEra backport. Before any proposal, review the change individually against the unchanged original `HelaFaye/OpenEra/CONTRIBUTING.md` and prove every requirement. Licence compatibility alone does not qualify a change; keep it SixEra-only whenever public source grounding, title-ownership observation requirements or any other contribution rule is unmet or uncertain.
