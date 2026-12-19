@@ -112,10 +112,11 @@ Source-side CI diagnosis for Belobug PR #9 is assigned to Engineer 2 but is a se
 
 
 
+
 ## Current submission / descriptor integration status — 2026-12-19
 
-- Engineer 2 scheduler PR #4 is draft at `59901dd591ee67c6009f136a1ee61d6de5be4fce`, has no exact-head CI and is diverged 35 ahead / 9 behind integration tip `bc02f766a394d08a279e47da3c08aac66004ee44`. Keep it separate and reconcile overlapping docs before base synchronization.
-- Engineer 1 descriptor PR #5 is draft at `1e46970bef73e1aa91f0ffb9f9de7c73bff79387`. It adds root-signature 1.0/1.1/1.2 descriptor-table layout parsing plus graphics/compute root-signature and descriptor-heap binding-state capture, atop native heap/write/copy tracking.
-- Exact-head run [#50551797692](https://github.com/HelaFaye/SixEra/actions/runs/50551797692) on `1e46970` is in progress: compatibility docs passed; clang-format failed at `ConsoleDevice.cpp:1056` and `:1431`; clang-tidy skipped; MSVC and Clang-CL are still building. Previous `b4f86a2` Clang-CL run failed because an obsolete helper overload was unused; `1e46970` removes that overload.
-- Root-table GPU addresses and bound heap identities are captured, but no GPU-handle-to-slot resolver or descriptor `Acquire()` call exists; command-list lease acquisition and queue/fence retirement remain incomplete.
+- Engineer 2 scheduler PR #4 is draft at `3c72eacfa0d950ceb7071ae549048459bd37c736`, has no exact-head CI, and is 35 ahead / 9 behind integration tip `bc02f766a394d08a279e47da3c08aac66004ee44`. Keep it separate and reconcile overlapping docs before base synchronization.
+- Engineer 1 descriptor PR #5 is draft at `593417dc1f79d5a604b6c54165358b0cfe7d468f`. It adds root-signature 1.0/1.1/1.2 table-layout parsing, shader-visible heap binding capture and GPU root-table handles expanded to heap-relative slot ranges.
+- Exact-head run [#50552352039](https://github.com/HelaFaye/SixEra/actions/runs/50552352039) on `593417d` is in progress: compatibility docs passed; clang-format failed at seven locations; clang-tidy skipped; MSVC and Clang-CL are still building.
+- Slot ranges are tracked but not yet leased at command-list submission. Closed-heap resolution rejection, static/volatile snapshot policy, CBV interception and fence retirement remain open.
 - Keep both PRs draft until exact-head CI passes and shared runtime ownership contracts are agreed.
