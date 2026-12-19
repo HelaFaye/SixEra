@@ -1049,12 +1049,6 @@ void ExecuteDescriptorWrite(void* opaque) noexcept
     }
 }
 
-void TrackDescriptorWrite(DescriptorWriteContext& write, D3D12_DESCRIPTOR_HEAP_TYPE expectedType,
-                          std::initializer_list<ID3D12Resource*> resources, std::string_view method) noexcept
-{
-    TrackDescriptorWrite(write.Destination, expectedType, resources, method, &ExecuteDescriptorWrite, &write);
-}
-
 void TrackDescriptorWrite(DescriptorWriteContext& write) noexcept
 {
     const std::span<ID3D12Resource* const> resources(write.Resources.data(), write.ResourceCount);
