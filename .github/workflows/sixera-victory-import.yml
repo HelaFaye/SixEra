@@ -1,0 +1,76 @@
+name: Import VIctory engine into SixEra
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  import:
+    if: github.repository == 'HelaFaye/SixEra'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+          persist-credentials: true
+      - name: Build a provenance-preserving SixEra integration commit
+        env:
+          BASE_BRANCH: import/open-era-baseline-20261219
+          IMPORT_BRANCH: integration/victory-full-port-20261219
+          OPEN_ERA_SHA: 4512c123b1c4330e91daa361ebd2cc5c04b63573
+          VICTORY_SHA: 8f27949d74de1da2caf8aa597fdcd328b85ea906
+        shell: bash
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          if git ls-remote --exit-code --heads origin "$IMPORT_BRANCH"; then
+            echo "Refusing to overwrite existing import branch $IMPORT_BRANCH"
+            exit 1
+          fi
+          git fetch --no-tags origin "$BASE_BRANCH"
+          git switch --detach FETCH_HEAD
+          BASE_SHA=$(git rev-parse HEAD)
+          if [ "$(git rev-parse HEAD^2 2>/dev/null || true)" != "$OPEN_ERA_SHA" ]; then
+            echo "Base branch does not preserve the pinned OpenEra parent"
+            exit 1
+          fi
+          git remote add victory https://github.com/HelaFaye/Belobug-HUD-Audit-Handoff.git
+          git fetch --no-tags victory "$VICTORY_SHA"
+          mkdir -p vendor/VIctory
+          git read-tree --prefix=vendor/VIctory/ -u "$VICTORY_SHA"
+          # This upstream table is expressly outside the GPL licence.
+          git rm -f vendor/VIctory/crates/victory-formats/src/bcpack-tables.bin
+          python - <<'PY'
+          from pathlib import Path
+          p = Path("vendor/VIctory/crates/victory-formats/src/bcpack.rs")
+          s = p.read_text(encoding="utf-8")
+          old = '    pub fn builtin() -> Result<Tables, Error> {\n        Tables::parse(include_bytes!("bcpack-tables.bin"))\n    }'
+          new = '    pub fn builtin() -> Result<Tables, Error> {\n        Err(Error("SixEra does not bundle the upstream BCPack table because its source repository documents that the table is not covered by its license"))\n    }'
+          if old not in s:
+              raise SystemExit("Expected BCPack builtin() implementation was not found; refusing an unreviewed source rewrite")
+          p.write_text(s.replace(old, new), encoding="utf-8")
+          PY
+          rm -rf vendor/VIctory/.github/workflows
+          rm -rf vendor/VIctory/.githooks
+          cat > vendor/VIctory/README-SIXERA.md <<'EOF'
+          # VIctory engine imported by SixEra
+
+          This directory preserves the source snapshot of HelaFaye/Belobug-HUD-Audit-Handoff commit 8f27949d74de1da2caf8aa597fdcd328b85ea906, an openly licensed GPL-3.0-or-later VIctory-derived engine. Its upstream history is retained as the second parent of the SixEra integration commit.
+
+          SixEra changes this snapshot only where documented:
+          - Excludes crates/victory-formats/src/bcpack-tables.bin. Belobug's docs/asset-policy.md states that this 77,982-byte table is not covered by the repository licence.
+          - Makes Tables::builtin() fail closed with a clear error. The rest of the format decoder and Tables::parse() remain, but no unlicensed built-in table is distributed.
+          - Removes vendored GitHub workflow and hook files from the nested snapshot; SixEra owns its root CI and hooks.
+
+          Preserve upstream source copyright headers, LICENSE, credits, commit history, and notices. See root docs/PORTING-DECISIONS.md and docs/VICTORY-INTEGRATION.md.
+          EOF
+          git add vendor/VIctory/crates/victory-formats/src/bcpack.rs vendor/VIctory/README-SIXERA.md
+          tree=$(git write-tree)
+          commit=$(printf 'Integrate VIctory engine snapshot %s into SixEra\n' "$VICTORY_SHA" | git commit-tree "$tree" -p "$BASE_SHA" -p "$VICTORY_SHA")
+          git push origin "$commit:refs/heads/$IMPORT_BRANCH"
+          echo "Base commit: $BASE_SHA" >> "$GITHUB_STEP_SUMMARY"
+          echo "OpenEra source parent: $OPEN_ERA_SHA" >> "$GITHUB_STEP_SUMMARY"
+          echo "VIctory source parent: $VICTORY_SHA" >> "$GITHUB_STEP_SUMMARY"
+          echo "Integration commit: $commit" >> "$GITHUB_STEP_SUMMARY"
