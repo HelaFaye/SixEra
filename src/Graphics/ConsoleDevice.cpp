@@ -3,39 +3,7 @@
 #include <algorithm>
 #include <array>
 #include <atomic>
-#include <bi
-
-std::optional<DescriptorSubmissionLease> ListBindings::PrepareDescriptorLease() const noexcept
-{
-    DescriptorSubmissionLease lease;
-    const auto appendTables = [&](const std::map<uint32_t, BoundDescriptorTable>& tables) noexcept
-    {
-        for (const auto& [parameter, table] : tables)
-        {
-            static_cast<void>(parameter);
-            if (table.Heap == nullptr || table.Ranges.empty())
-            {
-                return false;
-            }
-            for (const DescriptorTableSlotRange& range : table.Ranges)
-            {
-                auto part = table.Heap->AcquireRange(range.FirstSlot, range.Count);
-                if (!part || !lease.Merge(std::move(*part)))
-                {
-                    return false;
-                }
-            }
-        }
-        return true;
-    };
-
-    if (!appendTables(GraphicsTables) || !appendTables(ComputeTables))
-    {
-        return std::nullopt;
-    }
-    return lease;
-}
-t>
+#include <bit>
 #include <chrono>
 #include <climits>
 #include <cmath>
@@ -775,6 +743,38 @@ struct ListBindings
 
     [[nodiscard]] std::optional<DescriptorSubmissionLease> PrepareDescriptorLease() const noexcept;
 };
+
+std::optional<DescriptorSubmissionLease> ListBindings::PrepareDescriptorLease() const noexcept
+{
+    DescriptorSubmissionLease lease;
+    const auto appendTables = [&](const std::map<uint32_t, BoundDescriptorTable>& tables) noexcept
+    {
+        for (const auto& [parameter, table] : tables)
+        {
+            static_cast<void>(parameter);
+            if (table.Heap == nullptr || table.Ranges.empty())
+            {
+                return false;
+            }
+            for (const DescriptorTableSlotRange& range : table.Ranges)
+            {
+                auto part = table.Heap->AcquireRange(range.FirstSlot, range.Count);
+                if (!part || !lease.Merge(std::move(*part)))
+                {
+                    return false;
+                }
+            }
+        }
+        return true;
+    };
+
+    if (!appendTables(GraphicsTables) || !appendTables(ComputeTables))
+    {
+        return std::nullopt;
+    }
+    return lease;
+}
+
 
 struct StandIn
 {
