@@ -175,6 +175,7 @@ public:
     // Prepares a submission lease for explicit slots. Any invalid/unallocated slot
     // fails closed; the lease retains the heap owner and each slot's resource version.
     [[nodiscard]] std::optional<DescriptorSubmissionLease> Acquire(std::span<const uint32_t> slots) const noexcept;
+    [[nodiscard]] std::optional<DescriptorSubmissionLease> AcquireRange(uint32_t start, uint32_t count) const noexcept;
 
     // Drains dirty marks and returns the corresponding current slot versions.
     // Concurrent writes racing the drain remain dirty for this call or the next one.

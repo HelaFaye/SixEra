@@ -3,7 +3,39 @@
 #include <algorithm>
 #include <array>
 #include <atomic>
-#include <bit>
+#include <bi
+
+std::optional<DescriptorSubmissionLease> ListBindings::PrepareDescriptorLease() const noexcept
+{
+    DescriptorSubmissionLease lease;
+    const auto appendTables = [&](const std::map<uint32_t, BoundDescriptorTable>& tables) noexcept
+    {
+        for (const auto& [parameter, table] : tables)
+        {
+            static_cast<void>(parameter);
+            if (table.Heap == nullptr || table.Ranges.empty())
+            {
+                return false;
+            }
+            for (const DescriptorTableSlotRange& range : table.Ranges)
+            {
+                auto part = table.Heap->AcquireRange(range.FirstSlot, range.Count);
+                if (!part || !lease.Merge(std::move(*part)))
+                {
+                    return false;
+                }
+            }
+        }
+        return true;
+    };
+
+    if (!appendTables(GraphicsTables) || !appendTables(ComputeTables))
+    {
+        return std::nullopt;
+    }
+    return lease;
+}
+t>
 #include <chrono>
 #include <climits>
 #include <cmath>
@@ -740,6 +772,8 @@ struct ListBindings
     DrawTargets Targets;
     std::shared_ptr<NativeGraphics> Native; // The pipeline set, if it's one.
     ID3D12PipelineState* Applied = nullptr; // Native's desktop pipeline last set on the list.
+
+    [[nodiscard]] std::optional<DescriptorSubmissionLease> PrepareDescriptorLease() const noexcept;
 };
 
 struct StandIn
@@ -1494,7 +1528,7 @@ std::optional<BoundDescriptorTable> ResolveDescriptorTable(const RootParameterLa
             }
 
             const uint64_t count = range.NumDescriptors == UINT_MAX ? capacity - first : range.NumDescriptors;
-            if (count > capacity - first || first > UINT32_MAX || count > UINT32_MAX)
+            if (count == 0 || count > capacity - first || first > UINT32_MAX || count > UINT32_MAX)
             {
                 return std::nullopt;
             }

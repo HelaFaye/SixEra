@@ -513,6 +513,43 @@ std::optional<DescriptorSubmissionLease> DescriptorHeapTracker::Acquire(std::spa
     return lease;
 }
 
+std::optional<DescriptorSubmissionLease> DescriptorHeapTracker::AcquireRange(uint32_t start,
+                                                                                              uint32_t count) const noexcept
+{
+    if (m_closed.load(std::memory_order_acquire) || m_poisoned.load(std::memory_order_acquire) ||
+        start > Size() || count > Size() - start)
+    {
+        return std::nullopt;
+    }
+
+    DescriptorSubmissionLease lease;
+    try
+    {
+        const std::shared_lock access(m_access);
+        if (m_closed.load(std::memory_order_acquire) || m_poisoned.load(std::memory_order_acquire))
+        {
+            return std::nullopt;
+        }
+
+        lease.m_heaps.push_back(shared_from_this());
+        lease.m_slots.reserve(count);
+        for (uint32_t offset = 0; offset < count; ++offset)
+        {
+            auto snapshot = SnapshotOne(start + offset, false);
+            if (!snapshot)
+            {
+                return std::nullopt;
+            }
+            lease.m_slots.push_back(std::move(*snapshot));
+        }
+    }
+    catch (...)
+    {
+        return std::nullopt;
+    }
+    return lease;
+}
+
 std::vector<DescriptorSlotSnapshot> DescriptorHeapTracker::TakeDirty() noexcept
 {
     const std::shared_lock access(m_access);

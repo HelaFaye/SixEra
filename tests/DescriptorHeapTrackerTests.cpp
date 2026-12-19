@@ -183,6 +183,24 @@ TEST_CASE("Descriptor heap tracker retains dirty marks across concurrent writers
     }
 }
 
+TEST_CASE("Descriptor heap tracker acquires table ranges as a fail-closed submission lease", "[graphics][descriptors]")
+{
+    auto heap = std::make_shared<DescriptorHeapTracker>(HeapInfo());
+    REQUIRE(heap->Write(2));
+    REQUIRE(heap->Write(3));
+
+    auto lease = heap->AcquireRange(2, 2);
+    REQUIRE(lease);
+    CHECK(lease->HeapCount() == 1);
+    CHECK(lease->SlotCount() == 2);
+    CHECK(lease->Slots()[0].Slot == 2);
+    CHECK(lease->Slots()[1].Slot == 3);
+
+    CHECK_FALSE(heap->AcquireRange(2, 3));
+    CHECK_FALSE(heap->AcquireRange(8, 1));
+    CHECK_FALSE(heap->AcquireRange(4, 1));
+}
+
 TEST_CASE("Descriptor submission lease prevents heap close from destroying captured state", "[graphics][descriptors]")
 {
     auto owner = std::make_shared<uint64_t>(0xfeed);
