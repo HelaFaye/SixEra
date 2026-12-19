@@ -103,36 +103,43 @@ bool DescriptorHeapTracker::Invalidate(uint32_t slot) noexcept
 
 bool DescriptorHeapTracker::Publish(uint32_t slot, bool valid, std::vector<DescriptorResourceRef>&& resources) noexcept
 {
-    auto guard = m_records.Lock(slot);
-    if (!guard)
+    try
     {
-        return false;
-    }
+        auto guard = m_records.Lock(slot);
+        if (!guard)
+        {
+            return false;
+        }
 
-    Slot& record = m_slots.at(slot);
-    const uint64_t current = guard->Get();
-    if (record.Generation != current || current == std::numeric_limits<uint64_t>::max())
+        Slot& record = m_slots.at(slot);
+        const uint64_t current = guard->Get();
+        if (record.Generation != current || current == std::numeric_limits<uint64_t>::max())
+        {
+            Poison();
+            return false;
+        }
+
+        const uint64_t next = current + 1;
+        record.Resources = std::move(resources);
+        record.Valid = valid;
+        record.Generation = next;
+        guard->Set(next);
+
+        // The record is published under its slot guard before the dirty bit is set.
+        // A drain racing this mark either sees the completed record now or the mark next time.
+        if (!m_dirty.Mark(slot))
+        {
+            Poison();
+            return false;
+        }
+        return true;
+    }
+    catch (...)
     {
         Poison();
         return false;
     }
-
-    const uint64_t next = current + 1;
-    record.Resources = std::move(resources);
-    record.Valid = valid;
-    record.Generation = next;
-    guard->Set(next);
-
-    // The record is published under its slot guard before its dirty bit is set.
-    // A drain racing this mark either sees the completed record now or the mark next time.
-    if (!m_dirty.Mark(slot))
-    {
-        Poison();
-        return false;
-    }
-    return true;
 }
-
 std::optional<DescriptorSlotSnapshot> DescriptorHeapTracker::SnapshotOne(uint32_t slot,
                                                                          bool allowInvalid) const noexcept
 {
@@ -141,21 +148,21 @@ std::optional<DescriptorSlotSnapshot> DescriptorHeapTracker::SnapshotOne(uint32_
         return std::nullopt;
     }
 
-    auto guard = const_cast<DescriptorRecordTable&>(m_records).Lock(slot);
-    if (!guard)
-    {
-        return std::nullopt;
-    }
-
-    const Slot& record = m_slots.at(slot);
-    const uint64_t generation = guard->Get();
-    if (record.Generation != generation || (!allowInvalid && !record.Valid))
-    {
-        return std::nullopt;
-    }
-
     try
     {
+        auto guard = m_records.Lock(slot);
+        if (!guard)
+        {
+            return std::nullopt;
+        }
+
+        const Slot& record = m_slots.at(slot);
+        const uint64_t generation = guard->Get();
+        if (record.Generation != generation || (!allowInvalid && !record.Valid))
+        {
+            return std::nullopt;
+        }
+
         return DescriptorSlotSnapshot{
             .Slot = slot, .Generation = generation, .Valid = record.Valid, .Resources = record.Resources};
     }
@@ -164,7 +171,6 @@ std::optional<DescriptorSlotSnapshot> DescriptorHeapTracker::SnapshotOne(uint32_
         return std::nullopt;
     }
 }
-
 std::optional<std::vector<DescriptorSlotSnapshot>> DescriptorHeapTracker::SnapshotRange(uint32_t start,
                                                                                         uint32_t count) const noexcept
 {
