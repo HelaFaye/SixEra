@@ -166,3 +166,23 @@ Proceed next with root-signature v1.0/v1.1 table-layout parsing from the public 
 The current PR #5 head is [`c2e1ad44caf905369a2b8c62f16a362b5fbfec33`](https://github.com/HelaFaye/SixEra/commit/c2e1ad44caf905369a2b8c62f16a362b5fbfec33) on `feat/descriptor-mirror-runtime-20261219`, based on PR #3. The tracker is connected to native descriptor heap lifetime, mapped API writes and CPU simple/segmented copies. Per-range continuity, heap type/increment/visibility/backing, overlap, duplicate destinations and partial-tracking rejection are covered by the implementation; native writes/copies run inside tracker publication transactions. `ViewTargets` metadata is copied only for RTV/DSV heaps. Exact-head [workflow #50549877744](https://github.com/HelaFaye/SixEra/actions/runs/50549877744) is running: Compatibility docs passed; MSVC + Core Check, Clang-CL and clang-format/clang-tidy are pending.
 
 Next: parse public root-signature v1.0/v1.1 descriptor-table ranges and flags; capture current graphics/compute root signatures, root-table handles and shader-visible heap identities; resolve the table handles to tracked slots. Then prepare an opaque move-only lease at the pre-submit boundary. Engineer 2 still owns queue/fence association and retirement. Actual opaque mirror population/versioning, title-memory write-watch and multi-queue/device-removal quarantine are not yet implemented. No GPU/title test or runtime parity claim.
+
+### Descriptor runtime checkpoint — d9886bf293185f0857719cf09bbd8e827bc1833b
+
+Current PR #5 head: [`d9886bf293185f0857719cf09bbd8e827bc1833b`](https://github.com/HelaFaye/SixEra/commit/d9886bf293185f0857719cf09bbd8e827bc1833b); exact-head [workflow #50554433387](https://github.com/HelaFaye/SixEra/actions/runs/50554433387) is running (Compatibility docs passed; MSVC/Core Check, Clang-CL and format/tidy pending).
+
+Completed on the descriptor side:
+- Native descriptor heap lifetime and mapped write/copy tracking with per-slot generations and retained resource references.
+- CPU simple/segmented descriptor copies with checked heap/range/visibility/overlap handling and ordered tracker transactions.
+- Owned root-signature layouts parsed from D3D12 serialized versions 1.0/1.1/1.2; shader-visible heap binding and graphics/compute root-table capture.
+- GPU table handles map to usable tracker slots; `AcquireRanges` captures multiple heap ranges under a stable multi-heap shared-lock snapshot.
+- `ListBindings::PrepareDescriptorLease()` returns an optional move-only lease and fails closed when any parsed descriptor-table parameter is not resolved to tracked slots.
+
+Next:
+1. Preserve `D3D12_ROOT_SIGNATURE_FLAGS` in `RootSignatureLayout`. Explicitly fail closed for `CBV_SRV_UAV_HEAP_DIRECTLY_INDEXED` and `SAMPLER_HEAP_DIRECTLY_INDEXED` until a complete direct-index heap lifetime policy exists.
+2. Apply descriptor-range volatility/data flags to mirror versioning and update rules; they are copied but not enforced yet.
+3. Implement actual opaque mirror descriptor storage/population and generation publication for the consuming backend.
+4. Intercept or otherwise detect direct CPU writes to title-owned descriptor heap memory. Current API-call hooks alone do not prove those writes are observed.
+5. Add versioned root-signature parser/table-resolution tests and Windows integration coverage for native descriptors and table lifetime.
+
+Do not change `QueueExecuteCommandLists`/queue-fence integration; Engineer 2 owns that boundary. No runtime/title compatibility claim.

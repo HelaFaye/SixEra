@@ -131,3 +131,17 @@ The current PR #5 implementation integrates tracked native heap lifetime, mapped
 ### Descriptor implementation update — e0c616a826c1e5b47bec58563795fb406bb111f6
 
 PR #5 integrates native heap lifetime, mapped API writes and CPU descriptor copies into the existing `ConsoleDevice.cpp` path. Heap-range registration rejects overlap/overflow; native writes/copies execute in tracker transactions; multi-heap copy batches lock participants in stable order; RTV/DSV metadata is propagated separately from other heap types. No exact-head workflow run is visible yet. Root-table semantics, actual mirror population and queue/fence lease association remain unimplemented.
+
+## Concrete descriptor lease API and queue boundary — d9886bf293185f0857719cf09bbd8e827bc1833b
+
+PR #5 current descriptor head is [`d9886bf293185f0857719cf09bbd8e827bc1833b`](https://github.com/HelaFaye/SixEra/commit/d9886bf293185f0857719cf09bbd8e827bc1833b). The descriptor-side preparation API is now concrete but not wired into queue submission.
+
+- `ListBindings::PrepareDescriptorLease() const noexcept`: validates all descriptor-table parameters represented by the parsed graphics/compute root signatures and returns an optional move-only lease.
+- `DescriptorHeapRange` plus `DescriptorHeapTracker::AcquireRanges`: takes all referenced ranges in one operation, locks unique heaps in stable owner order, and captures slot generations/resource references while every participating shared lock is held. This avoids mixing generations across independently acquired tables.
+- `DescriptorSubmissionLease::Merge`: combines per-list leases before execution. The returned lease owns heap/resource references but holds no heap metadata locks.
+
+The current source boundary is `QueueExecuteCommandLists` (around line 6058), with `QueueExecuteCommandListsConsole` delegating to it (around line 6100), and `QueueSignal` (around line 6108). The common execute wrapper currently calls native `ExecuteCommandLists` before applying queued CPU writes; there is no descriptor lease retention in either method.
+
+The scheduler implementation must preflight and merge all leases before native execution, reserve pending-retention capacity before the call, and skip both native execution and the CPU-write post-loop if preparation fails. After native execution, retain the lease in queue-owned pending state; on a successful same-queue fence signal, bind pending leases to that fence/value. Release only after completion. Failed signal/device-removal paths quarantine rather than release. A batch with no subsequent signal remains retained until a proven-safe teardown. Keep queue execution/signal bookkeeping serialized per queue, and keep distinct retirement state per queue.
+
+Unresolved descriptor-side cases: `RootSignatureLayout` does not yet preserve `D3D12_ROOT_SIGNATURE_FLAGS`, so direct heap indexing is not safely handled; descriptor-range volatility flags are stored but not yet enforced; mirror descriptor contents and direct title-memory writes are not yet represented. The current exact-head [workflow #50554433387](https://github.com/HelaFaye/SixEra/actions/runs/50554433387) has Compatibility docs passing while the three other jobs are running.

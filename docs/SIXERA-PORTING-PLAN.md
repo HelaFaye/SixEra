@@ -137,3 +137,13 @@ The native heap/write/copy integration is in draft PR #5 and has the exact CI st
 ### Descriptor runtime checkpoint — c2e1ad44caf905369a2b8c62f16a362b5fbfec33
 
 PR #5 is at [`c2e1ad44caf905369a2b8c62f16a362b5fbfec33`](https://github.com/HelaFaye/SixEra/commit/c2e1ad44caf905369a2b8c62f16a362b5fbfec33) on `feat/descriptor-mirror-runtime-20261219`. It now covers native heap lifetime, mapped API descriptor writes, CPU simple/ranged copies, tracked-range continuity, overlap/partial-tracking rejection, transactional publication, and RTV/DSV-only metadata copying. Exact-head [workflow #50549877744](https://github.com/HelaFaye/SixEra/actions/runs/50549877744) has Compatibility docs passing while MSVC, Clang-CL and clang-format/clang-tidy are still running. The remaining gates are public root-signature range/flag parsing, bound heap/root-table capture and GPU-handle resolution, actual mirror storage/versioning, title-memory write-watch, and Engineer 2's pre-submit lease attachment and queue/fence retirement. Keep the PR draft; do not call this full descriptor parity.
+
+### Descriptor runtime checkpoint — d9886bf293185f0857719cf09bbd8e827bc1833b
+
+PR #5 is at [`d9886bf293185f0857719cf09bbd8e827bc1833b`](https://github.com/HelaFaye/SixEra/commit/d9886bf293185f0857719cf09bbd8e827bc1833b) and remains draft. The descriptor side now includes versioned root-signature 1.0/1.1/1.2 range parsing, graphics/compute heap and table capture, checked GPU-handle resolution, and coherent multi-heap `AcquireRanges`/move-only `PrepareDescriptorLease` preparation. Synthetic tracker tests cover multi-heap/multi-range acquisition and fail-closed invalid slots. Exact-head [workflow #50554433387](https://github.com/HelaFaye/SixEra/actions/runs/50554433387) has Compatibility docs passing; both compiler/test jobs and format/tidy are still running.
+
+Next owner split:
+- Engineer 1: capture root-signature flags and explicitly reject or implement direct heap indexing; enforce descriptor-range volatility semantics; build opaque mirror storage/versioning; cover direct title-memory writes with a write-watch or another proven interception; add parser/mapping tests.
+- Engineer 2: integrate `PrepareDescriptorLease` at the queue pre-submit boundary, merge one lease across each submitted list batch, retain it across the matching queue/fence signal, retire only after completion, and quarantine on failed signals/device removal. No shared queue integration has been changed yet.
+
+PR #5 is not full descriptor parity. It must stay draft until the descriptor mirror, title-memory write path, scheduler lifecycle, exact-head CI and Windows integration evidence are complete.

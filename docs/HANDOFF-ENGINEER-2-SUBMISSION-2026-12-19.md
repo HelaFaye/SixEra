@@ -109,3 +109,29 @@ A synthetic queue/fence model is acceptable for CI only where it accurately capt
 Engineer 1's descriptor successor is draft [PR #5](https://github.com/HelaFaye/SixEra/pull/5), current head [`c2e1ad44caf905369a2b8c62f16a362b5fbfec33`](https://github.com/HelaFaye/SixEra/commit/c2e1ad44caf905369a2b8c62f16a362b5fbfec33), based on PR #3. It now has a native heap tracker connected to mapped API writes and CPU simple/segmented copies, with transactional publication and synthetic tests. Exact-head [workflow #50549877744](https://github.com/HelaFaye/SixEra/actions/runs/50549877744) is in progress; Compatibility docs passed, while both compiler/test jobs and clang-format/clang-tidy remain pending.
 
 The root-signature/table binding capture and a descriptor-side `PrepareSubmission` API have not yet been completed. Engineer 1 owns resolving table layouts/generations and returning the move-only lease. Engineer 2 remains owner of the actual scheduler insertion point, selected queue, `ExecuteCommandLists`, queue-ordered fence signal and retention until all relevant queue completions. Do not modify shared queue/command-list integration files until the concrete lease API and error/quarantine path are agreed in writing.
+
+## Descriptor lease handoff — d9886bf293185f0857719cf09bbd8e827bc1833b
+
+Engineer 1's current draft [PR #5](https://github.com/HelaFaye/SixEra/pull/5) is at [`d9886bf293185f0857719cf09bbd8e827bc1833b`](https://github.com/HelaFaye/SixEra/commit/d9886bf293185f0857719cf09bbd8e827bc1833b). Exact-head [workflow #50554433387](https://github.com/HelaFaye/SixEra/actions/runs/50554433387) is in progress: Compatibility docs passed; MSVC/Core Check, Clang-CL and format/tidy remain pending.
+
+The descriptor-side API now exists:
+- `ListBindings::PrepareDescriptorLease() const noexcept` returns `std::optional<DescriptorSubmissionLease>`. It validates every parsed graphics/compute descriptor-table parameter against the tracked table mapping and prepares its snapshot lease.
+- `DescriptorHeapTracker::AcquireRanges(std::span<const DescriptorHeapRange>)` captures multiple table ranges under shared locks acquired in stable heap-owner order. It rejects null/empty/out-of-range/invalid ranges and returns snapshots with heap and resource lifetime references.
+- `DescriptorSubmissionLease` is move-only and supports `Merge(DescriptorSubmissionLease&&)` for combining per-list leases. No heap locks remain held after preparation returns.
+
+The exact insertion points in current `src/Graphics/ConsoleDevice.cpp` are:
+- `QueueExecuteCommandLists(StandIn*, UINT, void* const*)` around lines 6058–6096. It currently builds the unwrapped list vector, calls `queue->ExecuteCommandLists`, then applies each stand-in list's queued `CpuWrites`.
+- `QueueExecuteCommandListsConsole(...)` around lines 6100–6105 delegates to `QueueExecuteCommandLists`; integrate only once in the common wrapper, not twice.
+- `QueueSignal(const StandIn*, void* fence, UINT64 value)` around line 6108 calls `queue->Signal` and updates the stand-in fence's `LastSignaled`/event state. It currently retains no descriptor leases.
+
+Required scheduler sequence:
+1. Before calling the native `ExecuteCommandLists`, prepare every tracked stand-in list's lease and merge the batch leases. If any required descriptor table cannot be prepared, log the reason and skip the entire native batch. Do not run the post-submit `CpuWrites` loop for a batch that was skipped.
+2. Allocate/reserve the queue's pending-retention storage before native execution. Once the native queue call has occurred, move the batch lease into queue-owned pending state without a further allocation that could destroy the only lifetime reference.
+3. Serialize the wrapper's execute and subsequent signal bookkeeping per queue so pending leases are associated with the correct queue-order boundary. After a successful `QueueSignal` on that same queue, attach all pending leases to the signaled fence/value.
+4. Retire a lease only after that fence reports completion (or an explicit aggregate completion point proves all relevant queues are done). Keep leases with no following signal pending; do not time out or infer idleness.
+5. If a signal fails or device removal occurs after execution may have reached the queue, quarantine the pending leases/resources. A later teardown path may release them only after it proves outstanding GPU work can no longer reference them.
+6. Keep one independent retirement domain per queue. If a batch spans several command lists, merge all prepared leases before execution; do not release a lease when only one of those lists or one unrelated queue has completed.
+
+`ExecuteCommandLists` returns `void`; there is no HRESULT to treat as completion. Preflight must happen before that call. The current CPU-write mirror loop is after execution and must be skipped with any rejected batch. Engineer 1 owns descriptor validation/snapshots; Engineer 2 owns queue serialization, retention, fence association, retirement, and failure quarantine.
+
+Do not claim this is implemented until the queue wrapper actually retains the lease and exact-head CI/tests cover normal completion, failed signal, multi-list batches, multiple queues and teardown.
