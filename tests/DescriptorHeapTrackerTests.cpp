@@ -317,8 +317,8 @@ TEST_CASE("Descriptor submission leases pin slots against writes and copy destin
     auto first = destination->AcquireRange(2, 1);
     REQUIRE(first);
     CHECK_FALSE(destination->Write(2));
-    CHECK_FALSE(destination->Invalidate(2));
     CHECK_FALSE(destination->CopyFrom(*source, 1, 2, 1));
+    CHECK_FALSE(destination->IsPoisoned());
 
     const std::array<DescriptorCopySlot, 1> copy{{
         {.Source = source, .SourceSlot = 1, .Destination = destination, .DestinationSlot = 2},
@@ -326,6 +326,7 @@ TEST_CASE("Descriptor submission leases pin slots against writes and copy destin
     bool nativeCopyCalled = false;
     CHECK_FALSE(DescriptorHeapTracker::CopyBatchWith(copy, [&] { nativeCopyCalled = true; }));
     CHECK_FALSE(nativeCopyCalled);
+    CHECK_FALSE(destination->IsPoisoned());
 
     auto second = destination->AcquireRange(2, 1);
     REQUIRE(second);

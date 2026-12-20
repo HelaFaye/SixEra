@@ -3603,10 +3603,12 @@ DeviceCopyDescriptors(const StandIn* self, UINT destinationRanges, const D3D12_C
         std::vector<std::optional<DescriptorLocation>> destinationLocations;
         std::vector<std::shared_ptr<DescriptorHeapTracker>> trackedDestinationHeaps;
         std::vector<DescriptorCopySlot> copySlots;
-        sourceLocations.reserve(static_cast<size_t>(sourceTotal));
-        destinationLocations.reserve(static_cast<size_t>(destinationTotal));
-        trackedDestinationHeaps.reserve(static_cast<size_t>(destinationTotal));
-        copySlots.reserve(static_cast<size_t>(destinationTotal));
+        const size_t sourceCount{sourceTotal};
+        const size_t destinationCount{destinationTotal};
+        sourceLocations.reserve(sourceCount);
+        destinationLocations.reserve(destinationCount);
+        trackedDestinationHeaps.reserve(destinationCount);
+        copySlots.reserve(destinationCount);
         bool allTracked = true;
         bool invalidOwnedHandle = false;
 
