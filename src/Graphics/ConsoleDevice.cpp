@@ -646,11 +646,18 @@ bool AppendDescriptorRange(RootParameterLayout& parameter, const Range& range, u
         return false;
     }
 
-    UINT flags = D3D12_DESCRIPTOR_RANGE_FLAG_DESCRIPTORS_VOLATILE | D3D12_DESCRIPTOR_RANGE_FLAG_DATA_VOLATILE;
-    if constexpr (requires { range.Flags; })
+    const UINT flags = [&]() noexcept
     {
-        flags = static_cast<UINT>(range.Flags);
-    }
+        if constexpr (requires { range.Flags; })
+        {
+            return static_cast<UINT>(range.Flags);
+        }
+        else
+        {
+            return static_cast<UINT>(D3D12_DESCRIPTOR_RANGE_FLAG_DESCRIPTORS_VOLATILE |
+                                     D3D12_DESCRIPTOR_RANGE_FLAG_DATA_VOLATILE);
+        }
+    }();
 
     parameter.HeapType = heapType;
     DescriptorTableRangeLayout descriptorRange{};
@@ -660,21 +667,26 @@ bool AppendDescriptorRange(RootParameterLayout& parameter, const Range& range, u
     descriptorRange.RegisterSpace = range.RegisterSpace;
     descriptorRange.Flags = flags;
     descriptorRange.Offset = static_cast<UINT>(offset);
-    parameter.Ranges.push_back(std::move(descriptorRange));
+    parameter.Ranges.push_back(descriptorRange);
     appendOffset = range.NumDescriptors == UINT_MAX ? UINT_MAX : offset + range.NumDescriptors;
     return true;
 }
 
 bool AppendDescriptorRanges(RootParameterLayout& parameter, UINT count, const D3D12_DESCRIPTOR_RANGE* ranges)
 {
-    if (count != 0 && ranges == nullptr)
+    if (count == 0)
+    {
+        return true;
+    }
+    if (ranges == nullptr)
     {
         return false;
     }
+
     uint64_t appendOffset = 0;
-    for (UINT index = 0; index < count; ++index)
+    for (const D3D12_DESCRIPTOR_RANGE& range : std::span(ranges, count))
     {
-        if (!AppendDescriptorRange(parameter, ranges[index], appendOffset))
+        if (!AppendDescriptorRange(parameter, range, appendOffset))
         {
             return false;
         }
@@ -684,14 +696,19 @@ bool AppendDescriptorRanges(RootParameterLayout& parameter, UINT count, const D3
 
 bool AppendDescriptorRanges(RootParameterLayout& parameter, UINT count, const D3D12_DESCRIPTOR_RANGE1* ranges)
 {
-    if (count != 0 && ranges == nullptr)
+    if (count == 0)
+    {
+        return true;
+    }
+    if (ranges == nullptr)
     {
         return false;
     }
+
     uint64_t appendOffset = 0;
-    for (UINT index = 0; index < count; ++index)
+    for (const D3D12_DESCRIPTOR_RANGE1& range : std::span(ranges, count))
     {
-        if (!AppendDescriptorRange(parameter, ranges[index], appendOffset))
+        if (!AppendDescriptorRange(parameter, range, appendOffset))
         {
             return false;
         }
@@ -701,14 +718,18 @@ bool AppendDescriptorRanges(RootParameterLayout& parameter, UINT count, const D3
 
 bool AppendRootParameters(RootSignatureLayout& layout, UINT count, const D3D12_ROOT_PARAMETER* parameters)
 {
-    if (count != 0 && parameters == nullptr)
+    if (count == 0)
+    {
+        return true;
+    }
+    if (parameters == nullptr)
     {
         return false;
     }
+
     layout.Parameters.reserve(count);
-    for (UINT index = 0; index < count; ++index)
+    for (const D3D12_ROOT_PARAMETER& source : std::span(parameters, count))
     {
-        const D3D12_ROOT_PARAMETER& source = parameters[index];
         RootParameterLayout parameter{};
         parameter.Type = source.ParameterType;
         parameter.Visibility = source.ShaderVisibility;
@@ -725,14 +746,18 @@ bool AppendRootParameters(RootSignatureLayout& layout, UINT count, const D3D12_R
 
 bool AppendRootParameters(RootSignatureLayout& layout, UINT count, const D3D12_ROOT_PARAMETER1* parameters)
 {
-    if (count != 0 && parameters == nullptr)
+    if (count == 0)
+    {
+        return true;
+    }
+    if (parameters == nullptr)
     {
         return false;
     }
+
     layout.Parameters.reserve(count);
-    for (UINT index = 0; index < count; ++index)
+    for (const D3D12_ROOT_PARAMETER1& source : std::span(parameters, count))
     {
-        const D3D12_ROOT_PARAMETER1& source = parameters[index];
         RootParameterLayout parameter{};
         parameter.Type = source.ParameterType;
         parameter.Visibility = source.ShaderVisibility;
@@ -776,10 +801,10 @@ struct ListBindings
 
 struct RootTableBindingState
 {
-    const RootArguments& Arguments;
-    const std::shared_ptr<const RootSignatureLayout>& Layout;
-    const std::map<uint32_t, BoundDescriptorTable>& Tables;
-    bool LayoutUnavailable;
+    const RootArguments* Arguments = nullptr;
+    const std::shared_ptr<const RootSignatureLayout>* Layout = nullptr;
+    const std::map<uint32_t, BoundDescriptorTable>* Tables = nullptr;
+    bool LayoutUnavailable = false;
 };
 
 std::optional<DescriptorSubmissionLease> ListBindings::PrepareDescriptorLease() const noexcept
@@ -790,13 +815,14 @@ std::optional<DescriptorSubmissionLease> ListBindings::PrepareDescriptorLease() 
         std::vector<std::optional<uint64_t>> expectedGenerations;
         const auto appendTables = [&](const RootTableBindingState& state)
         {
-            if (state.LayoutUnavailable)
+            if (state.LayoutUnavailable || state.Arguments == nullptr || state.Layout == nullptr ||
+                state.Tables == nullptr)
             {
                 return false;
             }
-            if (state.Layout == nullptr)
+            if (*state.Layout == nullptr)
             {
-                for (const auto& [parameter, argument] : state.Arguments)
+                for (const auto& [parameter, argument] : *state.Arguments)
                 {
                     static_cast<void>(parameter);
                     if (argument.Address != 0)
@@ -804,30 +830,31 @@ std::optional<DescriptorSubmissionLease> ListBindings::PrepareDescriptorLease() 
                         return false;
                     }
                 }
-                return state.Tables.empty();
+                return state.Tables->empty();
             }
 
-            if ((state.Layout->Flags & D3D12_ROOT_SIGNATURE_FLAG_CBV_SRV_UAV_HEAP_DIRECTLY_INDEXED) != 0 ||
-                (state.Layout->Flags & D3D12_ROOT_SIGNATURE_FLAG_SAMPLER_HEAP_DIRECTLY_INDEXED) != 0)
+            if (((*state.Layout)->Flags & D3D12_ROOT_SIGNATURE_FLAG_CBV_SRV_UAV_HEAP_DIRECTLY_INDEXED) != 0 ||
+                ((*state.Layout)->Flags & D3D12_ROOT_SIGNATURE_FLAG_SAMPLER_HEAP_DIRECTLY_INDEXED) != 0)
             {
                 return false;
             }
 
             uint32_t parameterIndex = 0;
-            for (const RootParameterLayout& parameter : state.Layout->Parameters)
+            for (const RootParameterLayout& parameter : (*state.Layout)->Parameters)
             {
                 if (parameter.Type == D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE)
                 {
-                    const auto argument = state.Arguments.find(parameterIndex);
-                    const auto table = state.Tables.find(parameterIndex);
-                    if (argument == state.Arguments.end() || argument->second.Address == 0 ||
-                        table == state.Tables.end() || table->second.Heap == nullptr || table->second.Ranges.empty())
+                    const auto argument = state.Arguments->find(parameterIndex);
+                    const auto table = state.Tables->find(parameterIndex);
+                    if (argument == state.Arguments->end() || argument->second.Address == 0 ||
+                        table == state.Tables->end() || table->second.Heap == nullptr || table->second.Ranges.empty())
                     {
                         return false;
                     }
                     for (const DescriptorTableSlotRange& range : table->second.Ranges)
                     {
-                        ranges.push_back(DescriptorHeapRange{table->second.Heap, range.FirstSlot, range.Count});
+                        ranges.push_back(DescriptorHeapRange{
+                            .Heap = table->second.Heap, .Start = range.FirstSlot, .Count = range.Count});
                         if (range.InitialGenerations.empty())
                         {
                             for (uint32_t offset = 0; offset < range.Count; ++offset)
@@ -853,8 +880,14 @@ std::optional<DescriptorSubmissionLease> ListBindings::PrepareDescriptorLease() 
             return true;
         };
 
-        if (!appendTables(RootTableBindingState{Graphics, GraphicsLayout, GraphicsTables, GraphicsLayoutUnavailable}) ||
-            !appendTables(RootTableBindingState{Compute, ComputeLayout, ComputeTables, ComputeLayoutUnavailable}))
+        if (!appendTables(RootTableBindingState{.Arguments = &Graphics,
+                                                .Layout = &GraphicsLayout,
+                                                .Tables = &GraphicsTables,
+                                                .LayoutUnavailable = GraphicsLayoutUnavailable}) ||
+            !appendTables(RootTableBindingState{.Arguments = &Compute,
+                                                .Layout = &ComputeLayout,
+                                                .Tables = &ComputeTables,
+                                                .LayoutUnavailable = ComputeLayoutUnavailable}))
         {
             return std::nullopt;
         }
@@ -1116,7 +1149,7 @@ public:
                 std::erase_if(m_targets, [&](const Target& target) noexcept
                               { return target.View >= destination.ptr && target.View - destination.ptr < bytes; });
             }
-            catch (...)
+            catch (...) // NOLINT(bugprone-empty-catch): metadata cleanup is best effort after lock failure.
             {
             }
         }
@@ -1656,7 +1689,8 @@ std::optional<BoundDescriptorTable> ResolveDescriptorTable(const RootParameterLa
             slotRange.Flags = range.Flags;
             if ((range.Flags & D3D12_DESCRIPTOR_RANGE_FLAG_DESCRIPTORS_VOLATILE) == 0)
             {
-                staticRanges.push_back(DescriptorHeapRange{heap, slotRange.FirstSlot, slotRange.Count});
+                staticRanges.push_back(
+                DescriptorHeapRange{.Heap = heap, .Start = slotRange.FirstSlot, .Count = slotRange.Count});
             }
             table.Ranges.push_back(std::move(slotRange));
         }
@@ -1719,17 +1753,18 @@ void NoteRootAddress(const StandIn* list, bool compute, uint32_t parameter, uint
             return;
         }
 
-        (*arguments)[parameter].Address = address;
+        auto argument = arguments->try_emplace(parameter).first;
+        argument->second.Address = address;
         const auto& layout = compute ? bindings->ComputeLayout : bindings->GraphicsLayout;
         auto& tables = compute ? bindings->ComputeTables : bindings->GraphicsTables;
         if (layout == nullptr || parameter >= layout->Parameters.size() ||
-            layout->Parameters[parameter].Type != D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE)
+            layout->Parameters.at(parameter).Type != D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE)
         {
             tables.erase(parameter);
             return;
         }
 
-        const RootParameterLayout& rootParameter = layout->Parameters[parameter];
+        const RootParameterLayout& rootParameter = layout->Parameters.at(parameter);
         const std::shared_ptr<DescriptorHeapTracker>& heap =
             rootParameter.HeapType == D3D12_DESCRIPTOR_HEAP_TYPE_SAMPLER ? bindings->SamplerHeap : bindings->ViewHeap;
         auto table = ResolveDescriptorTable(rootParameter, address, heap);
@@ -2910,7 +2945,7 @@ DeviceCreateRenderTargetView(const StandIn* self, void* resource, const D3D12_RE
         {
             view->Format = ToDesktopFormat(view->Format);
         }
-        ID3D12Resource* const nativeResource = Unwrap<ID3D12Resource>(resource);
+        auto* const nativeResource = Unwrap<ID3D12Resource>(resource);
         DescriptorWriteContext write{};
         write.Kind = DescriptorWriteKind::Rtv;
         write.Device = device;
@@ -2920,7 +2955,7 @@ DeviceCreateRenderTargetView(const StandIn* self, void* resource, const D3D12_RE
         write.Format = view ? view->Format : DXGI_FORMAT_UNKNOWN;
         write.HeapType = D3D12_DESCRIPTOR_HEAP_TYPE_RTV;
         write.Method = "device::CreateRenderTargetView";
-        write.Resources[0] = nativeResource;
+        write.Resources.at(0) = nativeResource;
         write.ResourceCount = 1;
         TrackDescriptorWrite(write);
     }
@@ -2939,7 +2974,7 @@ DeviceCreateShaderResourceView(const StandIn* self, void* resource, const D3D12_
         {
             view->Format = ToDesktopFormat(view->Format);
         }
-        ID3D12Resource* const nativeResource = Unwrap<ID3D12Resource>(resource);
+        auto* const nativeResource = Unwrap<ID3D12Resource>(resource);
         DescriptorWriteContext write{};
         write.Kind = DescriptorWriteKind::Srv;
         write.Device = device;
@@ -2948,7 +2983,7 @@ DeviceCreateShaderResourceView(const StandIn* self, void* resource, const D3D12_
         write.Srv = view ? &*view : nullptr;
         write.HeapType = D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV;
         write.Method = "device::CreateShaderResourceView";
-        write.Resources[0] = nativeResource;
+        write.Resources.at(0) = nativeResource;
         write.ResourceCount = 1;
         TrackDescriptorWrite(write);
     }
@@ -3226,7 +3261,7 @@ DeviceCopyDescriptors(const StandIn* self, UINT destinationRanges, const D3D12_C
                         invalidOwnedHandle = true;
                         continue;
                     }
-                    const uint64_t handle = start + offset * increment;
+                    const uint64_t handle = start + (offset * increment);
                     auto location = DescriptorRanges::Instance().Locate(handle);
                     if (location)
                     {
@@ -3246,7 +3281,7 @@ DeviceCopyDescriptors(const StandIn* self, UINT destinationRanges, const D3D12_C
                         {
                             invalidOwnedHandle = true;
                         }
-                        locations.push_back(std::move(location));
+                        locations.emplace_back(std::move(location));
                     }
                     else
                     {
@@ -3511,7 +3546,7 @@ DeviceCreateShaderResourceViewAtAddress(const StandIn* self, const D3D12_RESOURC
     write.Srv = &desc;
     write.HeapType = D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV;
     write.Method = kMethod;
-    write.Resources[0] = range->Buffer.Get();
+    write.Resources.at(0) = range->Buffer.Get();
     write.ResourceCount = 1;
     TrackDescriptorWrite(write);
 }
@@ -4238,7 +4273,7 @@ DeviceCreateDepthStencilView(const StandIn* self, void* resource, const D3D12_DE
         {
             view->Format = ToDesktopFormat(view->Format);
         }
-        ID3D12Resource* const nativeResource = Unwrap<ID3D12Resource>(resource);
+        auto* const nativeResource = Unwrap<ID3D12Resource>(resource);
         DescriptorWriteContext write{};
         write.Kind = DescriptorWriteKind::Dsv;
         write.Device = device;
@@ -4248,7 +4283,7 @@ DeviceCreateDepthStencilView(const StandIn* self, void* resource, const D3D12_DE
         write.Format = view ? view->Format : DXGI_FORMAT_UNKNOWN;
         write.HeapType = D3D12_DESCRIPTOR_HEAP_TYPE_DSV;
         write.Method = "device::CreateDepthStencilView";
-        write.Resources[0] = nativeResource;
+        write.Resources.at(0) = nativeResource;
         write.ResourceCount = 1;
         TrackDescriptorWrite(write);
     }
@@ -4999,8 +5034,8 @@ constexpr bool IsShaderSubobject(uint32_t type) noexcept
         {
             view->Format = ToDesktopFormat(view->Format);
         }
-        ID3D12Resource* const nativeResource = Unwrap<ID3D12Resource>(resource);
-        ID3D12Resource* const nativeCounter = Unwrap<ID3D12Resource>(counter);
+        auto* const nativeResource = Unwrap<ID3D12Resource>(resource);
+        auto* const nativeCounter = Unwrap<ID3D12Resource>(counter);
         DescriptorWriteContext write{};
         write.Kind = DescriptorWriteKind::Uav;
         write.Device = device;

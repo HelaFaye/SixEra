@@ -101,7 +101,9 @@ public:
     explicit DescriptorHeapTracker(DescriptorHeapInfo info, std::shared_ptr<const void> heapOwner = {});
 
     DescriptorHeapTracker(const DescriptorHeapTracker&) = delete;
+    DescriptorHeapTracker& operator=(const DescriptorHeapTracker&) = delete;
     DescriptorHeapTracker(DescriptorHeapTracker&&) = delete;
+    DescriptorHeapTracker& operator=(DescriptorHeapTracker&&) = delete;
     ~DescriptorHeapTracker() = default;
 
     [[nodiscard]] const DescriptorHeapInfo& Info() const noexcept { return m_info; }

@@ -43,10 +43,10 @@ TEST_CASE("Descriptor heap tracker uses actual backing capacity and reserved slo
 
     const auto dirty = heap->TakeDirty();
     REQUIRE(dirty.size() == 2);
-    CHECK(dirty[0].Slot == 0);
-    CHECK(dirty[1].Slot == 3);
-    CHECK(dirty[0].Valid);
-    CHECK(dirty[1].Valid);
+    CHECK(dirty.at(0).Slot == 0);
+    CHECK(dirty.at(1).Slot == 3);
+    CHECK(dirty.at(0).Valid);
+    CHECK(dirty.at(1).Valid);
 }
 
 TEST_CASE("Descriptor heap tracker resolves GPU handles only within a shader-visible heap", "[graphics][descriptors]")
@@ -77,11 +77,11 @@ TEST_CASE("Descriptor heap tracker pins descriptor generations until a submissio
 {
     auto heap = std::make_shared<DescriptorHeapTracker>(HeapInfo());
     auto resource = std::make_shared<uint64_t>(0x1234);
-    std::weak_ptr<uint64_t> weak = resource;
+    const std::weak_ptr<uint64_t> weak = resource;
     std::array<DescriptorResourceRef, 1> refs{resource};
 
     REQUIRE(heap->Write(2, refs));
-    refs[0].reset();
+    refs.front().reset();
     const std::array<uint32_t, 1> slots{2};
     auto lease = heap->Acquire(slots);
     REQUIRE(lease);
@@ -162,7 +162,7 @@ TEST_CASE("Descriptor heap tracker retains dirty marks across concurrent writers
                             const auto dirty = heap->TakeDirty();
                             for (const auto& entry : dirty)
                             {
-                                observed[entry.Slot].store(true, std::memory_order_relaxed);
+                                observed.at(entry.Slot).store(true, std::memory_order_relaxed);
                             }
                         }
                     }
@@ -177,7 +177,7 @@ TEST_CASE("Descriptor heap tracker retains dirty marks across concurrent writers
     const auto final = heap->TakeDirty();
     for (const auto& entry : final)
     {
-        observed[entry.Slot].store(true, std::memory_order_relaxed);
+        observed.at(entry.Slot).store(true, std::memory_order_relaxed);
     }
     CHECK_FALSE(failed.load(std::memory_order_relaxed));
     for (const auto& slot : observed)
@@ -205,8 +205,15 @@ TEST_CASE("Descriptor heap tracker acquires table ranges as a fail-closed submis
     REQUIRE(lease);
     CHECK(lease->HeapCount() == 1);
     CHECK(lease->SlotCount() == 2);
-    CHECK(lease->Slots()[0].Slot == 2);
-    CHECK(lease->Slots()[1].Slot == 3);
+    const auto leaseSlots = lease->Slots();
+    auto leaseSlot = leaseSlots.begin();
+    REQUIRE(leaseSlot != leaseSlots.end());
+    CHECK(leaseSlot->Slot == 2);
+    ++leaseSlot;
+    REQUIRE(leaseSlot != leaseSlots.end());
+    CHECK(leaseSlot->Slot == 3);
+    ++leaseSlot;
+    CHECK(leaseSlot == leaseSlots.end());
 
     const std::array<OpenEra::Graphics::DescriptorHeapRange, 3> ranges{{
         {.Heap = heap, .Start = 2, .Count = 1},
@@ -217,9 +224,18 @@ TEST_CASE("Descriptor heap tracker acquires table ranges as a fail-closed submis
     REQUIRE(combined);
     CHECK(combined->HeapCount() == 2);
     CHECK(combined->SlotCount() == 3);
-    CHECK(combined->Slots()[0].Slot == 2);
-    CHECK(combined->Slots()[1].Slot == 5);
-    CHECK(combined->Slots()[2].Slot == 3);
+    const auto combinedSlots = combined->Slots();
+    auto combinedSlot = combinedSlots.begin();
+    REQUIRE(combinedSlot != combinedSlots.end());
+    CHECK(combinedSlot->Slot == 2);
+    ++combinedSlot;
+    REQUIRE(combinedSlot != combinedSlots.end());
+    CHECK(combinedSlot->Slot == 5);
+    ++combinedSlot;
+    REQUIRE(combinedSlot != combinedSlots.end());
+    CHECK(combinedSlot->Slot == 3);
+    ++combinedSlot;
+    CHECK(combinedSlot == combinedSlots.end());
 
     const std::array<OpenEra::Graphics::DescriptorHeapRange, 2> invalidRanges{{
         {.Heap = heap, .Start = 2, .Count = 1},
@@ -234,7 +250,7 @@ TEST_CASE("Descriptor heap tracker acquires table ranges as a fail-closed submis
 TEST_CASE("Descriptor submission lease prevents heap close from destroying captured state", "[graphics][descriptors]")
 {
     auto owner = std::make_shared<uint64_t>(0xfeed);
-    std::weak_ptr<uint64_t> weak = owner;
+    const std::weak_ptr<uint64_t> weak = owner;
     auto heap = std::make_shared<DescriptorHeapTracker>(HeapInfo(), owner);
     REQUIRE(heap->Write(0));
     const std::array<uint32_t, 1> slots{0};
@@ -264,7 +280,7 @@ TEST_CASE("Descriptor submission leases pin slots against writes and copy destin
     CHECK_FALSE(destination->Invalidate(2));
     CHECK_FALSE(destination->CopyFrom(*source, 1, 2, 1));
 
-    const std::array<DescriptorCopySlot, 1> copy{{{source, 1, destination, 2}}};
+    const std::array<DescriptorCopySlot, 1> copy{{{.Source = source, .SourceSlot = 1, .Destination = destination, .DestinationSlot = 2}}};
     bool nativeCopyCalled = false;
     CHECK_FALSE(DescriptorHeapTracker::CopyBatchWith(copy, [&] { nativeCopyCalled = true; }));
     CHECK_FALSE(nativeCopyCalled);

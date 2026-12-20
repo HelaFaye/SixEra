@@ -115,9 +115,19 @@ bool DescriptorSubmissionLease::Merge(DescriptorSubmissionLease&& other) noexcep
         auto combinedHeaps = m_heaps;
         auto combinedSlots = m_slots;
         auto combinedPins = m_pins;
-        combinedHeaps.insert(combinedHeaps.end(), other.m_heaps.begin(), other.m_heaps.end());
-        combinedSlots.insert(combinedSlots.end(), other.m_slots.begin(), other.m_slots.end());
-        combinedPins.insert(combinedPins.end(), other.m_pins.begin(), other.m_pins.end());
+        if (other.m_heaps.size() > combinedHeaps.max_size() - combinedHeaps.size() ||
+            other.m_slots.size() > combinedSlots.max_size() - combinedSlots.size() ||
+            other.m_pins.size() > combinedPins.max_size() - combinedPins.size())
+        {
+            return false;
+        }
+
+        combinedHeaps.reserve(combinedHeaps.size() + other.m_heaps.size());
+        combinedSlots.reserve(combinedSlots.size() + other.m_slots.size());
+        combinedPins.reserve(combinedPins.size() + other.m_pins.size());
+        std::ranges::move(other.m_heaps, std::back_inserter(combinedHeaps));
+        std::ranges::move(other.m_slots, std::back_inserter(combinedSlots));
+        std::ranges::move(other.m_pins, std::back_inserter(combinedPins));
 
         const auto lessPin = [](const SlotPin& left, const SlotPin& right) noexcept
         {
@@ -148,7 +158,7 @@ bool DescriptorSubmissionLease::Merge(DescriptorSubmissionLease&& other) noexcep
 }
 
 DescriptorHeapTracker::DescriptorHeapTracker(DescriptorHeapInfo info, std::shared_ptr<const void> heapOwner)
-    : m_info(std::move(info))
+    : m_info(info)
     , m_heapOwner(std::move(heapOwner))
     , m_dirty(m_info.UsableCapacity())
     , m_records(m_info.UsableCapacity())
@@ -490,8 +500,8 @@ bool DescriptorHeapTracker::CopyBatchOperation(std::span<const DescriptorCopySlo
             {
                 return false;
             }
-            sourceKeys.push_back({slot.Source.get(), slot.SourceSlot});
-            destinationKeys.push_back({slot.Destination.get(), slot.DestinationSlot});
+            sourceKeys.push_back({.Heap = slot.Source.get(), .Slot = slot.SourceSlot});
+            destinationKeys.push_back({.Heap = slot.Destination.get(), .Slot = slot.DestinationSlot});
             heaps.push_back(slot.Source);
             heaps.push_back(slot.Destination);
         }
@@ -526,7 +536,8 @@ bool DescriptorHeapTracker::CopyBatchOperation(std::span<const DescriptorCopySlo
         const auto lessHeap = [](const auto& left, const auto& right) noexcept { return left.owner_before(right); };
         const auto sameHeap = [](const auto& left, const auto& right) noexcept { return left.get() == right.get(); };
         std::ranges::sort(heaps, lessHeap);
-        heaps.erase(std::unique(heaps.begin(), heaps.end(), sameHeap), heaps.end());
+        const auto uniqueHeaps = std::ranges::unique(heaps, sameHeap);
+        heaps.erase(uniqueHeaps.begin(), uniqueHeaps.end());
 
         std::vector<std::unique_lock<std::shared_mutex>> accessLocks;
         accessLocks.reserve(heaps.size());
@@ -602,7 +613,7 @@ std::optional<DescriptorSubmissionLease> DescriptorHeapTracker::Acquire(std::spa
         ranges.reserve(slots.size());
         for (const uint32_t slot : slots)
         {
-            ranges.push_back(DescriptorHeapRange{self, slot, 1});
+            ranges.push_back(DescriptorHeapRange{.Heap = self, .Start = slot, .Count = 1});
         }
         return AcquireRanges(ranges);
     }
@@ -616,7 +627,7 @@ std::optional<DescriptorSubmissionLease> DescriptorHeapTracker::AcquireRange(uin
 {
     try
     {
-        const DescriptorHeapRange range{shared_from_this(), start, count};
+        const DescriptorHeapRange range{.Heap = shared_from_this(), .Start = start, .Count = count};
         return AcquireRanges(std::span<const DescriptorHeapRange>(&range, 1));
     }
     catch (...)
@@ -648,7 +659,8 @@ std::optional<DescriptorSubmissionLease> DescriptorHeapTracker::AcquireRanges(
         const auto lessHeap = [](const auto& left, const auto& right) noexcept { return left.owner_before(right); };
         const auto sameHeap = [](const auto& left, const auto& right) noexcept { return left.get() == right.get(); };
         std::ranges::sort(heaps, lessHeap);
-        heaps.erase(std::unique(heaps.begin(), heaps.end(), sameHeap), heaps.end());
+        const auto uniqueHeaps = std::ranges::unique(heaps, sameHeap);
+        heaps.erase(uniqueHeaps.begin(), uniqueHeaps.end());
 
         std::vector<std::unique_lock<std::shared_mutex>> locks;
         locks.reserve(heaps.size());
@@ -689,7 +701,7 @@ std::optional<DescriptorSubmissionLease> DescriptorHeapTracker::AcquireRanges(
                     return std::nullopt;
                 }
                 lease.m_slots.push_back(std::move(*snapshot));
-                pins.push_back(DescriptorSubmissionLease::SlotPin{range.Heap, slot});
+                pins.push_back(DescriptorSubmissionLease::SlotPin{.Heap = range.Heap, .Slot = slot});
             }
         }
 
@@ -700,7 +712,8 @@ std::optional<DescriptorSubmissionLease> DescriptorHeapTracker::AcquireRanges(
         };
         const auto samePin = [](const auto& a, const auto& b) noexcept { return a.Heap == b.Heap && a.Slot == b.Slot; };
         std::ranges::sort(pins, lessPin);
-        pins.erase(std::unique(pins.begin(), pins.end(), samePin), pins.end());
+        const auto uniquePins = std::ranges::unique(pins, samePin);
+        pins.erase(uniquePins.begin(), uniquePins.end());
 
         for (const DescriptorSubmissionLease::SlotPin& pin : pins)
         {
