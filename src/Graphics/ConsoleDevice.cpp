@@ -334,12 +334,21 @@ void TrackDescriptorWrite(D3D12_CPU_DESCRIPTOR_HANDLE handle, D3D12_DESCRIPTOR_H
     }
     if (!location)
     {
-        if (auto owner = DescriptorRanges::Instance().Owner(handle.ptr))
+        try
         {
-            owner->Poison();
-            Record(method, "tracked descriptor handle is unaligned or outside native backing; write rejected");
+            if (auto owner = DescriptorRanges::Instance().Owner(handle.ptr))
+            {
+                owner->Poison();
+                Record(method, "tracked descriptor handle is unaligned or outside native backing; write rejected");
+                return;
+            }
+        }
+        catch (...)
+        {
+            Record(method, "descriptor heap ownership lookup failed; write rejected");
             return;
         }
+
         try
         {
             if (nativeWrite != nullptr)
