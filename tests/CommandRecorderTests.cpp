@@ -22,7 +22,7 @@ TEST_CASE("Command recorder seals and replays owned commands in call order", "[g
     struct RecordCopied
     {
         RecordCopied(std::vector<uint32_t>* replayed, std::vector<uint32_t> values)
-            : Replayed(replayed), Values(std::move(values))
+        : Replayed(replayed), Values(std::move(values))
         {
         }
 
@@ -108,7 +108,7 @@ TEST_CASE("Command recorder retains captured owners until stream release", "[gra
     struct RetainOwner
     {
         RetainOwner(std::shared_ptr<Lifetime> owner, bool* replayed)
-            : Owner(std::move(owner)), Replayed(replayed)
+        : Owner(std::move(owner)), Replayed(replayed)
         {
         }
 
