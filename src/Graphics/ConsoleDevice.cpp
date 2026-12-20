@@ -5354,11 +5354,8 @@ bool EnsureQueueRetirement(StandIn& self, ID3D12CommandQueue& queue) noexcept
         }
         self->Shown = std::move(pendingShown);
 
-        if (self->QueueRetirement != nullptr)
-        {
-            RetireCompletedQueueCaptures(*self->QueueRetirement);
-        }
-
+        // The prepared ticket owns the retirement lock through Commit/Quarantine;
+        // do not poll this manager until the ticket has released that lock.
         if (ticket)
         {
             const HRESULT markerResult = queue->Signal(self->QueueRetirement->Marker.Get(), fenceValue);
