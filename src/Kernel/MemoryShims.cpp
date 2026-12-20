@@ -6,6 +6,7 @@
 #include <bit>
 #include <cstdint>
 #include <format>
+#include <limits>
 #include <map>
 #include <mutex>
 #include <span>
@@ -654,7 +655,7 @@ UINT WINAPI XMemResetWriteWatchShim(PVOID base, SIZE_T size) noexcept
     return GuardShim<UINT>("XMemResetWriteWatch", ERROR_INVALID_PARAMETER, ERROR_NOT_ENOUGH_MEMORY,
                            [=]() -> UINT
                            {
-                               if (base == nullptr || size == 0 || size / 0x1000 > ULONG_PTR_MAX - 2)
+                               if (base == nullptr || size == 0 || size / 0x1000 > std::numeric_limits<ULONG_PTR>::max() - 2)
                                {
                                    return ERROR_INVALID_PARAMETER;
                                }
@@ -666,9 +667,8 @@ UINT WINAPI XMemResetWriteWatchShim(PVOID base, SIZE_T size) noexcept
                                    GetWriteWatch(WRITE_WATCH_FLAG_RESET, base, size, pages.data(), &found, &pageBytes);
                                if (result == ERROR_SUCCESS)
                                {
-                                   if (const auto observer =
-                                           Hooks().ObserveWriteWatch.load(std::memory_order_acquire);
-                                       observer != nullptr && found != 0 && pageBytes != 0)
+                                   const auto observer = Hooks().ObserveWriteWatch.load(std::memory_order_acquire);
+                                   if (observer != nullptr && found != 0 && pageBytes != 0)
                                    {
                                        observer(base, size, pages.data(), found, pageBytes);
                                    }

@@ -219,8 +219,7 @@ TEST_CASE("Descriptor heap tracker invalidates write-watched ranges and rejects 
     CHECK_FALSE(heap->InvalidateRange(heap->Size(), 1));
 }
 
-TEST_CASE("Descriptor heap tracker poisons a heap when write-watch observes a pinned slot",
-          "[graphics][descriptors]")
+TEST_CASE("Descriptor heap tracker poisons pinned write-watch slots", "[graphics][descriptors]")
 {
     auto heap = std::make_shared<DescriptorHeapTracker>(HeapInfo());
     REQUIRE(heap->Write(2));

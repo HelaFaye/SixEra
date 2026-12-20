@@ -91,8 +91,8 @@ struct VirtualAllocFlags
 
 // Console graphics memory, which the GPU addresses at the same addresses as the CPU. Graphics
 // provides it; until then graphics allocations are plain memory.
-using WriteWatchObserver = void (*)(const void* base, uint64_t size, void* const* pages,
-                                     uint64_t pageCount, uint64_t pageBytes) noexcept;
+using WriteWatchObserver =
+    void (*)(const void* base, uint64_t size, void* const* pages, uint64_t pageCount, uint64_t pageBytes) noexcept;
 
 struct GraphicsMemory
 {

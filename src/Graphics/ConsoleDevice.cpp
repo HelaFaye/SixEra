@@ -250,8 +250,9 @@ bool ResetDescriptorWriteWatch(uint64_t base, uint64_t bytes, uint64_t& pageByte
         std::vector<PVOID> pages(*capacity);
         ULONG_PTR found = *capacity;
         ULONG granularity = 0;
-        const UINT result = GetWriteWatch(WRITE_WATCH_FLAG_RESET, std::bit_cast<void*>(base), bytes,
-                                          pages.data(), &found, &granularity);
+        const auto allocation = std::bit_cast<void*>(base);
+        const UINT result =
+            GetWriteWatch(WRITE_WATCH_FLAG_RESET, allocation, bytes, pages.data(), &found, &granularity);
         if (result != ERROR_SUCCESS || granularity == 0)
         {
             return false;
@@ -345,8 +346,9 @@ public:
             overlapping.reserve(m_ranges.size());
             for (const DescriptorRange& range : m_ranges)
             {
-                if (range.WriteWatchRequired && range.State != nullptr &&
-                    watchStart < range.Title + range.TitleBytes && range.Title < watchEnd)
+                const uint64_t rangeEnd = range.Title + range.TitleBytes;
+                if (range.WriteWatchRequired && range.State != nullptr && watchStart < rangeEnd &&
+                    range.Title < watchEnd)
                 {
                     overlapping.push_back(range);
                 }
@@ -386,7 +388,7 @@ public:
                 const uint64_t relativeEnd = dirtyEnd - range.Title;
                 const uint64_t first = relativeStart / range.Increment;
                 const uint64_t end = relativeEnd / range.Increment +
-                                     (relativeEnd % range.Increment == 0 ? 0 : 1);
+                                     static_cast<uint64_t>(relativeEnd % range.Increment != 0);
                 const uint64_t capacity = range.State->Size();
                 if (first >= capacity)
                 {
@@ -456,8 +458,9 @@ public:
             return false;
         }
         const uint64_t covered = pageOffset + range.TitleBytes;
-        const uint64_t pageCapacity = covered / range.WriteWatchGranularity +
-                                      (covered % range.WriteWatchGranularity == 0 ? 0 : 1);
+        const uint64_t wholePages = covered / range.WriteWatchGranularity;
+        const uint64_t extraPage = static_cast<uint64_t>(covered % range.WriteWatchGranularity != 0);
+        const uint64_t pageCapacity = wholePages + extraPage;
         const auto capacity = CheckedDescriptorCount(pageCapacity);
         if (!capacity || *capacity == 0)
         {
@@ -470,11 +473,12 @@ public:
             std::vector<PVOID> pages(*capacity);
             ULONG_PTR found = *capacity;
             ULONG pageBytes = 0;
-            const UINT result = GetWriteWatch(WRITE_WATCH_FLAG_RESET, std::bit_cast<void*>(range.Title),
-                                              range.TitleBytes, pages.data(), &found, &pageBytes);
+            const auto allocation = std::bit_cast<void*>(range.Title);
+            const UINT result =
+                GetWriteWatch(WRITE_WATCH_FLAG_RESET, allocation, range.TitleBytes, pages.data(), &found, &pageBytes);
+            const auto* const titleBase = std::bit_cast<const void*>(range.Title);
             if (result != ERROR_SUCCESS || pageBytes == 0 ||
-                !ObserveWriteWatch(std::bit_cast<const void*>(range.Title), range.TitleBytes,
-                                   pages.data(), found, pageBytes))
+                !ObserveWriteWatch(titleBase, range.TitleBytes, pages.data(), found, pageBytes))
             {
                 heap->Poison();
                 return false;
@@ -7206,8 +7210,8 @@ template <auto Create>
 }
 } // namespace
 
-void ObserveDescriptorWriteWatch(const void* base, uint64_t size, void* const* pages,
-                                 uint64_t pageCount, uint64_t pageBytes) noexcept
+void ObserveDescriptorWriteWatch(const void* base, uint64_t size, void* const* pages, uint64_t pageCount,
+                                 uint64_t pageBytes) noexcept
 {
     if (!DescriptorRanges::Instance().ObserveWriteWatch(base, size, pages, pageCount, pageBytes))
     {
