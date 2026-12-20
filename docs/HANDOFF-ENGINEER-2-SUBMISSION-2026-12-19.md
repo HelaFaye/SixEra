@@ -161,3 +161,12 @@ A separate workflow is staged in SixEra at `.github/workflows/victory-source-val
 **One-time execution prerequisite:** add an Actions secret named `VICTORY_SOURCE_READ_TOKEN` in SixEra containing a fine-grained token restricted to the private `HelaFaye/Belobug-HUD-Audit-Handoff` repository with Contents: Read. The SixEra workflow's repository-scoped `GITHUB_TOKEN` cannot access a second private repository. The token is used only for checkout, with credential persistence disabled. Do not send the token in chat or commit it.
 
 The workflow is staged, not yet executed successfully. Do not call source validation complete until its exact-head Windows run supplies toolchain output and passes all required gates. Keep Belobug PR #9 draft and do not make speculative source changes.
+
+
+### Alternate CI first-run result — 2026-12-19
+
+The dedicated SixEra public-runner workflow has been exercised: [run #50557904510](https://github.com/HelaFaye/SixEra/actions/runs/50557904510), on initial branch head `f081f430b37f127e0b7c72c996b8583b65102136`.
+
+The job successfully checked out SixEra metadata and resolved the exact `vendor/VIctory` gitlink. It then failed at **Require the private-source read credential** because `VICTORY_SOURCE_READ_TOKEN` was empty/unavailable. The private checkout, Rust toolchain, formatting, Clippy and tests were therefore skipped. This is an explicit configuration/access blocker, not a Rust failure.
+
+The temporary duplicate source-validation job added to the existing SixEra `ci.yml` was removed; the dedicated workflow is the sole validation path. PR #6 remains draft. Add the fine-grained token secret described above to SixEra, then rerun failed job(s) on run #50557904510 or dispatch the workflow with the exact target SHA. Record actual Windows toolchain and test results before considering this source validated.
