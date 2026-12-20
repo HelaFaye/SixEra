@@ -88,3 +88,12 @@ Synthetic tests model list reset, fence values, pre-submit cancellation, uncerta
 - The branch modifies `ConsoleDevice.cpp` independently of Engineer 1's PR #5 branch. Agree on the batch-lease type, pre-submit failure behavior, queue identity, multi-queue completion, quarantine ownership and shutdown rules before combining those branches.
 
 Keep this work SixEra-only until a separate OpenEra source-admissibility and clean-room review demonstrates compliance with OpenEra's original `CONTRIBUTING.md`. No OpenEra code was changed or authorized by this branch.
+
+
+## Shared submission-batch lifetime proposal — 2026-12-20
+
+The proposed Engineer 1 / Engineer 2 interface and integration acceptance matrix are maintained in [SUBMISSION-BATCH-LIFETIME-CONTRACT.md](SUBMISSION-BATCH-LIFETIME-CONTRACT.md). The proposal is not yet approved and does not change the Stage 3 implementation boundary.
+
+The important compatibility constraint is that descriptor leases must be acquired synchronously at queue admission, before asynchronous scheduler preparation, then revalidated (not silently reacquired) at the ordered pre-submit boundary. The batch must own both descriptor leases and recorder segments, and each queue that may reference a shared version must hold an independent reference until its own fence completes. Execute/Wait/Signal/Present must share one queue-ordering domain. Uncertain post-execute completion must transfer ownership to quarantine that outlives queue teardown.
+
+The new multi-queue synthetic test models independent fence domains using shared capture ownership. It is not evidence that the current Stage 3 retirement manager accepts the actual descriptor lease from PR #5. The full required tests and failure semantics are listed in the proposal document. No actual descriptor integration or native D3D12 queue validation is claimed.
