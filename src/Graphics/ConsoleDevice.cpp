@@ -4747,7 +4747,7 @@ constexpr D3D12_RESOURCE_STATES DesktopState(D3D12_RESOURCE_STATES state) noexce
     ResetBindings(self, allocator, pipeline);
     const HRESULT result =
         list->Reset(Unwrap<ID3D12CommandAllocator>(allocator), Unwrap<ID3D12PipelineState>(pipeline));
-    if (SUCCEEDED(result) && self->ListRecording != nullptr && !self->ListRecording->ResetAfterFence())
+    if (SUCCEEDED(result) && self->ListRecording != nullptr && !self->ListRecording->ResetAfterNativeReset())
     {
         return E_OUTOFMEMORY;
     }
