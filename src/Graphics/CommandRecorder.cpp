@@ -270,9 +270,9 @@ bool CommandListRecording::AppendRetainedSegments(
     }
 }
 
-CommandRecordingRetirement::Ticket::Ticket(CommandRecordingRetirement& owner,
-                                           std::unique_lock<std::mutex>&& lock,
-                                           std::vector<std::shared_ptr<CommandRecorder>>&& segments) noexcept
+CommandRecordingRetirement::Ticket::Ticket(
+    CommandRecordingRetirement& owner, std::unique_lock<std::mutex>&& lock,
+    std::vector<std::shared_ptr<CommandRecorder>>&& segments) noexcept
     : m_owner(&owner)
     , m_lock(std::move(lock))
     , m_segments(std::move(segments))
@@ -326,9 +326,11 @@ void CommandRecordingRetirement::Ticket::Finish(bool quarantined, uint64_t fence
 
     if (m_submitted && m_lock.owns_lock())
     {
-        Entry entry{.FenceValue = fenceValue,
-                    .Quarantined = quarantined,
-                    .Segments = std::move(m_segments)};
+        Entry entry{
+            .FenceValue = fenceValue,
+            .Quarantined = quarantined,
+            .Segments = std::move(m_segments),
+        };
         static_assert(std::is_nothrow_move_constructible_v<Entry>);
         // Prepare reserved one entry while holding this same lock. No allocation
         // is possible after native execution has occurred.
@@ -379,7 +381,9 @@ size_t CommandRecordingRetirement::RetireCompleted(uint64_t completedFenceValue)
 
         const size_t previous = m_entries.size();
         std::erase_if(m_entries, [completedFenceValue](const Entry& entry) noexcept
-                      { return !entry.Quarantined && entry.FenceValue != 0 && entry.FenceValue <= completedFenceValue; });
+        {
+            return !entry.Quarantined && entry.FenceValue != 0 && entry.FenceValue <= completedFenceValue;
+        });
         return previous - m_entries.size();
     }
     catch (...)
@@ -408,8 +412,8 @@ size_t CommandRecordingRetirement::InFlightCount() const noexcept
     try
     {
         const std::scoped_lock lock(m_mutex);
-        return static_cast<size_t>(std::ranges::count_if(
-            m_entries, [](const Entry& entry) noexcept { return !entry.Quarantined; }));
+        return static_cast<size_t>(
+            std::ranges::count_if(m_entries, [](const Entry& entry) noexcept { return !entry.Quarantined; }));
     }
     catch (...)
     {
@@ -422,8 +426,8 @@ size_t CommandRecordingRetirement::QuarantinedCount() const noexcept
     try
     {
         const std::scoped_lock lock(m_mutex);
-        return static_cast<size_t>(std::ranges::count_if(
-            m_entries, [](const Entry& entry) noexcept { return entry.Quarantined; }));
+        return static_cast<size_t>(
+            std::ranges::count_if(m_entries, [](const Entry& entry) noexcept { return entry.Quarantined; }));
     }
     catch (...)
     {
