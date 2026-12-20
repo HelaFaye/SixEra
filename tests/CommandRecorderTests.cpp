@@ -22,9 +22,10 @@ TEST_CASE("Command recorder seals and replays owned commands in call order", "[g
     std::array<uint32_t, 3> source{7, 11, 13};
     std::vector<uint32_t> copied(source.begin(), source.end());
     const size_t copiedBytes = copied.capacity() * sizeof(uint32_t);
-    CHECK(recorder.Record(
-              [&replayed, values = std::move(copied)] { replayed.push_back(static_cast<int>(values.at(1))); },
-              copiedBytes) == CommandRecorder::RecordResult::Recorded);
+    const auto recordCopied = [&replayed, values = std::move(copied)] {
+        replayed.push_back(static_cast<int>(values.at(1)));
+    };
+    CHECK(recorder.Record(std::move(recordCopied), copiedBytes) == CommandRecorder::RecordResult::Recorded);
 
     source.fill(99);
     CHECK(recorder.Record([&replayed] { replayed.push_back(3); }, 0) == CommandRecorder::RecordResult::Recorded);
@@ -40,8 +41,7 @@ TEST_CASE("Command recorder seals and replays owned commands in call order", "[g
     CHECK(budget->UsedBytes() == recorder.AccountedBytes());
 }
 
-TEST_CASE("Command recording budget is shared across streams and released on destruction",
-          "[graphics][recording]")
+TEST_CASE("Command recording budget is shared and released on destruction", "[graphics][recording]")
 {
     const auto noOp = [] {};
     size_t singleCommandBytes = 0;
@@ -73,19 +73,12 @@ TEST_CASE("Command recording budget is shared across streams and released on des
     CHECK(budget->UsedBytes() == retry.AccountedBytes());
 }
 
-TEST_CASE("Command recorder retains captured object references until the stream is released",
-          "[graphics][recording]")
+TEST_CASE("Command recorder retains captured owners until stream release", "[graphics][recording]")
 {
     struct Lifetime
     {
-        explicit Lifetime(int& destroyed) : Destroyed(destroyed)
-        {
-        }
-
-        ~Lifetime()
-        {
-            ++Destroyed;
-        }
+        explicit Lifetime(int& destroyed) : Destroyed(destroyed) {}
+        ~Lifetime() { ++Destroyed; }
 
         int& Destroyed;
     };
@@ -98,9 +91,10 @@ TEST_CASE("Command recorder retains captured object references until the stream 
         auto budget = std::make_shared<CommandRecordingBudget>(1024);
         CommandRecorder recorder(budget);
         bool replayRetainedOwner = false;
-        REQUIRE(recorder.Record(
-                    [owner = std::move(owner), &replayRetainedOwner] { replayRetainedOwner = owner != nullptr; }, 0) ==
-                CommandRecorder::RecordResult::Recorded);
+        const auto retainOwner = [owner = std::move(owner), &replayRetainedOwner] {
+            replayRetainedOwner = owner != nullptr;
+        };
+        REQUIRE(recorder.Record(std::move(retainOwner), 0) == CommandRecorder::RecordResult::Recorded);
         REQUIRE(recorder.Seal());
         CHECK(weak.lock() != nullptr);
         recorder.Replay();

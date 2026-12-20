@@ -144,14 +144,12 @@ private:
     struct CommandModel final : Command
     {
         template <typename Function>
-        explicit CommandModel(Function&& callable) : Operation(std::forward<Function>(callable))
+        explicit CommandModel(Function&& callable)
+            : Operation(std::forward<Function>(callable))
         {
         }
 
-        void Invoke() override
-        {
-            Operation();
-        }
+        void Invoke() override { Operation(); }
 
         Callable Operation;
     };

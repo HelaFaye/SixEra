@@ -5,7 +5,8 @@
 
 namespace OpenEra::Graphics
 {
-CommandRecordingBudget::CommandRecordingBudget(size_t maxBytes) noexcept : m_maxBytes(maxBytes)
+CommandRecordingBudget::CommandRecordingBudget(size_t maxBytes) noexcept
+    : m_maxBytes(maxBytes)
 {
 }
 
@@ -18,8 +19,7 @@ bool CommandRecordingBudget::TryReserve(size_t bytes) noexcept
         {
             return false;
         }
-        if (m_usedBytes.compare_exchange_weak(used, used + bytes, std::memory_order_acq_rel,
-                                              std::memory_order_relaxed))
+        if (m_usedBytes.compare_exchange_weak(used, used + bytes, std::memory_order_acq_rel, std::memory_order_relaxed))
         {
             return true;
         }
