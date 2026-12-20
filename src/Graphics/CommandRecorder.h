@@ -10,6 +10,8 @@
 #include <cstdint>
 #include <limits>
 #include <memory>
+#include <mutex>
+#include <optional>
 #include <type_traits>
 #include <utility>
 #include <vector>
@@ -225,6 +227,11 @@ public:
     [[nodiscard]] State CurrentState() const noexcept;
     [[nodiscard]] size_t RetainedSegmentCount() const noexcept;
 
+    // Appends shared references to every replayed segment. A closed list must
+    // be snapshotted before queue execution so a later list Reset cannot release
+    // its captures while the GPU is still consuming them.
+    [[nodiscard]] bool AppendRetainedSegments(std::vector<std::shared_ptr<CommandRecorder>>& destination) const noexcept;
+
 private:
     [[nodiscard]] bool RetainAndReplayActive() noexcept;
     [[nodiscard]] bool CreateActiveRecorder() noexcept;
@@ -233,6 +240,72 @@ private:
     std::shared_ptr<CommandRecorder> m_active;
     std::vector<std::shared_ptr<CommandRecorder>> m_retained;
     State m_state = State::Recording;
+};
+
+// Per-queue lifetime manager for command-recording captures. Prepare reserves
+// storage before ExecuteCommandLists; its ticket must then be committed to a
+// same-queue fence value or quarantined if completion becomes uncertain.
+class CommandRecordingRetirement final
+{
+public:
+    class Ticket final
+    {
+    public:
+        Ticket(Ticket&& other) noexcept;
+        Ticket& operator=(Ticket&& other) = delete;
+        Ticket(const Ticket&) = delete;
+        Ticket& operator=(const Ticket&) = delete;
+        ~Ticket() noexcept;
+
+        // Call immediately after ExecuteCommandLists may have reached the queue.
+        void MarkSubmitted() noexcept;
+
+        // Retain captures until this same-queue fence value has completed.
+        void Commit(uint64_t fenceValue) noexcept;
+
+        // Retain forever when queue signaling or device state makes completion uncertain.
+        void Quarantine() noexcept;
+
+    private:
+        friend class CommandRecordingRetirement;
+        Ticket(CommandRecordingRetirement& owner, std::unique_lock<std::mutex>&& lock,
+               std::vector<std::shared_ptr<CommandRecorder>>&& segments) noexcept;
+        void Finish(bool quarantined, uint64_t fenceValue) noexcept;
+
+        CommandRecordingRetirement* m_owner = nullptr;
+        std::unique_lock<std::mutex> m_lock;
+        std::vector<std::shared_ptr<CommandRecorder>> m_segments;
+        bool m_submitted = false;
+    };
+
+    CommandRecordingRetirement() = default;
+    CommandRecordingRetirement(const CommandRecordingRetirement&) = delete;
+    CommandRecordingRetirement& operator=(const CommandRecordingRetirement&) = delete;
+
+    // Reserves one retirement entry before native queue execution. On failure,
+    // no ticket is returned and the caller must not submit the batch.
+    [[nodiscard]] std::optional<Ticket> Prepare(
+        std::vector<std::shared_ptr<CommandRecorder>> segments) noexcept;
+
+    // Releases entries whose same-queue marker completed. UINT64_MAX is the
+    // D3D12 device-removed sentinel and quarantines every outstanding entry.
+    [[nodiscard]] size_t RetireCompleted(uint64_t completedFenceValue) noexcept;
+
+    void QuarantineAll() noexcept;
+    [[nodiscard]] size_t InFlightCount() const noexcept;
+    [[nodiscard]] size_t QuarantinedCount() const noexcept;
+    [[nodiscard]] size_t BatchCount() const noexcept;
+
+private:
+    struct Entry
+    {
+        uint64_t FenceValue = 0;
+        bool Quarantined = false;
+        std::vector<std::shared_ptr<CommandRecorder>> Segments;
+    };
+
+    mutable std::mutex m_mutex;
+    std::vector<Entry> m_entries;
 };
 
 } // namespace OpenEra::Graphics
