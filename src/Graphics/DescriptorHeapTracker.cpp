@@ -125,37 +125,35 @@ bool DescriptorSubmissionLease::Merge(DescriptorSubmissionLease&& other) noexcep
             return false;
         }
 
-        combinedHeaps.reserve(combinedHeaps.size() + other.m_heaps.size());
-        combinedSlots.reserve(combinedSlots.size() + other.m_slots.size());
-        combinedPins.reserve(combinedPins.size() + other.m_pins.size());
+        combinedHeaps.insert(combinedHeaps.end(), other.m_heaps.begin(), other.m_heaps.end());
+        combinedSlots.insert(combinedSlots.end(), other.m_slots.begin(), other.m_slots.end());
+        combinedPins.insert(combinedPins.end(), other.m_pins.begin(), other.m_pins.end());
+
+        const auto lessPin = [](const SlotPin& left, const SlotPin& right) noexcept
+        {
+            if (left.Heap.owner_before(right.Heap))
+            {
+                return true;
+            }
+            if (right.Heap.owner_before(left.Heap))
+            {
+                return false;
+            }
+            return left.Slot < right.Slot;
+        };
+        std::ranges::sort(combinedPins, lessPin);
     }
     catch (...)
     {
         return false;
     }
 
-    DescriptorSubmissionLease source(std::move(other));
-    std::ranges::move(source.m_heaps, std::back_inserter(combinedHeaps));
-    std::ranges::move(source.m_slots, std::back_inserter(combinedSlots));
-    std::ranges::move(source.m_pins, std::back_inserter(combinedPins));
-
-    const auto lessPin = [](const SlotPin& left, const SlotPin& right) noexcept
-    {
-        if (left.Heap.owner_before(right.Heap))
-        {
-            return true;
-        }
-        if (right.Heap.owner_before(left.Heap))
-        {
-            return false;
-        }
-        return left.Slot < right.Slot;
-    };
-    std::ranges::sort(combinedPins, lessPin);
-
     m_heaps.swap(combinedHeaps);
     m_slots.swap(combinedSlots);
     m_pins.swap(combinedPins);
+    other.m_heaps.clear();
+    other.m_slots.clear();
+    other.m_pins.clear();
     return true;
 }
 
