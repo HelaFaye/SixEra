@@ -1689,8 +1689,11 @@ std::optional<BoundDescriptorTable> ResolveDescriptorTable(const RootParameterLa
             slotRange.Flags = range.Flags;
             if ((range.Flags & D3D12_DESCRIPTOR_RANGE_FLAG_DESCRIPTORS_VOLATILE) == 0)
             {
-                staticRanges.push_back(
-                DescriptorHeapRange{.Heap = heap, .Start = slotRange.FirstSlot, .Count = slotRange.Count});
+                DescriptorHeapRange staticRange{};
+                staticRange.Heap = heap;
+                staticRange.Start = slotRange.FirstSlot;
+                staticRange.Count = slotRange.Count;
+                staticRanges.push_back(std::move(staticRange));
             }
             table.Ranges.push_back(std::move(slotRange));
         }
