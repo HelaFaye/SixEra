@@ -1699,6 +1699,15 @@ struct ListDescX
 };
 static_assert(sizeof(ListDescX) == 16);
 
+// COM Release is contractually non-throwing; the interface declaration is not annotated for Core Check.
+[[gsl::suppress("f.6")]] void ReleaseCommandListOnFailure(void* list) noexcept
+{
+    if (list != nullptr)
+    {
+        static_cast<IUnknown*>(list)->Release();
+    }
+}
+
 HRESULT STDMETHODCALLTYPE DeviceCreateCommandListConsole(const StandIn* self, const ListDescX* desc, void* allocator,
                                                          void* initialState, REFIID riid, void** list) noexcept
 {
@@ -1754,13 +1763,13 @@ HRESULT STDMETHODCALLTYPE DeviceCreateCommandListConsole(const StandIn* self, co
         }
         catch (...)
         {
-            static_cast<IUnknown*>(*list)->Release();
+            ReleaseCommandListOnFailure(*list);
             *list = nullptr;
             return E_OUTOFMEMORY;
         }
         if (listStandIn->ListRecording->CurrentState() == CommandListRecording::State::Failed)
         {
-            static_cast<IUnknown*>(*list)->Release();
+            ReleaseCommandListOnFailure(*list);
             *list = nullptr;
             return E_OUTOFMEMORY;
         }
