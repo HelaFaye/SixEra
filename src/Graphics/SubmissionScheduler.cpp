@@ -353,9 +353,8 @@ public:
                 }
                 else
                 {
-                    const auto emptySlot =
-                        std::ranges::find_if(m_ready, [](const std::optional<Ready>& existing)
-                                             { return !existing.has_value(); });
+                    const auto emptySlot = std::ranges::find_if(m_ready, [](const std::optional<Ready>& existing)
+                                                               { return !existing.has_value(); });
                     if (emptySlot == m_ready.end())
                     {
                         std::terminate();
