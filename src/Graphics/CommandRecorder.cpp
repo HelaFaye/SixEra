@@ -223,7 +223,7 @@ bool CommandListRecording::Finish() noexcept
     return true;
 }
 
-bool CommandListRecording::ResetAfterFence() noexcept
+bool CommandListRecording::ResetAfterNativeReset() noexcept
 {
     if (m_state != State::Finished && m_state != State::Failed)
     {
