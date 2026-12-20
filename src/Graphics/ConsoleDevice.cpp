@@ -3466,8 +3466,7 @@ D3D12_SAMPLER_DESC DesktopSampler(const ConsoleSamplerDesc& console) noexcept
                 return;
             }
 
-            const std::array<std::optional<DescriptorLocation>, 2> watchedLocations{sourceLocation,
-                                                                                           destinationLocation};
+            const std::array watchedLocations{sourceLocation, destinationLocation};
             if (!PollDescriptorWriteWatch(watchedLocations))
             {
                 destinationLocation->Heap->Poison();
