@@ -88,3 +88,12 @@ Draft SixEra PR #5 is at [`32bf77c5fd64b5e2f551f525527d33463c9f06dd`](https://gi
 The observer does not inspect, decode or populate native desktop descriptor bytes. OS page granularity may invalidate neighboring descriptor slots, and write-watch does not prevent CPU writes racing after a poll. Root-signature `DATA_*` resource-data semantics remain unenforced. The lease is not connected to the common queue execute/signal path, so queue/fence attachment, retirement and quarantine remain Engineer 2 work. This is not complete descriptor parity and is not GTA VI runtime qualification.
 
 Exact-head [workflow #50563798306](https://github.com/HelaFaye/SixEra/actions/runs/50563798306) is queued; no green result is claimed until all required jobs pass. No OpenEra backport is implied.
+
+<!-- current-descriptor-handoff:2768f62cd263d9ca481f3dbfe220510fd1a774c9 -->
+### Descriptor write-watch and lease decision — current checkpoint 2768f62cd263d9ca481f3dbfe220510fd1a774c9
+
+Keep write-watch as a conservative invalidation signal only. Probe each title-provided descriptor allocation; do not infer `MEM_WRITE_WATCH` from the XALLOC callback or allocation attributes. If the allocation cannot be observed, reject submission for that heap. Dirty OS pages invalidate every intersecting descriptor slot; if a slot is pinned, poison the heap. Page granularity can conservatively invalidate neighboring descriptors.
+
+Do not read or guess undocumented descriptor-byte layouts. The current tracker stores generations and opaque resource-lifetime references; it is not a populated native descriptor-byte mirror. Do not claim write-watch prevents a raw CPU write racing after the poll. A separate synchronization/ownership contract is needed before treating a prepared lease as atomic against title CPU writes.
+
+Root-signature descriptor flags are retained and static descriptor generations are validated; resource-data `DATA_*` promises are not yet enforced. Direct heap indexing remains rejected. Queue/fence attachment is not implemented. PR #5 exact-head run #50564569532 has Clang-CL and compatibility docs passing, with MSVC/Core Check and clang-tidy failing; see the current Engineer 1 handoff. No OpenEra backport is implied.

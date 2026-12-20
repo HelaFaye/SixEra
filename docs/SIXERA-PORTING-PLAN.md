@@ -177,4 +177,20 @@ Exact-head [workflow #50563798306](https://github.com/HelaFaye/SixEra/actions/ru
 
 The next exact source head is [`2768f62cd263d9ca481f3dbfe220510fd1a774c9`](https://github.com/HelaFaye/SixEra/commit/2768f62cd263d9ca481f3dbfe220510fd1a774c9), draft PR #5. It converts `DeviceCopyDescriptors` range arrays to validated spans, preserves the null-size-array meaning of one descriptor per range, and uses checked brace initialization for vector reserve sizes. The lease/copy regression test now distinguishes an ordinary rejected copy (which must leave the pinned heap usable) from a write-watch invalidation reported against a pinned slot (which intentionally poisons the heap and is covered separately).
 
-Exact-head [workflow #50564569532](https://github.com/HelaFaye/SixEra/actions/runs/50564569532) is active: MSVC + Core Check=running; Clang-CL=running; clang-format/clang-tidy=running; Compatibility docs=queued. No result on this head is yet green. PR #5 remains draft; queue/fence attachment and descriptor-byte mirror population remain open.
+Exact-head [workflow #50564569532](https://github.com/HelaFaye/SixEra/actions/runs/50564569532) completed: Clang-CL=success; Compatibility docs=success; MSVC + Core Check=failure; clang-format/clang-tidy=failure. See the current handoff checkpoint below for diagnostics and ordered next steps. PR #5 remains draft; queue/fence attachment and descriptor-byte mirror population remain open.
+
+<!-- current-descriptor-handoff:2768f62cd263d9ca481f3dbfe220510fd1a774c9 -->
+## Current descriptor execution sequence — 2026-12-19
+
+Authoritative code checkpoint: [SixEra PR #5](https://github.com/HelaFaye/SixEra/pull/5), branch `feat/descriptor-mirror-runtime-20261219`, exact head [`2768f62cd263d9ca481f3dbfe220510fd1a774c9`](https://github.com/HelaFaye/SixEra/commit/2768f62cd263d9ca481f3dbfe220510fd1a774c9), stacked on [PR #3](https://github.com/HelaFaye/SixEra/pull/3) at base head `3495633fc40acd235141db044571499626d8696d`. PR #5 is draft/open/mergeable. PR #3 is draft/open/mergeable and its exact-head workflow #50533414407 passed all four jobs.
+
+Exact-head [PR #5 workflow #50564569532](https://github.com/HelaFaye/SixEra/actions/runs/50564569532) completed with Clang-CL=success and Compatibility docs=success; MSVC + Core Check and clang-format/clang-tidy failed. Keep PR #5 draft until both failed gates pass on the same exact head.
+
+Next sequence:
+1. Fix the specific MSVC Core Check narrowing warning and clang-tidy findings recorded in the current Engineer 1 handoff; rerun all four jobs on the new exact head.
+2. Add a real Windows integration test for title-provided descriptor memory that is and is not allocated with `MEM_WRITE_WATCH`. Existing tracker tests exercise synthetic invalidation only; they do not qualify the title allocator contract.
+3. Engineer 1: specify the native descriptor mirror semantics for untracked direct title writes without guessing/decoding unknown descriptor byte layouts; implement supported translation/population or fail closed. Enforce root signature `DATA_VOLATILE`, `DATA_STATIC_WHILE_SET_AT_EXECUTE`, and `DATA_STATIC` promises.
+4. Engineer 2: attach the prepared lease to the common queue execute/signal lifecycle, including batching, retention, retirement and quarantine. Keep this separate from descriptor-byte population and coordinate the contract with Engineer 1.
+5. Add Windows integration coverage for write-watch page mapping, first-write observation, page-to-slot invalidation and writes observed during/after lease preparation. Then qualify on a real supported title/runtime; CI alone is not compatibility evidence.
+
+Do not claim complete descriptor mirror parity, live-title compatibility, GPU qualification or a performance result. Direct heap indexing remains rejected; CBV coverage remains an evidence-driven audit item. The integration-docs PR #1 is currently `mergeable_state=dirty` against `main`; this documentation update does not resolve that separate branch conflict.

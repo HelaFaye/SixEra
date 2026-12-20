@@ -179,3 +179,22 @@ Limitations: this detects/invalidate writes; it does not decode or populate opaq
 Still open: enforce root-signature `DATA_*` resource-data lifetime/volatility promises; define and populate/version native mirror descriptor bytes (or explicitly reject unsupported raw descriptor semantics); connect `PrepareDescriptorLease()` to the queue execution boundary; complete queue/fence retirement and failure recovery.
 
 Exact-head [workflow #50563798306](https://github.com/HelaFaye/SixEra/actions/runs/50563798306) is queued at `32bf77c5fd64b5e2f551f525527d33463c9f06dd`. Do not call this head green until MSVC + Core Check, Clang-CL, clang-format/clang-tidy and compatibility docs have all passed. No live title/GPU qualification, GTA VI compatibility or performance result is claimed.
+
+<!-- current-descriptor-handoff:2768f62cd263d9ca481f3dbfe220510fd1a774c9 -->
+## Descriptor write-watch and submission handoff — 2768f62cd263d9ca481f3dbfe220510fd1a774c9
+
+Current source is [PR #5](https://github.com/HelaFaye/SixEra/pull/5) at [`2768f62cd263d9ca481f3dbfe220510fd1a774c9`](https://github.com/HelaFaye/SixEra/commit/2768f62cd263d9ca481f3dbfe220510fd1a774c9), stacked on PR #3. The translated title descriptor allocation is probed for write-watch on registration. `XMemGetWriteWatch` and `XMemResetWriteWatch` forward dirty pages into the tracker. Root-table lease preparation polls referenced heaps before acquisition and again after pinning. `CopyDescriptorsSimple` and segmented `CopyDescriptors` poll tracked source/destination heaps before native mirror copies. Dirty pages invalidate all intersecting slots; a dirty report against a pinned slot poisons the heap. Unwatchable translated allocations fail closed.
+
+This is not an atomic write barrier. A raw title CPU write can race after the final poll. No opaque descriptor bytes are decoded or populated into a native mirror; this path only invalidates metadata and prevents leases when the tracked state is no longer trustworthy. OS page granularity can invalidate adjacent descriptor slots.
+
+### Queue integration contract for Engineer 2
+
+- Use the common `QueueExecuteCommandLists` path. The console execute wrapper delegates to it; do not add a second integration.
+- For each submitted list, prepare its descriptor lease immediately before native execution. Merge all list leases into one batch lease.
+- If any preparation or merge fails, do not call native `ExecuteCommandLists` and do not apply the post-execute CPU-write mirror loop.
+- Reserve per-queue retention capacity before native execution. `ExecuteCommandLists` returns `void`; it is not a completion point.
+- Associate the batch lease with a successful same-queue fence signal. Retain independently for every queue that may reference the descriptor version; retire only after every relevant completion point passes.
+- If execution may have occurred but signaling fails, or device removal makes completion uncertain, quarantine the lease. Do not release it early.
+- Coordinate with Engineer 1 on the outstanding raw title-write race and descriptor-byte mirror semantics before claiming full descriptor lifetime correctness.
+
+Exact-head [PR #5 workflow #50564569532](https://github.com/HelaFaye/SixEra/actions/runs/50564569532) completed with Clang-CL/docs success and MSVC/Core Check plus clang-tidy failure. No queue/fence code has been committed. No live-title/GPU qualification is claimed.

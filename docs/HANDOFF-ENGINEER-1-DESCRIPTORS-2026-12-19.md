@@ -230,4 +230,59 @@ Limitations: write-watch detects and invalidates but does not decode/populate op
 
 The next exact source head is [`2768f62cd263d9ca481f3dbfe220510fd1a774c9`](https://github.com/HelaFaye/SixEra/commit/2768f62cd263d9ca481f3dbfe220510fd1a774c9), draft PR #5. It converts `DeviceCopyDescriptors` range arrays to validated spans, preserves the null-size-array meaning of one descriptor per range, and uses checked brace initialization for vector reserve sizes. The lease/copy regression test now distinguishes an ordinary rejected copy (which must leave the pinned heap usable) from a write-watch invalidation reported against a pinned slot (which intentionally poisons the heap and is covered separately).
 
-Exact-head [workflow #50564569532](https://github.com/HelaFaye/SixEra/actions/runs/50564569532) is active: MSVC + Core Check=running; Clang-CL=running; clang-format/clang-tidy=running; Compatibility docs=queued. No result on this head is yet green. PR #5 remains draft; queue/fence attachment and descriptor-byte mirror population remain open.
+Exact-head [workflow #50564569532](https://github.com/HelaFaye/SixEra/actions/runs/50564569532) completed: Clang-CL=success; Compatibility docs=success; MSVC + Core Check=failure; clang-format/clang-tidy=failure. See the current handoff checkpoint below for diagnostics and ordered next steps. PR #5 remains draft; queue/fence attachment and descriptor-byte mirror population remain open.
+
+<!-- current-descriptor-handoff:2768f62cd263d9ca481f3dbfe220510fd1a774c9 -->
+## Next engineer handoff — exact source checkpoint 2768f62cd263d9ca481f3dbfe220510fd1a774c9
+
+### Repository state and stack
+
+- Repository: `HelaFaye/SixEra`.
+- Feature branch: `feat/descriptor-mirror-runtime-20261219`.
+- Exact feature head: [`2768f62cd263d9ca481f3dbfe220510fd1a774c9`](https://github.com/HelaFaye/SixEra/commit/2768f62cd263d9ca481f3dbfe220510fd1a774c9).
+- Feature PR: [#5 — graphics: integrate generation-safe descriptor heap tracking](https://github.com/HelaFaye/SixEra/pull/5); draft, open, mergeable; base `feat/descriptor-record-table-20261219`.
+- Required stack base: [PR #3](https://github.com/HelaFaye/SixEra/pull/3), exact head `3495633fc40acd235141db044571499626d8696d`; draft/open/mergeable. Its exact-head run #50533414407 passed MSVC + Core Check, Clang-CL, clang-format/clang-tidy and compatibility docs.
+- Current PR #5 exact-head run: [#50564569532](https://github.com/HelaFaye/SixEra/actions/runs/50564569532). Results: **Clang-CL success; Compatibility docs success; MSVC + Core Check failure; clang-format/clang-tidy failure.**
+- The integration docs live on `integration/victory-full-port-20261219`, current docs head `18526081d4600b3cce4c10b0a47a6e5fccb02d6a`. Its PR #1 is draft and currently `mergeable_state=dirty` against `main`; do not assume it is merge-ready or rewrite/rebase its history as a shortcut.
+- Root `AGENTS.md` and the pinned VIctory source `AGENTS.md` were checked. Preserve the submodule pin `8f27949d74de1da2caf8aa597fdcd328b85ea906`; no source-submodule update or OpenEra backport is part of this task.
+
+### What is implemented at the feature head
+
+- Native heap tracking records logical/native/reserved capacities, per-slot generations and opaque resource-lifetime references; the tracker composes the earlier dirty-slot and descriptor-record primitives.
+- Mapped device API writes and CPU descriptor copies are routed through tracker transactions. Range copies validate source/destination extents and reject overlapping or partially tracked operations.
+- Root-signature 1.0/1.1/1.2 layouts retain flags and descriptor-range metadata. Graphics and compute root-table bindings are captured; static descriptor generations are checked and volatile descriptors are snapshotted at pre-submit. Directly indexed heap modes and unparsed non-null root signatures fail closed.
+- `ListBindings::PrepareDescriptorLease()` returns a move-only multi-heap lease that pins descriptor slots and resource references. Active pins reject ordinary writes/copy destinations.
+- Title-backed descriptor allocations are probed for write-watch. The XMem get/reset write-watch shims notify the tracker. Dirty pages invalidate every intersecting slot. A write-watch invalidation against a pinned slot poisons the heap. Copy hooks poll tracked source/destination heaps; lease preparation polls before acquisition and again after pinning.
+- PR #5’s newest copy-span follow-up preserves null descriptor-size-array semantics and separates ordinary rejected-copy behavior (must not poison an otherwise valid pinned heap) from a write-watch mutation of a pinned slot (must poison).
+
+### Exact-head CI failures to fix first
+
+1. **MSVC + Core Check** — run job `156022542409`: C26472 at `src/Graphics/ConsoleDevice.cpp:976`, `descriptorRange.Offset = static_cast<UINT>(offset)`. The function already guards `offset > UINT_MAX`; use an approved checked/narrowing idiom at the conversion and retain the range guard.
+2. **clang-tidy** — run job `156022542753`: `src/Graphics/DescriptorHeapTracker.cpp:111` flags `DescriptorSubmissionLease::Merge(DescriptorSubmissionLease&& other)` because the rvalue-reference parameter is not recognized as moved from (the implementation moves its member ranges). Review the allocation-failure strong guarantee before changing the API or implementation; its comment says neither input is consumed on allocation failure.
+3. **clang-tidy** — `src/Graphics/ConsoleDevice.cpp`: line 215 and 246 need explicit parentheses around division before addition; lines 258 and 480 want pointer-deduced `auto* const`; line 340 wants `auto` for the bit-cast result; line 377 wants a const pointee for the page loop variable; line 379 wants `auto` for the bit-cast result; line 466 wants `auto` for the cast result; line 3673 wants `emplace_back(std::nullopt)` instead of `push_back`.
+4. Rerun all four PR #5 checks on one exact commit. The current run is not green; do not mark PR #5 ready or merge it.
+
+### Ordered work after CI repair
+
+**Engineer 1 — descriptor semantics**
+- Prove or disprove that the title's XALLOC allocator supplies `MEM_WRITE_WATCH` memory. The per-allocation probe detects capability; it does not add that flag to the title's allocator. Existing tests exercise tracker invalidation only, not a real Windows write-watch allocation.
+- Add a Windows integration test for a real write-watch allocation, first-write detection, page-to-slot mapping, reset behavior, and a dirty page observed while a lease pins the affected slot.
+- Define the native mirror behavior for direct title writes. Current write-watch only invalidates tracker state; it does not decode title bytes or populate native desktop descriptor bytes. Support a proven translation path or reject unsupported raw writes; do not guess undocumented layouts.
+- Enforce `DATA_VOLATILE`, `DATA_STATIC_WHILE_SET_AT_EXECUTE`, and `DATA_STATIC` resource-data lifetime promises. Preserve rejection of direct-indexed heaps until tracked safely.
+- CBV handling remains an evidence-driven audit; do not assume parser acceptance means the console's CBV write path is mapped.
+
+**Engineer 2 — queue/fence lifetime**
+- Integrate the prepared lease at common `QueueExecuteCommandLists`; the console wrapper delegates to it.
+- Prepare per-list leases, merge into a batch lease and reserve queue-retention storage before native execution. Any prepare/merge failure must prevent execution and the post-execute CPU-write loop.
+- Tie retention to a successful same-queue signal and retire only after completion. Track all queues that can reference the descriptor version.
+- Quarantine after a possibly executed batch with failed signaling, or device removal/uncertain completion. Never infer completion from `ExecuteCommandLists` itself.
+- Coordinate the raw title-write race and mirror semantics with Engineer 1: write-watch is a detection/reset mechanism, not a page-protection barrier.
+
+### Important limitations and guardrails
+
+- No native descriptor-byte mirror is populated for arbitrary raw title CPU writes.
+- Write-watch is page-granular and can invalidate neighboring slots. It cannot prevent a CPU write that races after the last poll.
+- A translated allocation that is not write-watch-enabled is unobservable and therefore fails closed at submission.
+- Root-signature `DATA_*` semantics are not enforced. Queue/fence retention is not implemented.
+- No live title, GPU runtime, GTA VI compatibility or performance qualification is claimed. Clang-CL and synthetic tests are not substitutes for those checks.
+- Preserve all existing branches/worktrees; do not reset, force-push, or rebase the stacked PR as a shortcut. Keep the PR draft until exact-head CI is green.

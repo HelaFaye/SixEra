@@ -189,4 +189,24 @@ Write-watch is conservative invalidation, not native mirror population or a writ
 
 The next exact source head is [`2768f62cd263d9ca481f3dbfe220510fd1a774c9`](https://github.com/HelaFaye/SixEra/commit/2768f62cd263d9ca481f3dbfe220510fd1a774c9), draft PR #5. It converts `DeviceCopyDescriptors` range arrays to validated spans, preserves the null-size-array meaning of one descriptor per range, and uses checked brace initialization for vector reserve sizes. The lease/copy regression test now distinguishes an ordinary rejected copy (which must leave the pinned heap usable) from a write-watch invalidation reported against a pinned slot (which intentionally poisons the heap and is covered separately).
 
-Exact-head [workflow #50564569532](https://github.com/HelaFaye/SixEra/actions/runs/50564569532) is active: MSVC + Core Check=running; Clang-CL=running; clang-format/clang-tidy=running; Compatibility docs=queued. No result on this head is yet green. PR #5 remains draft; queue/fence attachment and descriptor-byte mirror population remain open.
+Exact-head [workflow #50564569532](https://github.com/HelaFaye/SixEra/actions/runs/50564569532) completed: Clang-CL=success; Compatibility docs=success; MSVC + Core Check=failure; clang-format/clang-tidy=failure. See the current handoff checkpoint below for diagnostics and ordered next steps. PR #5 remains draft; queue/fence attachment and descriptor-byte mirror population remain open.
+
+<!-- current-descriptor-handoff:2768f62cd263d9ca481f3dbfe220510fd1a774c9 -->
+## Queue/fence engineer handoff — exact source checkpoint 2768f62cd263d9ca481f3dbfe220510fd1a774c9
+
+Source contract: [PR #5](https://github.com/HelaFaye/SixEra/pull/5) at [`2768f62cd263d9ca481f3dbfe220510fd1a774c9`](https://github.com/HelaFaye/SixEra/commit/2768f62cd263d9ca481f3dbfe220510fd1a774c9), stacked on PR #3 head `3495633fc40acd235141db044571499626d8696d`. The current exact-head [workflow #50564569532](https://github.com/HelaFaye/SixEra/actions/runs/50564569532) has Clang-CL and compatibility docs passing; MSVC/Core Check and clang-tidy failing. Fix those source-gate findings before treating the lease contract as stable. PR #5 remains draft/open/mergeable.
+
+### Your integration point and required behavior
+
+1. Work in the common `QueueExecuteCommandLists` path. `QueueExecuteCommandListsConsole` delegates to it; do not duplicate work in the console wrapper.
+2. For each submitted stand-in list, call `ListBindings::PrepareDescriptorLease()` immediately before native execution. The method gathers graphics/compute descriptor ranges, validates generations and polls write-watch.
+3. Merge every prepared list lease into one batch lease using `DescriptorSubmissionLease::Merge`. If preparation or merge fails, do not call native `ExecuteCommandLists` and do not run the post-execute CPU-write mirror loop.
+4. Reserve queue-retention storage before native execution. Native `ExecuteCommandLists` returns `void`; it does not signal completion.
+5. Associate the batch lease with a successful fence marker on the same queue. Serialize execute/signal bookkeeping for each queue. If multiple queues may reference the same descriptor version, retain for each and retire only after all relevant completion values pass.
+6. If native execution may have happened but signaling fails, or device removal makes completion uncertain, quarantine the lease. Do not release the resource/descriptor versions while the GPU may still reference them.
+
+### Contract caveat
+
+Write-watch polls are not an atomic write barrier. They detect dirty pages before/around lease preparation and copy operations, but a raw title CPU write can race after the last poll. Do not claim that queue retention alone solves that race. Coordinate with Engineer 1 on the synchronization rule and on how direct title writes become valid native mirror descriptors; the current observer invalidates them rather than decoding/populating them.
+
+The latest CI status is not green: PR #5 run #50564569532 has MSVC/Core Check and clang-tidy failures, with Clang-CL and compatibility docs passing. Queue/fence integration has not yet been committed or qualified.

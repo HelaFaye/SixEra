@@ -253,4 +253,15 @@ Exact-head [workflow #50563798306](https://github.com/HelaFaye/SixEra/actions/ru
 
 The next exact source head is [`2768f62cd263d9ca481f3dbfe220510fd1a774c9`](https://github.com/HelaFaye/SixEra/commit/2768f62cd263d9ca481f3dbfe220510fd1a774c9), draft PR #5. It converts `DeviceCopyDescriptors` range arrays to validated spans, preserves the null-size-array meaning of one descriptor per range, and uses checked brace initialization for vector reserve sizes. The lease/copy regression test now distinguishes an ordinary rejected copy (which must leave the pinned heap usable) from a write-watch invalidation reported against a pinned slot (which intentionally poisons the heap and is covered separately).
 
-Exact-head [workflow #50564569532](https://github.com/HelaFaye/SixEra/actions/runs/50564569532) is active: MSVC + Core Check=running; Clang-CL=running; clang-format/clang-tidy=running; Compatibility docs=queued. No result on this head is yet green. PR #5 remains draft; queue/fence attachment and descriptor-byte mirror population remain open.
+Exact-head [workflow #50564569532](https://github.com/HelaFaye/SixEra/actions/runs/50564569532) completed: Clang-CL=success; Compatibility docs=success; MSVC + Core Check=failure; clang-format/clang-tidy=failure. See the current handoff checkpoint below for diagnostics and ordered next steps. PR #5 remains draft; queue/fence attachment and descriptor-byte mirror population remain open.
+
+<!-- current-descriptor-handoff:2768f62cd263d9ca481f3dbfe220510fd1a774c9 -->
+## Current descriptor runtime handoff — 2768f62cd263d9ca481f3dbfe220510fd1a774c9
+
+As of 2026-12-19 (America/Los_Angeles), PR #5 is at [`2768f62cd263d9ca481f3dbfe220510fd1a774c9`](https://github.com/HelaFaye/SixEra/commit/2768f62cd263d9ca481f3dbfe220510fd1a774c9) on `feat/descriptor-mirror-runtime-20261219`, stacked on PR #3 head `3495633fc40acd235141db044571499626d8696d`. PR #3 exact-head workflow #50533414407 passed all four jobs. PR #5 remains draft/open/mergeable.
+
+[Exact-head PR #5 workflow #50564569532](https://github.com/HelaFaye/SixEra/actions/runs/50564569532) completed: **Clang-CL passed; Compatibility docs passed; MSVC + Core Check failed; clang-format/clang-tidy failed.** MSVC reports C26472 at `src/Graphics/ConsoleDevice.cpp:976` for `static_cast<UINT>(offset)` after an explicit range guard. clang-tidy reports one rvalue-reference finding in `DescriptorSubmissionLease::Merge` and eight `ConsoleDevice.cpp` findings; details and line numbers are in the Engineer 1 handoff. This result supersedes the older “active/queued” status above.
+
+Latest source changes include descriptor range-array validation through spans, preservation of the D3D12 null-size-array meaning, checked vector size construction, and separate regression expectations for ordinary copy rejection versus write-watch invalidation of a pinned descriptor. The latter must poison the heap; the ordinary rejected copy must leave the pinned heap usable.
+
+The runtime still does not decode/populate opaque desktop descriptor bytes, enforce root signature `DATA_*` resource-data promises, or retain leases against queue/fence completion. Write-watch is page-granular invalidation, not a write-protection or atomicity barrier. Unwatchable title-provided allocations fail closed. No live title/GPU test has been run.
