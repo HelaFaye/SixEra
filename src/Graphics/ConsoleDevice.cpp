@@ -1546,12 +1546,12 @@ struct DescriptorWriteContext
     size_t ResourceCount = 0;
 };
 
-void ExecuteDescriptorWrite(void* opaque)
+bool ExecuteDescriptorWrite(void* opaque)
 {
     auto* const write = static_cast<DescriptorWriteContext*>(opaque);
     if (write == nullptr || write->Device == nullptr)
     {
-        return;
+        return false;
     }
 
     switch (write->Kind)
@@ -1573,7 +1573,10 @@ void ExecuteDescriptorWrite(void* opaque)
     case DescriptorWriteKind::Sampler:
         write->Device->CreateSampler(write->Sampler, write->Destination);
         break;
+    default:
+        return false;
     }
+    return true;
 }
 
 void TrackDescriptorWrite(DescriptorWriteContext& write) noexcept
