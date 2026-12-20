@@ -17,7 +17,7 @@
 namespace OpenEra::Graphics
 {
 using DescriptorResourceRef = std::shared_ptr<const void>;
-using DescriptorNativeWrite = void (*)(void*);
+using DescriptorNativeWrite = bool (*)(void*);
 
 struct DescriptorHeapInfo
 {
@@ -112,6 +112,8 @@ public:
     // A successful write publishes a new slot generation and marks the slot dirty.
     // Resource references are opaque lifetime tokens; descriptor bytes are never inspected.
     [[nodiscard]] bool Write(uint32_t slot, std::span<const DescriptorResourceRef> resources = {}) noexcept;
+    // Requires a non-null callback/context. The callback returns true only after the native write completes;
+    // false or an exception poisons the heap because native/tracker state may no longer be coherent.
     [[nodiscard]] bool WriteWithContext(uint32_t slot, std::span<const DescriptorResourceRef> resources,
                                         DescriptorNativeWrite nativeWrite, void* context) noexcept;
 
