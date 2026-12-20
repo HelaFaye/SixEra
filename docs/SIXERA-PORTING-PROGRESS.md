@@ -1,6 +1,6 @@
 # SixEra porting progress
 
-Last updated: 2026-12-20 (scheduler Stage 1 merge-forward and descriptor write-watch checkpoint)
+Last updated: 2026-12-20 (scheduler Stage 1 merge-forward verification)
 
 ## Mission and architecture
 
@@ -306,11 +306,14 @@ The next exact source head is [`2768f62cd263d9ca481f3dbfe220510fd1a774c9`](https
 Exact-head [workflow #50564569532](https://github.com/HelaFaye/SixEra/actions/runs/50564569532) is active: MSVC + Core Check=running; Clang-CL=running; clang-format/clang-tidy=running; Compatibility docs=queued. No result on this head is yet green. PR #5 remains draft; queue/fence attachment and descriptor-byte mirror population remain open.
 
 
-## Engineer 2 Stage 1 — integration sync and exact-head result (2026-12-20)
+## Engineer 2 — current Stage 1 scheduler status (2026-12-20)
 
-- Draft [PR #7](https://github.com/HelaFaye/SixEra/pull/7), branch `feat/async-submit-stage1-integration-20261219`, had code/workflow head `7362ac70ddaed172c905c67c52c5a4f298cd6018` before this sync.
-- Exact-head [workflow #50564822689](https://github.com/HelaFaye/SixEra/actions/runs/50564822689) passed on that head: MSVC + Core Check build/tests, Clang-CL build/tests, clang-format, clang-tidy and compatibility documentation.
-- Integration advanced from merge base `1c4bb5c9bc3d035dd047fadbdfee55e3caa66f72` to `18526081d4600b3cce4c10b0a47a6e5fccb02d6a` through four documentation-only commits: `c02244261587ef4fc75b90c9381dddf2162cc5f0`, `24412573edc1588d349d22749cfbdfa9a7a682a4`, `482c0158fa019f902866021c05041cee10a99cbf`, and `18526081d4600b3cce4c10b0a47a6e5fccb02d6a`. Descriptor write-watch and lease copy-span regression updates are retained alongside the scheduler progress; updates to the integration plan, decisions, engine integration, general handoff and Engineer 1 handoff are carried forward.
-- Synchronization is a normal two-parent merge-forward: scheduler head `7362ac70ddaed172c905c67c52c5a4f298cd6018` is first parent and integration tip `18526081d4600b3cce4c10b0a47a6e5fccb02d6a` is second parent. Scheduler source/tests/CMake registrations are unchanged; no rebase, cherry-pick or force update is used.
-- CI on `7362ac70ddaed172c905c67c52c5a4f298cd6018` is not a substitute for CI on the merge-forward commit. Keep PR #7 draft until the exact merged head completes all required jobs successfully.
-- Scope remains Stage 1 only: no title list recorder/replayer, native queue adapter, Execute/Wait/Signal/Present sequencing, descriptor lease invocation, GPU fence retirement or device-removal quarantine. `Wait()` is CPU callback disposition, not GPU completion. No GTA VI runtime or performance claim is made.
+This is the authoritative scheduler checkpoint. Earlier Engineer 2 entries below this point in the file are historical snapshots and should not be used as the current branch or CI status.
+
+- Active review: [SixEra PR #7](https://github.com/HelaFaye/SixEra/pull/7), branch `feat/async-submit-stage1-integration-20261219`, current head `206692a93bd2a41f0c715a0085be5eb9e6813b38`.
+- The head is a normal two-parent merge-forward commit. Parent 1 is scheduler implementation head `7362ac70ddaed172c905c67c52c5a4f298cd6018`; parent 2 is integration tip `18526081d4600b3cce4c10b0a47a6e5fccb02d6a`. The PR base is also `18526081d4600b3cce4c10b0a47a6e5fccb02d6a`. GitHub comparison reports 33 commits ahead, zero behind, and the integration tip itself as merge base.
+- GitHub currently reports PR #7 open, draft and mergeable. No PR merge has been performed.
+- Exact-head Actions run [#50568516149](https://github.com/HelaFaye/SixEra/actions/runs/50568516149) completed successfully on `206692a93bd2a41f0c715a0085be5eb9e6813b38`. All four jobs passed: MSVC + Core Check build/tests; Clang-CL build/tests; compatibility documentation; clang-format/clang-tidy.
+- Stage 1 source consists of `src/Graphics/SubmissionScheduler.h/.cpp`, `tests/SubmissionSchedulerTests.cpp`, and CMake registration. It provides fixed preparation workers, bounded outstanding-batch and retained-byte admission, monotonic per-instance sequence numbers, FIFO submission despite out-of-order preparation, a `BeforeSubmit` seam, explicit failure/cancellation dispositions, and Drain/CancelPending shutdown. Tests cover ordering, count/byte backpressure, cancellation races, preparation/pre-submit failure and shutdown.
+- This remains an isolated host-testable primitive. It does not record/replay title command-list methods, modify `ConsoleDevice.cpp`, serialize native D3D12 Execute/Wait/Signal/Present, invoke `ListBindings::PrepareDescriptorLease()`, retain resources through GPU fence completion, retire leases, or quarantine uncertain work after signal/device failure. `Wait()` reports CPU callback disposition only, not GPU completion. No GTA VI compatibility, hardware, runtime or performance claim is made.
+- Next planned step is Stage 2: define owned per-list operation records and call-time copies of pointer-backed arguments, then replay onto runtime-owned host command lists with deterministic synthetic tests. Stage 3 remains the native per-queue Execute/Wait/Signal/Present coordinator and fence/resource-retirement path; descriptor lease injection remains coordinated with Engineer 1. Keep these as separate gates and do not widen this PR's Stage 1 claim.

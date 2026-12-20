@@ -1,7 +1,7 @@
 # SixEra submission pipeline design
 
-Last revised: 2026-12-19  
-Status: Stage 1 bounded scheduler primitive is staged in draft PR #7 on the current integration base. It is not wired into the D3D12 runtime. Exact-head run #50558964771 on b163450e45eed4c510dcb761994185adc3a992de has passed compatibility docs and clang-format; MSVC/Core Check, Clang-CL builds and clang-tidy are still running, with tests pending. The older PR #4 branch is preserved separately and unchanged.
+Last revised: 2026-12-20
+Status: Stage 1 bounded scheduler primitive is in draft PR #7, merge-forward head `206692a93bd2a41f0c715a0085be5eb9e6813b38`, synchronized with integration tip `18526081d4600b3cce4c10b0a47a6e5fccb02d6a`. Exact-head run [#50568516149](https://github.com/HelaFaye/SixEra/actions/runs/50568516149) passed all four required jobs. The primitive is not wired into the D3D12 runtime; the older PR #4 remains a separate, untouched historical branch.
 
 ## Scope and ownership
 
@@ -175,18 +175,18 @@ Current ownership split: Engineer 1 owns descriptor validation, root-table resol
 
 ## Scheduler Stage 1 implementation checkpoint — 2026-12-20
 
-The active implementation is [SixEra PR #7](https://github.com/HelaFaye/SixEra/pull/7), branch `feat/async-submit-stage1-integration-20261219`, current code head before this documentation update `4df677ffddcb3c90c344288806a4e2877f2ff6aa`.
+The active implementation is [SixEra PR #7](https://github.com/HelaFaye/SixEra/pull/7), branch `feat/async-submit-stage1-integration-20261219`, current head `206692a93bd2a41f0c715a0085be5eb9e6813b38`. The branch is synchronized to the current integration tip `18526081d4600b3cce4c10b0a47a6e5fccb02d6a` by a normal two-parent merge-forward commit; it is 33 commits ahead and zero behind. The scheduler source head `7362ac70ddaed172c905c67c52c5a4f298cd6018` is the first parent and the integration tip is the second parent. No rebase or force update was used.
 
-The isolated scheduler now has bounded outstanding-batch and retained-byte admission, a fixed set of preallocated optional ready slots, concurrent preparation workers, one monotonic FIFO submitter, a pre-submit callback seam, and explicit failure/cancellation dispositions. Ready slots are preallocated to the configured batch limit so publishing a prepared item does not grow the ready container. Work remains bounded by the same outstanding-count/byte accounting.
-
-The prepared-work cancellation regression is deterministic: the test fills the configured outstanding-batch limit, begins `CancelPending`, and uses a third enqueue's rejection as evidence that the cancelling state has been published before releasing the blocked preparation. This tests the documented contract that a submission already claimed by the submitter may finish, while unclaimed accepted work is cancelled.
-
-The submitter wait path records a condition-variable wait exception, transitions the scheduler to failure, requests stop, releases pending accounting and cancels unsubmitted prepared work. `Fail` now takes a const reference because it does not mutate the failed batch. The default PImpl constructor intentionally retains the ability to propagate allocation failure; commit `4df677f` applies a one-line C++ Core Check suppression with an adjacent explanation rather than marking an allocating constructor `noexcept` and converting `std::bad_alloc` into termination.
+The isolated scheduler has bounded outstanding-batch and retained-byte admission, fixed preparation workers, preallocated ready slots bounded by the batch limit, concurrent preparation, one monotonic FIFO submitter, a pre-submit callback seam, explicit failure/cancellation dispositions and joined Drain/CancelPending shutdown. The deterministic cancellation regression uses the configured count limit and a rejected third enqueue as a barrier so the test does not depend on timing.
 
 ### Exact-head verification
 
-- Run [#50563789599](https://github.com/HelaFaye/SixEra/actions/runs/50563789599), head `5cefefd5f96e8d015e6510c411bca54680ab9b99): clang-format, clang-tidy and compatibility docs passed; Clang-CL build and all tests passed. MSVC + Core Check failed only on C26455 for the allocating default PImpl constructor.
-- Commit `4df677ffddcb3c90c344288806a4e2877f2ff6aa` adds the narrow, documented C26455 suppression. No exact-head Actions run for this commit is visible yet; its verification remains pending.
-- Keep PR #7 draft until MSVC + Core Check build/tests and every other gate pass together on one exact head.
+- Exact merge-forward head [run #50568516149](https://github.com/HelaFaye/SixEra/actions/runs/50568516149) completed successfully. MSVC + Core Check build/tests, Clang-CL build/tests, compatibility documentation and clang-format/clang-tidy all passed.
+- Prior pre-sync head [run #50564822689](https://github.com/HelaFaye/SixEra/actions/runs/50564822689) also passed, but the merge-forward run is the authoritative result for the current tree.
+- GitHub reports PR #7 open, draft and mergeable. Keep it draft while the work remains only a Stage 1 primitive; passing host CI does not establish the native queue/fence integration.
 
-This remains Stage 1 only. It is not wired into `ConsoleDevice.cpp`, does not record/replay native command lists, does not sequence D3D12 Execute/Wait/Signal/Present calls, and does not own queue/fence resource retirement or descriptor-lease lifetime. CPU callback completion is not GPU completion. No runtime, GTA VI compatibility, hardware or performance claim is implied.
+### Remaining Stage 1 limits and next gates
+
+This code does not modify `ConsoleDevice.cpp`, record/replay title command-list methods, serialize native D3D12 Execute/Wait/Signal/Present, invoke Engineer 1's `ListBindings::PrepareDescriptorLease()`, attach descriptor/resource leases to a queue fence, retire on GPU completion or quarantine uncertain submissions after signal/device failure. `Wait()` reports CPU callback disposition only, never GPU completion.
+
+Next is Stage 2 per-list owned operation encoding and host-list replay, including call-time copies of pointer-backed arguments, list/allocator lifecycle rules and deterministic synthetic tests. Stage 3 adds one ordered lane per native D3D12 queue and queue/fence resource retirement. Stage 4 integrates the agreed descriptor pre-submit hook. Do not merge these responsibilities into the Stage 1 claim, and do not claim GTA VI compatibility, hardware qualification or performance.

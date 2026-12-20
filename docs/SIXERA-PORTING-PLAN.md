@@ -1,6 +1,6 @@
 # SixEra porting plan
 
-Last revised: 2026-12-19
+Last revised: 2026-12-20
 
 ## Objective
 
@@ -178,3 +178,17 @@ Exact-head [workflow #50563798306](https://github.com/HelaFaye/SixEra/actions/ru
 The next exact source head is [`2768f62cd263d9ca481f3dbfe220510fd1a774c9`](https://github.com/HelaFaye/SixEra/commit/2768f62cd263d9ca481f3dbfe220510fd1a774c9), draft PR #5. It converts `DeviceCopyDescriptors` range arrays to validated spans, preserves the null-size-array meaning of one descriptor per range, and uses checked brace initialization for vector reserve sizes. The lease/copy regression test now distinguishes an ordinary rejected copy (which must leave the pinned heap usable) from a write-watch invalidation reported against a pinned slot (which intentionally poisons the heap and is covered separately).
 
 Exact-head [workflow #50564569532](https://github.com/HelaFaye/SixEra/actions/runs/50564569532) is active: MSVC + Core Check=running; Clang-CL=running; clang-format/clang-tidy=running; Compatibility docs=queued. No result on this head is yet green. PR #5 remains draft; queue/fence attachment and descriptor-byte mirror population remain open.
+
+
+## Engineer 2 submission pipeline — Stage 1 checkpoint (2026-12-20)
+
+The bounded preparation/FIFO scheduler primitive is implemented and passes exact-head host CI in [draft PR #7](https://github.com/HelaFaye/SixEra/pull/7). Current branch head is `206692a93bd2a41f0c715a0085be5eb9e6813b38`, synchronized to integration tip `18526081d4600b3cce4c10b0a47a6e5fccb02d6a` through a normal merge-forward commit. Exact-head [run #50568516149](https://github.com/HelaFaye/SixEra/actions/runs/50568516149) passed all four required jobs. The PR remains draft because this milestone is not yet native D3D12 queue integration.
+
+The planned sequence remains:
+1. Stage 1 — bounded preparation workers, count/byte admission, per-instance FIFO submitter, failure/cancellation and deterministic shutdown (implemented).
+2. Stage 2 — per-list owned command-operation recording and replay, including copying pointer-backed call arguments at call time and preserving list/allocator lifetime.
+3. Stage 3 — ordered per-queue Execute/Wait/Signal/Present operations, cross-queue fence dependencies and GPU-fence-based resource retirement/quarantine.
+4. Stage 4 — integrate Engineer 1's descriptor pre-submit lease API at the agreed boundary and retain leases through all relevant completion points.
+5. Stage 5 — Windows D3D12 integration tests for queue waits/signals, allocator/list reuse, device removal and shutdown.
+
+Do not infer runtime compatibility or GPU completion from Stage 1 host CI. Keep each stage's ownership, lifetime and failure contract explicit.

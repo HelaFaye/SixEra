@@ -252,10 +252,29 @@ The next exact source head is [`2768f62cd263d9ca481f3dbfe220510fd1a774c9`](https
 Exact-head [workflow #50564569532](https://github.com/HelaFaye/SixEra/actions/runs/50564569532) is active: MSVC + Core Check=running; Clang-CL=running; clang-format/clang-tidy=running; Compatibility docs=queued. No result on this head is yet green. PR #5 remains draft; queue/fence attachment and descriptor-byte mirror population remain open.
 
 
-## Engineer 2 Stage 1 merge-forward checkpoint — 2026-12-20
+## Engineer 2 Stage 1 — merge-forward and exact-head verification (2026-12-20)
 
-Scheduler branch: [PR #7](https://github.com/HelaFaye/SixEra/pull/7), `feat/async-submit-stage1-integration-20261219`. The exact code/workflow head before synchronization was `7362ac70ddaed172c905c67c52c5a4f298cd6018`; [workflow #50564822689](https://github.com/HelaFaye/SixEra/actions/runs/50564822689) passed all four required workflow jobs (MSVC + Core Check, Clang-CL, clang-format/clang-tidy and compatibility documentation).
+### Active branch and integration state
 
-The integration base advanced to `18526081d4600b3cce4c10b0a47a6e5fccb02d6a` with four documentation-only commits after merge base `1c4bb5c9bc3d035dd047fadbdfee55e3caa66f72`. This merge-forward retains those commits as the second parent and the scheduler head as the first parent. Descriptor write-watch and copy-span lease-regression status is retained in this handoff; updates to the integration plan, decisions, engine integration and Engineer 1 handoff are included as well. No scheduler code or tests are changed by the sync, and no branch history is rewritten.
+- Review: [SixEra PR #7](https://github.com/HelaFaye/SixEra/pull/7), branch `feat/async-submit-stage1-integration-20261219`.
+- Exact current head: `206692a93bd2a41f0c715a0085be5eb9e6813b38`, a normal merge-forward commit with scheduler head `7362ac70ddaed172c905c67c52c5a4f298cd6018` as first parent and integration tip `18526081d4600b3cce4c10b0a47a6e5fccb02d6a` as second parent.
+- PR base and current integration tip are both `18526081d4600b3cce4c10b0a47a6e5fccb02d6a`. The branch is 33 commits ahead and zero behind; compare identifies the integration tip as merge base. GitHub reports the PR open, draft and mergeable.
+- The earlier scheduler PR #4 remains a separate historical review branch and was not rewritten or overwritten. PR #7 carries the scheduler history forward without rebasing or force-updating it.
 
-The merge-forward head requires its own exact-head CI run. Keep PR #7 draft until that run passes. Scope remains isolated Stage 1: the primitive is not yet connected to title list recording, native D3D12 queue operations, descriptor lease preparation, fence completion/retirement or device-removal quarantine. `Wait()` is CPU callback disposition only, not GPU completion.
+### Exact-head CI
+
+[Workflow #50568516149](https://github.com/HelaFaye/SixEra/actions/runs/50568516149) completed successfully on exact head `206692a93bd2a41f0c715a0085be5eb9e6813b38`. All four required jobs passed:
+- MSVC + Core Check build and CTest.
+- Clang-CL build and CTest.
+- Compatibility documentation checks.
+- clang-format and clang-tidy.
+
+The preceding unsynchronized scheduler head also passed run #50564822689, but it is not used as evidence for the merge-forward commit; #50568516149 is the authoritative exact-head result.
+
+### Stage 1 boundary and next steps
+
+The implementation remains the isolated bounded preparation/FIFO submission primitive in `SubmissionScheduler.h/.cpp` with synthetic tests and CMake registration. It has one ordered submitter per scheduler instance, so every operation sharing a native D3D12 queue must eventually use that same admission sequence. Count and retained-byte limits include queued, preparing and prepared-but-not-submitted work.
+
+No title command-list recorder/replayer, native D3D12 queue adapter, Execute/Wait/Signal/Present serialization, descriptor lease invocation, GPU fence completion/retirement or device-removal quarantine is implemented. `Wait()` is CPU callback disposition only. Do not infer native runtime integration or GPU completion from this green host CI.
+
+Next planned work is Stage 2 per-list owned operation recording/replay with pointer-backed argument copies and host tests. Stage 3 adds queue operation sequencing and fence-retained resource lifetime; Engineer 1's descriptor lease must be integrated at the agreed pre-submit boundary. Keep PR #7 draft until the next stage has a separately reviewed scope and the project deliberately elects to promote this Stage 1 PR.
