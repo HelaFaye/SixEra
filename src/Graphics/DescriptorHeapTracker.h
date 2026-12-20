@@ -100,11 +100,7 @@ class DescriptorHeapTracker : public std::enable_shared_from_this<DescriptorHeap
 public:
     explicit DescriptorHeapTracker(DescriptorHeapInfo info, std::shared_ptr<const void> heapOwner = {});
 
-    DescriptorHeapTracker(const DescriptorHeapTracker&) = delete;
-    DescriptorHeapTracker& operator=(const DescriptorHeapTracker&) = delete;
-    DescriptorHeapTracker(DescriptorHeapTracker&&) = delete;
-    DescriptorHeapTracker& operator=(DescriptorHeapTracker&&) = delete;
-    ~DescriptorHeapTracker() = default;
+    // The atomics and shared mutex below make the tracker non-copyable and non-movable.
 
     [[nodiscard]] const DescriptorHeapInfo& Info() const noexcept { return m_info; }
     [[nodiscard]] uint32_t Size() const noexcept { return m_info.UsableCapacity(); }
