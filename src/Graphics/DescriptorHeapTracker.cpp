@@ -57,40 +57,48 @@ DescriptorSubmissionLease::~DescriptorSubmissionLease() noexcept
 
 void DescriptorSubmissionLease::Reset() noexcept
 {
-    size_t index = 0;
-    while (index < m_pins.size())
+    auto pin = m_pins.begin();
+    while (pin != m_pins.end())
     {
-        const std::shared_ptr<DescriptorHeapTracker> heap = m_pins[index].Heap;
+        const std::shared_ptr<DescriptorHeapTracker> heap = pin->Heap;
         if (heap == nullptr)
         {
-            ++index;
+            ++pin;
             continue;
         }
 
         try
         {
             const std::unique_lock access(heap->m_access);
-            while (index < m_pins.size() && m_pins[index].Heap.get() == heap.get())
+            while (pin != m_pins.end() && pin->Heap.get() == heap.get())
             {
-                const uint32_t slot = m_pins[index].Slot;
-                if (slot >= heap->m_slots.size() || heap->m_slots[slot].ActiveLeases == 0)
+                const uint32_t slot = pin->Slot;
+                if (slot >= heap->m_slots.size())
                 {
                     heap->Poison();
                 }
                 else
                 {
-                    --heap->m_slots[slot].ActiveLeases;
+                    auto& record = heap->m_slots.at(slot);
+                    if (record.ActiveLeases == 0)
+                    {
+                        heap->Poison();
+                    }
+                    else
+                    {
+                        --record.ActiveLeases;
+                    }
                 }
-                ++index;
+                ++pin;
             }
         }
         catch (...)
         {
             // A failed release lock must never make a possibly in-flight descriptor writable.
             heap->Poison();
-            while (index < m_pins.size() && m_pins[index].Heap.get() == heap.get())
+            while (pin != m_pins.end() && pin->Heap.get() == heap.get())
             {
-                ++index;
+                ++pin;
             }
         }
     }

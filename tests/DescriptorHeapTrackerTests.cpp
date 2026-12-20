@@ -9,9 +9,9 @@
 
 #include "Graphics/DescriptorHeapTracker.h"
 
+using OpenEra::Graphics::DescriptorCopySlot;
 using OpenEra::Graphics::DescriptorHeapInfo;
 using OpenEra::Graphics::DescriptorHeapTracker;
-using OpenEra::Graphics::DescriptorCopySlot;
 using OpenEra::Graphics::DescriptorResourceRef;
 
 namespace
@@ -72,7 +72,8 @@ TEST_CASE("Descriptor heap tracker resolves GPU handles only within a shader-vis
     CHECK_FALSE(withoutGpuBase->ResolveGpuHandle(0, kViewHeap, kShaderVisible));
 }
 
-TEST_CASE("Descriptor heap tracker advances generations and leases old resource versions", "[graphics][descriptors]")
+TEST_CASE("Descriptor heap tracker pins descriptor generations until a submission lease retires",
+          "[graphics][descriptors]")
 {
     auto heap = std::make_shared<DescriptorHeapTracker>(HeapInfo());
     auto resource = std::make_shared<uint64_t>(0x1234);
@@ -87,15 +88,21 @@ TEST_CASE("Descriptor heap tracker advances generations and leases old resource 
     REQUIRE(lease->SlotCount() == 1);
     const uint64_t oldGeneration = lease->Slots().front().Generation;
 
-    REQUIRE(heap->Write(2));
-    const auto current = heap->SnapshotRange(2, 1);
-    REQUIRE(current);
-    CHECK(current->front().Generation > oldGeneration);
-    CHECK(current->front().Resources.empty());
+    CHECK_FALSE(heap->Write(2));
+    const auto pinned = heap->SnapshotRange(2, 1);
+    REQUIRE(pinned);
+    CHECK(pinned->front().Generation == oldGeneration);
+    REQUIRE(pinned->front().Resources.size() == 1);
 
     resource.reset();
     CHECK_FALSE(weak.expired());
     lease.reset();
+    REQUIRE(heap->Write(2));
+
+    const auto retired = heap->SnapshotRange(2, 1);
+    REQUIRE(retired);
+    CHECK(retired->front().Generation > oldGeneration);
+    CHECK(retired->front().Resources.empty());
     CHECK(weak.expired());
 }
 
