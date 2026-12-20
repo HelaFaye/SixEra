@@ -97,10 +97,14 @@ TEST_CASE("Command recorder retains captured object references until the stream 
         weak = owner;
         auto budget = std::make_shared<CommandRecordingBudget>(1024);
         CommandRecorder recorder(budget);
-        REQUIRE(recorder.Record([owner = std::move(owner)] {}, 0) == CommandRecorder::RecordResult::Recorded);
+        bool replayRetainedOwner = false;
+        REQUIRE(recorder.Record(
+                    [owner = std::move(owner), &replayRetainedOwner] { replayRetainedOwner = owner != nullptr; }, 0) ==
+                CommandRecorder::RecordResult::Recorded);
         REQUIRE(recorder.Seal());
         CHECK(weak.lock() != nullptr);
         recorder.Replay();
+        CHECK(replayRetainedOwner);
         CHECK(destroyed == 0);
     }
     CHECK(weak.expired());
