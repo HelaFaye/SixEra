@@ -93,6 +93,28 @@ jobs:
           $files = git ls-files 'src/*.h' 'src/*.cpp' 'tests/*.h' 'tests/*.cpp'
           clang-format --dry-run --Werror $files
 
+      - name: Capture exact scheduler formatter output (temporary diagnostic)
+        if: failure()
+        shell: pwsh
+        run: |
+          $files = @(
+            'src/Graphics/SubmissionScheduler.h',
+            'src/Graphics/SubmissionScheduler.cpp',
+            'tests/SubmissionSchedulerTests.cpp'
+          )
+          clang-format -i $files
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Write-Host '--- SubmissionScheduler.cpp formatter output (lines 335-380) ---'
+          $cpp = Get-Content 'src/Graphics/SubmissionScheduler.cpp'
+          for ($i = 334; $i -lt [Math]::Min(380, $cpp.Count); $i++) {
+            Write-Host ('{0,4}: {1}' -f ($i + 1), $cpp[$i])
+          }
+          Write-Host '--- SubmissionSchedulerTests.cpp formatter output (lines 225-255) ---'
+          $tests = Get-Content 'tests/SubmissionSchedulerTests.cpp'
+          for ($i = 224; $i -lt [Math]::Min(255, $tests.Count); $i++) {
+            Write-Host ('{0,4}: {1}' -f ($i + 1), $tests[$i])
+          }
+
       # Pull requests check the files they change (and files including a changed header); pushes to
       # main check every file.
       - name: clang-tidy
