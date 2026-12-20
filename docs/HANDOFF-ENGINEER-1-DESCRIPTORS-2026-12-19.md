@@ -209,3 +209,25 @@ Current PR #5 head [`d0aa3d21cfc7ff0738981e93f038d201e3383d20`](https://github.c
 Static descriptor ranges capture their descriptor-slot generations when a root table is recorded. A changed generation causes pre-submit lease preparation to fail closed. Volatile ranges accept the current descriptor generation at pre-submit. Both range types are pinned after preparation until the scheduler releases the move-only lease. Writes and copy destinations are rejected while a pin is active. Root-signature flags/direct-indexing modes are retained; directly indexed heaps and unparsed non-null signatures are rejected.
 
 Current E1 tasks: implement resource-data `DATA_*` lifetime/volatility semantics; implement opaque mirror descriptor storage/population/versioning; observe direct title-memory writes; add parser/static-vs-volatile Windows integration tests. Engineer 2 still owns the queue/fence insertion and retirement path. No runtime/GPU qualification is claimed.
+
+## Direct title descriptor write-watch update — 32bf77c5fd64b5e2f551f525527d33463c9f06dd
+
+Current source: draft [SixEra PR #5](https://github.com/HelaFaye/SixEra/pull/5), head [`32bf77c5fd64b5e2f551f525527d33463c9f06dd`](https://github.com/HelaFaye/SixEra/commit/32bf77c5fd64b5e2f551f525527d33463c9f06dd), stacked on PR #3. Native heap tracking covers mapped API descriptor writes/copies, root-signature 1.0/1.1/1.2 parsing, graphics/compute table binding, static/volatile descriptor generations and move-only multi-heap leases.
+
+Translated title descriptor allocations are probed for Windows write-watch when registered. `ListBindings::PrepareDescriptorLease()` polls/resets the tracked allocation before taking a lease; `XMemGetWriteWatch` and `XMemResetWriteWatch` also report dirty pages. Dirty OS pages invalidate intersecting descriptor slots; if any slot is pinned by a lease, invalidation poisons the heap. Unwatchable translated allocations fail closed.
+
+Limitations: write-watch detects and invalidates but does not decode/populate opaque desktop descriptor bytes; OS page granularity may invalidate adjacent slots; it cannot prevent a raw CPU write racing after poll. Root-signature `DATA_*` resource-data promises remain open. The queue execute/signal wrappers have not yet been connected to call/retain the prepared leases. Exact-head [workflow #50563798306](https://github.com/HelaFaye/SixEra/actions/runs/50563798306) is queued; no green CI or live title/GPU validation is claimed.
+
+### E1 next steps
+
+1. Define native mirror semantics for direct title writes: implement a legitimate descriptor translation/copy path, or explicitly reject/fail unsupported raw descriptor writes. Do not inspect guessed descriptor byte layouts.
+2. Implement the resource-data volatility/lifetime promises from descriptor-range `DATA_VOLATILE`, `DATA_STATIC_WHILE_SET_AT_EXECUTE` and `DATA_STATIC`.
+3. Add Windows tests for the real write-watch allocation capability, first-write observation, page-to-slot invalidation and observer behavior while a lease is active. Keep synthetic tracker tests distinct from OS integration tests.
+4. Hand Engineer 2 the exact pre-submit lease method contract after confirming queue-side error handling and lifetime.
+5. Preserve direct-indexed heap rejection until the lifetime/retirement model is independently safe.
+
+## Descriptor copy-span and lease regression follow-up — 2768f62cd263d9ca481f3dbfe220510fd1a774c9
+
+The next exact source head is [`2768f62cd263d9ca481f3dbfe220510fd1a774c9`](https://github.com/HelaFaye/SixEra/commit/2768f62cd263d9ca481f3dbfe220510fd1a774c9), draft PR #5. It converts `DeviceCopyDescriptors` range arrays to validated spans, preserves the null-size-array meaning of one descriptor per range, and uses checked brace initialization for vector reserve sizes. The lease/copy regression test now distinguishes an ordinary rejected copy (which must leave the pinned heap usable) from a write-watch invalidation reported against a pinned slot (which intentionally poisons the heap and is covered separately).
+
+Exact-head [workflow #50564569532](https://github.com/HelaFaye/SixEra/actions/runs/50564569532) is active: MSVC + Core Check=running; Clang-CL=running; clang-format/clang-tidy=running; Compatibility docs=queued. No result on this head is yet green. PR #5 remains draft; queue/fence attachment and descriptor-byte mirror population remain open.

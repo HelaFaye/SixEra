@@ -1,6 +1,6 @@
 # SixEra porting progress
 
-Last updated: 2026-12-19 (descriptor runtime review and handoff revision)
+Last updated: 2026-12-20 (scheduler Stage 1 merge-forward and descriptor write-watch checkpoint)
 
 ## Mission and architecture
 
@@ -287,3 +287,30 @@ The current implementation is still an isolated scheduler primitive. There is no
 - No broad formatter-only source rewrite was made and the submodule pin remains unchanged. PR #9 in the private source repository is a separate documentation handoff and is not being used to hide or rewrite the source-validation result.
 
 Keep both SixEra PRs draft until their respective exact-head gates are green. Preserve the source pin and keep VIctory formatting remediation separate from the native C++ scheduler changes.
+
+<!-- descriptor-write-watch-checkpoint:32bf77c5fd64b5e2f551f525527d33463c9f06dd -->
+## Descriptor write-watch checkpoint — 32bf77c5fd64b5e2f551f525527d33463c9f06dd
+
+Draft PR #5 at [`32bf77c5fd64b5e2f551f525527d33463c9f06dd`](https://github.com/HelaFaye/SixEra/commit/32bf77c5fd64b5e2f551f525527d33463c9f06dd) adds a conservative observer for direct writes into translated title descriptor memory. A translated allocation is probed with `GetWriteWatch(WRITE_WATCH_FLAG_RESET)` when registered. `ListBindings::PrepareDescriptorLease()` polls/resets each referenced heap before capturing its multi-heap descriptor lease. `XMemGetWriteWatch` and `XMemResetWriteWatch` also forward dirty pages to the tracker. Dirty OS pages invalidate all intersecting descriptor slots; invalidation against an active slot lease poisons the heap. Unwatchable translated allocations fail closed.
+
+Limitations: this detects/invalidate writes; it does not decode or populate opaque native desktop descriptor bytes. OS page granularity can invalidate adjacent descriptor slots. Write-watch is not a protection barrier and cannot prevent an unsynchronized CPU write racing after a poll. The pre-submit lease method is not yet connected to `QueueExecuteCommandLists`; Engineer 2 still owns batch lease merging, queue retention, fence-completion retirement and quarantine.
+
+Still open: enforce root-signature `DATA_*` resource-data lifetime/volatility promises; define and populate/version native mirror descriptor bytes (or explicitly reject unsupported raw descriptor semantics); connect `PrepareDescriptorLease()` to the queue execution boundary; complete queue/fence retirement and failure recovery.
+
+Exact-head [workflow #50563798306](https://github.com/HelaFaye/SixEra/actions/runs/50563798306) is queued at `32bf77c5fd64b5e2f551f525527d33463c9f06dd`. Do not call this head green until MSVC + Core Check, Clang-CL, clang-format/clang-tidy and compatibility docs have all passed. No live title/GPU qualification, GTA VI compatibility or performance result is claimed.
+
+## Descriptor copy-span and lease regression follow-up — 2768f62cd263d9ca481f3dbfe220510fd1a774c9
+
+The next exact source head is [`2768f62cd263d9ca481f3dbfe220510fd1a774c9`](https://github.com/HelaFaye/SixEra/commit/2768f62cd263d9ca481f3dbfe220510fd1a774c9), draft PR #5. It converts `DeviceCopyDescriptors` range arrays to validated spans, preserves the null-size-array meaning of one descriptor per range, and uses checked brace initialization for vector reserve sizes. The lease/copy regression test now distinguishes an ordinary rejected copy (which must leave the pinned heap usable) from a write-watch invalidation reported against a pinned slot (which intentionally poisons the heap and is covered separately).
+
+Exact-head [workflow #50564569532](https://github.com/HelaFaye/SixEra/actions/runs/50564569532) is active: MSVC + Core Check=running; Clang-CL=running; clang-format/clang-tidy=running; Compatibility docs=queued. No result on this head is yet green. PR #5 remains draft; queue/fence attachment and descriptor-byte mirror population remain open.
+
+
+## Engineer 2 Stage 1 — integration sync and exact-head result (2026-12-20)
+
+- Draft [PR #7](https://github.com/HelaFaye/SixEra/pull/7), branch `feat/async-submit-stage1-integration-20261219`, had code/workflow head `7362ac70ddaed172c905c67c52c5a4f298cd6018` before this sync.
+- Exact-head [workflow #50564822689](https://github.com/HelaFaye/SixEra/actions/runs/50564822689) passed on that head: MSVC + Core Check build/tests, Clang-CL build/tests, clang-format, clang-tidy and compatibility documentation.
+- Integration advanced from merge base `1c4bb5c9bc3d035dd047fadbdfee55e3caa66f72` to `18526081d4600b3cce4c10b0a47a6e5fccb02d6a` through four documentation-only commits: `c02244261587ef4fc75b90c9381dddf2162cc5f0`, `24412573edc1588d349d22749cfbdfa9a7a682a4`, `482c0158fa019f902866021c05041cee10a99cbf`, and `18526081d4600b3cce4c10b0a47a6e5fccb02d6a`. Descriptor write-watch and lease copy-span regression updates are retained alongside the scheduler progress; updates to the integration plan, decisions, engine integration, general handoff and Engineer 1 handoff are carried forward.
+- Synchronization is a normal two-parent merge-forward: scheduler head `7362ac70ddaed172c905c67c52c5a4f298cd6018` is first parent and integration tip `18526081d4600b3cce4c10b0a47a6e5fccb02d6a` is second parent. Scheduler source/tests/CMake registrations are unchanged; no rebase, cherry-pick or force update is used.
+- CI on `7362ac70ddaed172c905c67c52c5a4f298cd6018` is not a substitute for CI on the merge-forward commit. Keep PR #7 draft until the exact merged head completes all required jobs successfully.
+- Scope remains Stage 1 only: no title list recorder/replayer, native queue adapter, Execute/Wait/Signal/Present sequencing, descriptor lease invocation, GPU fence retirement or device-removal quarantine. `Wait()` is CPU callback disposition, not GPU completion. No GTA VI runtime or performance claim is made.
