@@ -1,6 +1,6 @@
 # SixEra porting progress
 
-Last updated: 2026-12-20 (scheduler Stage 1 merge-forward verification)
+Last updated: 2026-12-20 (Stage 2A command recorder)
 
 ## Mission and architecture
 
@@ -317,3 +317,12 @@ This is the authoritative scheduler checkpoint. Earlier Engineer 2 entries below
 - Stage 1 source consists of `src/Graphics/SubmissionScheduler.h/.cpp`, `tests/SubmissionSchedulerTests.cpp`, and CMake registration. It provides fixed preparation workers, bounded outstanding-batch and retained-byte admission, monotonic per-instance sequence numbers, FIFO submission despite out-of-order preparation, a `BeforeSubmit` seam, explicit failure/cancellation dispositions, and Drain/CancelPending shutdown. Tests cover ordering, count/byte backpressure, cancellation races, preparation/pre-submit failure and shutdown.
 - This remains an isolated host-testable primitive. It does not record/replay title command-list methods, modify `ConsoleDevice.cpp`, serialize native D3D12 Execute/Wait/Signal/Present, invoke `ListBindings::PrepareDescriptorLease()`, retain resources through GPU fence completion, retire leases, or quarantine uncertain work after signal/device failure. `Wait()` reports CPU callback disposition only, not GPU completion. No GTA VI compatibility, hardware, runtime or performance claim is made.
 - Next planned step is Stage 2: define owned per-list operation records and call-time copies of pointer-backed arguments, then replay onto runtime-owned host command lists with deterministic synthetic tests. Stage 3 remains the native per-queue Execute/Wait/Signal/Present coordinator and fence/resource-retirement path; descriptor lease injection remains coordinated with Engineer 1. Keep these as separate gates and do not widen this PR's Stage 1 claim.
+
+## Engineer 2 — Stage 2A bounded per-list recorder (2026-12-20)
+
+- Work branch: `feat/command-recording-stage2-20261220`, based on Stage 1 PR #7 exact green documentation head `c97b3c926ffa138079fb0e2acd55fb67cbc0c73e`. Current implementation commit before this status update: `5fc3a6836009382ca121b86eaa5ee94a7c40a3da`.
+- Added `CommandRecordingBudget` and `CommandRecorder` in `src/Graphics/CommandRecorder.h/.cpp`. The budget is shared across recorders, uses an atomic reservation limit, and remains charged for the lifetime of each recorder. Each recorder accepts move-only command callables, seals once, and replays in original order.
+- A command node's storage size is charged automatically. Call sites must supply `additionalOwnedBytes` for dynamic capture allocations (for example, vector capacity in bytes). Captures must own call-time copies of pointer-backed arrays/structures and retain COM references through `ComPtr` or equivalent owners. Budget exhaustion or allocation failure moves the stream to a failed state; a partial stream cannot be sealed or replayed.
+- Added synthetic tests for FIFO replay, call-time array-copy behavior, shared-budget exhaustion/release, captured-object lifetime, fail-closed behavior, and empty streams. The design is recorded in `docs/COMMAND-RECORDING-DESIGN.md`.
+- Stage 2A is a recorder primitive only. It is not attached to `ListStandIn`/ `ListCommands`, does not change a `ConsoleDevice.cpp` shim, does not replay D3D12 commands, and is not connected to `SubmissionScheduler`. Do not describe it as native asynchronous recording.
+- Next Stage 2B: attach a recorder to each list with a queue-shared budget, map the command-list vtable methods to owned captures and replay, and preserve all current bookkeeping. Do not defer only a subset of methods while others execute immediately, because that would reorder commands. Stage 2B must explicitly handle allocator association and reset constraints; Stage 3 will connect replay preparation to queue scheduling and fence retirement.

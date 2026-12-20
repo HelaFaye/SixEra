@@ -22,6 +22,8 @@ add_library(OpenEraGraphics STATIC
     ShaderCompiler.cpp
     ShaderMemory.h
     ShaderMemory.cpp
+    CommandRecorder.h
+    CommandRecorder.cpp
     SubmissionScheduler.h
     SubmissionScheduler.cpp
     ConsoleDevice.h

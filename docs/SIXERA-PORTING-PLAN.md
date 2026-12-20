@@ -192,3 +192,10 @@ The planned sequence remains:
 5. Stage 5 — Windows D3D12 integration tests for queue waits/signals, allocator/list reuse, device removal and shutdown.
 
 Do not infer runtime compatibility or GPU completion from Stage 1 host CI. Keep each stage's ownership, lifetime and failure contract explicit.
+
+
+## Engineer 2 submission pipeline — Stage 2A recorder foundation (2026-12-20)
+
+Stage 2A adds the bounded per-list recording primitive in `CommandRecorder.h/.cpp` with synthetic tests. Branch `feat/command-recording-stage2-20261220` is stacked on the exact-green Stage 1 PR #7 head `c97b3c926ffa138079fb0e2acd55fb67cbc0c73e`. The recorder accepts move-only callables, copies ownership through their captures, reserves command-node and declared dynamic capture bytes from a shared atomic budget, seals once and replays commands in call order. The reservation remains held while the recorder exists, allowing a future queue retirement record to retain it through GPU completion.
+
+This increment is not connected to the console list shims or `SubmissionScheduler`. Stage 2B must map the full selected command-list method surface to owned call-time captures, preserve all current bookkeeping, and establish the close/seal/replay lifecycle before any command is deferred. No method may be selectively deferred while other calls execute immediately unless a synchronous flush preserves ordering. The native adapter must also obey D3D12 allocator recording/reset restrictions. Stage 3 remains queue sequencing and GPU-fence resource retirement.

@@ -1,0 +1,41 @@
+# Per-list command recording and replay
+
+Date: 2026-12-20
+
+## Scope and source
+
+This design follows the behavior of VIctory's thin per-list recording path in the pinned source repository `HelaFaye/Belobug-HUD-Audit-Handoff`, commit `8f27949d74de1da2caf8aa597fdcd328b85ea906`, file `crates/victory-gpu/src/list/thin.rs`. That source is GPL-3.0-or-later. SixEra's implementation is a native C++ adaptation; do not copy reverse-engineered Rust object layouts or undocumented console offsets.
+
+The first Stage 2 increment adds a bounded, per-list ordered command recorder:
+- One producer records operations for a list.
+- Each operation is an owned callable. Scalar arguments are copied into its capture; pointer-backed arrays/structures must be deep-copied by the call-site wrapper; COM resources must be held in `ComPtr` captures or equivalent AddRef/Release owners.
+- A shared `CommandRecordingBudget` accounts for command-node storage plus caller-declared dynamic capture storage across all streams attached to a queue. Recording fails closed when the budget cannot reserve the requested bytes.
+- `Seal()` makes the stream immutable. Only a sealed stream may replay, and replay invokes operations in original call order.
+- The sealed recorder owns its captures until it is destroyed. When native queue integration is added, the queue's in-flight retirement record must retain the stream through the relevant GPU fence completion. This deliberately keeps the recording budget charged while the stream remains retained.
+
+The `additionalOwnedBytes` argument passed to `Record` must include the capacity of dynamically owned captures (for example, vector capacity times element size), not only their logical length. The size of each callable node is included automatically. This contract makes the bound explicit rather than pretending C++ can infer allocations hidden inside arbitrary closures.
+
+## Integration boundary
+
+This increment is only the tested recording primitive; it does not yet replace any `ConsoleDevice.cpp` list shim, replay a D3D12 operation, or connect to `SubmissionScheduler`. Keep PR #7's Stage 1 scope unchanged.
+
+The next integration increment must:
+1. Attach one recorder to each list stand-in with a queue-shared recording budget.
+2. Convert every command-list vtable method in the selected recording surface to append an owned operation. Do not selectively defer a subset while other calls execute immediately: that would reorder D3D12 calls. Methods not yet recorded must remain on a documented synchronous path until the complete ordering boundary is established.
+3. Copy arrays and pointer-backed structures at call time. Replace resource/heap/pipeline pointers in asynchronous captures with retained COM references, not raw pointer copies. Deep-copy nested arrays and optional structures such as resource barriers, texture-copy locations/boxes, viewport/scissor arrays, root constants, vertex/index views, and clear rectangles.
+4. Preserve the existing call-time bookkeeping for pipeline bindings, root arguments, target formats, translated GPU addresses, display-resource state, CPU writes and scratch-resource ownership. Move any operation whose semantics depend on the host list to replay only after its required state snapshot is captured.
+5. Make list close/seal and replay/host-list close a single auditable state machine; failed allocation or budget exhaustion must reject the stream, never silently drop a command.
+6. Test command order, deep-copy-after-source-mutation, COM lifetime, list close/reset, replay failures, shared-budget backpressure, and queue submission order using synthetic host interfaces before enabling native D3D12 replay.
+
+## D3D12 allocator and fence constraints
+
+A given command allocator may be associated with multiple command-list objects, but only one of those lists may be in the recording state at a time. Allocator reset is only valid once all GPU work recorded with that allocator has completed. Consequently, parallel replay cannot simply use the title's shared allocator for multiple command lists. The native adapter must either serialize replay for each allocator or use a distinct host allocator pool with fence-based reuse; the choice must be validated against the title allocator's lifetime and reset contract.
+
+References:
+- Microsoft Learn, [Creating and recording command lists and bundles](https://learn.microsoft.com/windows/win32/direct3d12/recording-command-lists-and-bundles).
+- Microsoft Learn, [ID3D12CommandAllocator::Reset](https://learn.microsoft.com/windows/win32/api/d3d12/nf-d3d12-id3d12commandallocator-reset).
+- Microsoft Learn, [Design philosophy of command queues and command lists](https://learn.microsoft.com/windows/win32/direct3d12/design-philosophy-of-command-queues-and-command-lists).
+
+## Evidence boundary
+
+Stage 2 recorder unit tests validate ordered ownership and admission accounting only. They do not establish D3D12 replay correctness, GPU lifetime safety, compatibility with VIctory or GTA VI, hardware qualification, or performance.
