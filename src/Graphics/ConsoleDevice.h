@@ -27,6 +27,10 @@ constexpr size_t kRecordedSlots = 256;
 // Adds D3D12XboxCreateDevice to `module`. Hits go to `stubs` (may be null in tests).
 bool AddConsoleDeviceExports(Kernel::ShimModule& module, Kernel::StubRegistry* stubs);
 
+// Reports title-visible descriptor-memory write-watch pages to the descriptor tracker.
+void ObserveDescriptorWriteWatch(const void* base, uint64_t size, void* const* pages,
+                                 uint64_t pageCount, uint64_t pageBytes) noexcept;
+
 // Frames of console titles OpenEra has presented to their windows so far, in this process.
 [[nodiscard]] uint64_t PresentedFrames() noexcept;
 

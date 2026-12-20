@@ -181,6 +181,9 @@ struct DescriptorRange
     uint64_t DesktopBytes = 0;
     uint64_t Increment = 0;
     std::shared_ptr<DescriptorHeapTracker> State;
+    bool WriteWatchRequired = false;
+    bool WriteWatchAvailable = false;
+    uint64_t WriteWatchGranularity = 0;
 };
 
 struct DescriptorLocation
@@ -214,6 +217,54 @@ struct DesktopDescriptor
     bool OffIncrement = false;
 };
 
+bool ResetDescriptorWriteWatch(uint64_t base, uint64_t bytes, uint64_t& pageBytes) noexcept
+{
+    if (base == 0 || bytes == 0)
+    {
+        return false;
+    }
+
+    SYSTEM_INFO systemInfo{};
+    GetSystemInfo(&systemInfo);
+    const uint64_t systemPageBytes = systemInfo.dwPageSize;
+    if (systemPageBytes == 0)
+    {
+        return false;
+    }
+
+    const uint64_t pageOffset = base % systemPageBytes;
+    if (bytes > UINT64_MAX - pageOffset)
+    {
+        return false;
+    }
+    const uint64_t covered = pageOffset + bytes;
+    const uint64_t pageCount = covered / systemPageBytes + (covered % systemPageBytes == 0 ? 0 : 1);
+    const auto capacity = CheckedDescriptorCount(pageCount);
+    if (!capacity || *capacity == 0 || bytes > SIZE_MAX)
+    {
+        return false;
+    }
+
+    try
+    {
+        std::vector<PVOID> pages(*capacity);
+        ULONG_PTR found = *capacity;
+        ULONG granularity = 0;
+        const UINT result = GetWriteWatch(WRITE_WATCH_FLAG_RESET, std::bit_cast<void*>(base), bytes,
+                                          pages.data(), &found, &granularity);
+        if (result != ERROR_SUCCESS || granularity == 0)
+        {
+            return false;
+        }
+        pageBytes = granularity;
+        return true;
+    }
+    catch (...)
+    {
+        return false;
+    }
+}
+
 class DescriptorRanges
 {
 public:
@@ -225,6 +276,16 @@ public:
 
     bool Add(DescriptorRange range) noexcept
     {
+        if (range.WriteWatchRequired)
+        {
+            range.WriteWatchAvailable =
+                ResetDescriptorWriteWatch(range.Title, range.TitleBytes, range.WriteWatchGranularity);
+            if (!range.WriteWatchAvailable)
+            {
+                Record("device::CreateDescriptorHeap",
+                       "title descriptor allocation is not write-watch enabled; submission will fail closed");
+            }
+        }
         const std::scoped_lock lock(m_lock);
         if (range.Title == 0 || range.TitleBytes == 0 || range.Increment == 0 || range.State == nullptr ||
             range.TitleBytes > UINT64_MAX - range.Title || range.DesktopBytes > UINT64_MAX - range.Desktop)
@@ -253,6 +314,176 @@ public:
         }
         catch (...)
         {
+            return false;
+        }
+    }
+
+    // Invalidates every descriptor slot touched by a dirty write-watch page.
+    bool ObserveWriteWatch(const void* base, uint64_t size, void* const* pages, uint64_t pageCount,
+                           uint64_t pageBytes) noexcept
+    {
+        if (pageCount == 0)
+        {
+            return true;
+        }
+        if (base == nullptr || pages == nullptr || pageBytes == 0)
+        {
+            return false;
+        }
+
+        const uint64_t watchStart = std::bit_cast<uint64_t>(base);
+        if (size == 0 || size > UINT64_MAX - watchStart)
+        {
+            return false;
+        }
+        const uint64_t watchEnd = watchStart + size;
+
+        std::vector<DescriptorRange> overlapping;
+        try
+        {
+            const std::scoped_lock lock(m_lock);
+            overlapping.reserve(m_ranges.size());
+            for (const DescriptorRange& range : m_ranges)
+            {
+                if (range.WriteWatchRequired && range.State != nullptr &&
+                    watchStart < range.Title + range.TitleBytes && range.Title < watchEnd)
+                {
+                    overlapping.push_back(range);
+                }
+            }
+        }
+        catch (...)
+        {
+            PoisonOverlapping(watchStart, watchEnd);
+            return false;
+        }
+
+        for (const DescriptorRange& range : overlapping)
+        {
+            if (!range.WriteWatchAvailable || range.Increment == 0)
+            {
+                range.State->Poison();
+                return false;
+            }
+
+            const uint64_t rangeEnd = range.Title + range.TitleBytes;
+            for (void* const page : std::span(pages, pageCount))
+            {
+                const uint64_t pageStart = std::bit_cast<uint64_t>(page);
+                if (pageStart > UINT64_MAX - pageBytes)
+                {
+                    range.State->Poison();
+                    return false;
+                }
+                const uint64_t dirtyStart = std::max(pageStart, range.Title);
+                const uint64_t dirtyEnd = std::min(pageStart + pageBytes, rangeEnd);
+                if (dirtyStart >= dirtyEnd)
+                {
+                    continue;
+                }
+
+                const uint64_t relativeStart = dirtyStart - range.Title;
+                const uint64_t relativeEnd = dirtyEnd - range.Title;
+                const uint64_t first = relativeStart / range.Increment;
+                const uint64_t end = relativeEnd / range.Increment +
+                                     (relativeEnd % range.Increment == 0 ? 0 : 1);
+                const uint64_t capacity = range.State->Size();
+                if (first >= capacity)
+                {
+                    continue;
+                }
+                const uint64_t boundedEnd = std::min(end, capacity);
+                const auto startSlot = CheckedDescriptorSlot(first, range.State->Size());
+                const auto slotCount = CheckedDescriptorCount(boundedEnd - first);
+                if (!startSlot || !slotCount || *slotCount == 0 ||
+                    !range.State->InvalidateRange(*startSlot, *slotCount))
+                {
+                    range.State->Poison();
+                    return false;
+                }
+            }
+        }
+        return true;
+    }
+
+    // Polls before preparing a submission lease. Unsupported title allocations fail closed.
+    bool PollWriteWatch(const std::shared_ptr<DescriptorHeapTracker>& heap) noexcept
+    {
+        if (heap == nullptr)
+        {
+            return false;
+        }
+
+        DescriptorRange range{};
+        bool foundRange = false;
+        try
+        {
+            const std::scoped_lock lock(m_lock);
+            for (const DescriptorRange& candidate : m_ranges)
+            {
+                if (candidate.State.get() == heap.get())
+                {
+                    range = candidate;
+                    foundRange = true;
+                    break;
+                }
+            }
+        }
+        catch (...)
+        {
+            heap->Poison();
+            return false;
+        }
+
+        if (!foundRange)
+        {
+            heap->Poison();
+            return false;
+        }
+        if (!range.WriteWatchRequired)
+        {
+            return true;
+        }
+        if (!range.WriteWatchAvailable || range.WriteWatchGranularity == 0 || range.TitleBytes > SIZE_MAX)
+        {
+            return false;
+        }
+
+        const uint64_t pageOffset = range.Title % range.WriteWatchGranularity;
+        if (range.TitleBytes > UINT64_MAX - pageOffset)
+        {
+            heap->Poison();
+            return false;
+        }
+        const uint64_t covered = pageOffset + range.TitleBytes;
+        const uint64_t pageCapacity = covered / range.WriteWatchGranularity +
+                                      (covered % range.WriteWatchGranularity == 0 ? 0 : 1);
+        const auto capacity = CheckedDescriptorCount(pageCapacity);
+        if (!capacity || *capacity == 0)
+        {
+            heap->Poison();
+            return false;
+        }
+
+        try
+        {
+            std::vector<PVOID> pages(*capacity);
+            ULONG_PTR found = *capacity;
+            ULONG pageBytes = 0;
+            const UINT result = GetWriteWatch(WRITE_WATCH_FLAG_RESET, std::bit_cast<void*>(range.Title),
+                                              range.TitleBytes, pages.data(), &found, &pageBytes);
+            if (result != ERROR_SUCCESS || pageBytes == 0 ||
+                !ObserveWriteWatch(std::bit_cast<const void*>(range.Title), range.TitleBytes,
+                                   pages.data(), found, pageBytes))
+            {
+                heap->Poison();
+                return false;
+            }
+            return true;
+        }
+        catch (...)
+        {
+            heap->Poison();
             return false;
         }
     }
@@ -320,6 +551,24 @@ public:
             }
         }
         return {.Handle = handle};
+    }
+
+    void PoisonOverlapping(uint64_t start, uint64_t end) noexcept
+    {
+        try
+        {
+            const std::scoped_lock lock(m_lock);
+            for (const DescriptorRange& range : m_ranges)
+            {
+                if (range.State != nullptr && start < range.Title + range.TitleBytes && range.Title < end)
+                {
+                    range.State->Poison();
+                }
+            }
+        }
+        catch (...) // NOLINT(bugprone-empty-catch): fail-closed fallback after a failed metadata copy.
+        {
+        }
     }
 
 private:
@@ -900,6 +1149,16 @@ std::optional<DescriptorSubmissionLease> ListBindings::PrepareDescriptorLease() 
         {
             return std::nullopt;
         }
+        for (const DescriptorHeapRange& range : ranges)
+        {
+            if (!DescriptorRanges::Instance().PollWriteWatch(range.Heap))
+            {
+                Record("list::PrepareDescriptorLease",
+                       "descriptor title memory is not observable or changed outside tracked write APIs");
+                return std::nullopt;
+            }
+        }
+
         auto lease = DescriptorHeapTracker::AcquireRanges(ranges);
         if (!lease || lease->SlotCount() != expectedGenerations.size())
         {
@@ -2557,7 +2816,8 @@ HRESULT STDMETHODCALLTYPE DeviceCreateFence(const StandIn* self, UINT64 initialV
                                     .Desktop = desktopCpu,
                                     .DesktopBytes = desktopBytes,
                                     .Increment = increment,
-                                    .State = state};
+                                    .State = state,
+                                    .WriteWatchRequired = translated};
         if (!DescriptorRanges::Instance().Add(range))
         {
             state->Close();
@@ -6945,6 +7205,15 @@ template <auto Create>
     return result;
 }
 } // namespace
+
+void ObserveDescriptorWriteWatch(const void* base, uint64_t size, void* const* pages,
+                                 uint64_t pageCount, uint64_t pageBytes) noexcept
+{
+    if (!DescriptorRanges::Instance().ObserveWriteWatch(base, size, pages, pageCount, pageBytes))
+    {
+        Record("XMemGetWriteWatch", "descriptor write-watch notification invalidated or poisoned a tracked heap");
+    }
+}
 
 uint64_t PresentedFrames() noexcept
 {
