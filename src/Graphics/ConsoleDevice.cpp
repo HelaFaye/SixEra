@@ -142,6 +142,33 @@ struct ListCommands
     std::vector<CpuWrite> CpuWrites;
 };
 
+// One internal same-queue fence protects command-recording captures after a
+// title resets or releases its command-list stand-in.
+struct QueueRetirementState
+{
+    ComPtr<ID3D12Fence> Marker;
+    uint64_t NextFenceValue = 1;
+    CommandRecordingRetirement Captures;
+    std::shared_ptr<QueueRetirementState> NextQuarantined;
+};
+
+std::atomic<std::shared_ptr<QueueRetirementState>> g_QuarantinedQueueRetirements;
+
+void PreserveQueueRetirement(std::shared_ptr<QueueRetirementState> state) noexcept
+{
+    if (state == nullptr)
+    {
+        return;
+    }
+    state->Captures.QuarantineAll();
+    auto current = g_QuarantinedQueueRetirements.load(std::memory_order_acquire);
+    do
+    {
+        state->NextQuarantined = current;
+    } while (!g_QuarantinedQueueRetirements.compare_exchange_weak(
+        current, state, std::memory_order_release, std::memory_order_acquire));
+}
+
 // Console descriptor heaps live in the title's memory: the runtime asks the title's allocation routines
 // for them (XALLOC object type 4 in bits 0-13, allocator 128 in bits 16-23: a retail title's routines
 // look up the callbacks it registered for that allocator), and a title can hand back an address it
@@ -418,8 +445,11 @@ struct StandIn
     ComPtr<IUnknown> Inner;
     // Devices: shared budget for all their command-list capture streams.
     std::shared_ptr<CommandRecordingBudget> RecordingBudget;
-    // Lists: ordered capture/flush boundary; retained segments survive until list reset after fence completion.
+    // Lists: ordered capture/flush boundary; queue tickets retain submitted segments through fence completion.
     std::unique_ptr<CommandListRecording> ListRecording;
+    // Queues: serialized Execute/Signal/Wait calls and the internal capture-retirement fence.
+    mutable std::mutex QueueSubmissionMutex;
+    std::shared_ptr<QueueRetirementState> QueueRetirement;
     // Resources: created with D3D12_HEAP_FLAG_ALLOW_DISPLAY (a console back buffer).
     bool Display = false;
     // Lists: the display resource last transitioned for presenting. Queues: the one from the
@@ -467,6 +497,19 @@ struct StandIn
     StandIn& operator=(StandIn&&) = delete;
     ~StandIn()
     {
+        if (Type == Kind::Queue && QueueRetirement != nullptr)
+        {
+            if (QueueRetirement->Marker != nullptr)
+            {
+                QueueRetirement->Captures.RetireCompleted(QueueRetirement->Marker->GetCompletedValue());
+            }
+            if (QueueRetirement->Captures.BatchCount() != 0)
+            {
+                // A queue may disappear while work is still in flight or after a
+                // failed marker. Keep those captures alive for process lifetime.
+                PreserveQueueRetirement(std::move(QueueRetirement));
+            }
+        }
         if (ViewTable)
         {
             UnifiedMemory::Instance().Shaders().RemoveViewTable(*ViewTable);
