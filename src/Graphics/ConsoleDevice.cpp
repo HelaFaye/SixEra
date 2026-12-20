@@ -3528,10 +3528,16 @@ DeviceCopyDescriptors(const StandIn* self, UINT destinationRanges, const D3D12_C
 
         const std::span<const D3D12_CPU_DESCRIPTOR_HANDLE> destinationStartSpan(destinationStarts, destinationRanges);
         const std::span<const D3D12_CPU_DESCRIPTOR_HANDLE> sourceStartSpan(sourceStarts, sourceRanges);
-        const std::span<const UINT> destinationSizeSpan =
-            destinationSizes == nullptr ? std::span<const UINT>{} : std::span<const UINT>(destinationSizes, destinationRanges);
-        const std::span<const UINT> sourceSizeSpan =
-            sourceSizes == nullptr ? std::span<const UINT>{} : std::span<const UINT>(sourceSizes, sourceRanges);
+        std::span<const UINT> destinationSizeSpan;
+        if (destinationSizes != nullptr)
+        {
+            destinationSizeSpan = std::span<const UINT>(destinationSizes, destinationRanges);
+        }
+        std::span<const UINT> sourceSizeSpan;
+        if (sourceSizes != nullptr)
+        {
+            sourceSizeSpan = std::span<const UINT>(sourceSizes, sourceRanges);
+        }
 
         std::vector<D3D12_CPU_DESCRIPTOR_HANDLE> to;
         std::vector<D3D12_CPU_DESCRIPTOR_HANDLE> from;
@@ -3604,9 +3610,11 @@ DeviceCopyDescriptors(const StandIn* self, UINT destinationRanges, const D3D12_C
         bool allTracked = true;
         bool invalidOwnedHandle = false;
 
-        const auto expand = [&](std::span<const D3D12_CPU_DESCRIPTOR_HANDLE> starts,
-                                std::span<const UINT> sizes, bool isDestination,
-                                std::vector<std::optional<DescriptorLocation>>& locations)
+        using DescriptorHandleSpan = std::span<const D3D12_CPU_DESCRIPTOR_HANDLE>;
+        using DescriptorSizeSpan = std::span<const UINT>;
+        using DescriptorLocationList = std::vector<std::optional<DescriptorLocation>>;
+        const auto expand = [&](DescriptorHandleSpan starts, DescriptorSizeSpan sizes, bool isDestination,
+                                DescriptorLocationList& locations)
         {
             auto size = sizes.begin();
             for (const D3D12_CPU_DESCRIPTOR_HANDLE startHandle : starts)
