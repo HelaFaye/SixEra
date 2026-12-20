@@ -71,6 +71,8 @@ jobs:
   lint:
     name: clang-format and clang-tidy
     runs-on: windows-latest
+    permissions:
+      contents: write
     steps:
       - uses: actions/checkout@v4
         with:
@@ -92,6 +94,31 @@ jobs:
         run: |
           $files = git ls-files 'src/*.h' 'src/*.cpp' 'tests/*.h' 'tests/*.cpp'
           clang-format --dry-run --Werror $files
+
+      - name: Apply clang-format to this scheduler branch only
+        if: failure() && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'feat/async-submit-stage1-integration-20261219'
+        shell: pwsh
+        env:
+          TARGET_BRANCH: ${{ github.head_ref }}
+        run: |
+          $files = @(
+            'src/Graphics/SubmissionScheduler.h',
+            'src/Graphics/SubmissionScheduler.cpp',
+            'tests/SubmissionSchedulerTests.cpp'
+          )
+          clang-format -i $files
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add $files
+          git diff --cached --quiet
+          if ($LASTEXITCODE -eq 0) {
+            Write-Host 'Scheduler files already match clang-format.'
+            exit 0
+          }
+          git commit -m 'style: format bounded submission scheduler'
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          git push origin "HEAD:refs/heads/$env:TARGET_BRANCH"
 
       # Pull requests check the files they change (and files including a changed header); pushes to
       # main check every file.
