@@ -132,3 +132,11 @@ These work packages are separate from OpenEra. The OpenEra main policy and sourc
 5. **Only backport changes that independently comply with OpenEra's original `CONTRIBUTING.md`.** Each candidate requires a separate source-admissibility, clean-room, provenance/attribution, regression-test and OpenEra-CI review. GPL compatibility or a passing SixEra workflow does not waive this requirement; keep unproven work SixEra-only or omit it.
 
 The port is incomplete until every VIctory source module, API, command, title-specific switch and test family has a native disposition and supporting evidence.
+
+## Descriptor write-watch evidence — 2026-12-20
+
+Draft SixEra PR #5 is at [`32bf77c5fd64b5e2f551f525527d33463c9f06dd`](https://github.com/HelaFaye/SixEra/commit/32bf77c5fd64b5e2f551f525527d33463c9f06dd), stacked on the PR #3 descriptor record-table head. The native descriptor path now includes mapped API writes/copies, root-signature/table capture, static/volatile descriptor-generation validation, move-only multi-heap leases and write-watch observation for direct writes into translated title descriptor allocations. The write-watch probe is per allocation; pre-submit lease preparation polls/resets each referenced heap; XMem get/reset write-watch shims also notify the tracker. Dirty pages conservatively invalidate all intersecting slots; a dirty write reported against an active lease poisons that heap. Unwatchable translated allocations fail closed.
+
+The observer does not inspect, decode or populate native desktop descriptor bytes. OS page granularity may invalidate neighboring descriptor slots, and write-watch does not prevent CPU writes racing after a poll. Root-signature `DATA_*` resource-data semantics remain unenforced. The lease is not connected to the common queue execute/signal path, so queue/fence attachment, retirement and quarantine remain Engineer 2 work. This is not complete descriptor parity and is not GTA VI runtime qualification.
+
+Exact-head [workflow #50563798306](https://github.com/HelaFaye/SixEra/actions/runs/50563798306) is queued; no green result is claimed until all required jobs pass. No OpenEra backport is implied.
