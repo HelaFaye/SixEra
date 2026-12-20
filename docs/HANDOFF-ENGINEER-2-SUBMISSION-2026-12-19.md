@@ -304,3 +304,18 @@ The provisional adapter snapshots each closed list's retained `CommandRecorder` 
 - PR #5 and Stage 3 both modify `src/Graphics/ConsoleDevice.cpp` on separate branches. Before combining them, agree on a single move-only batch-lease abstraction, the pre-submit validation/error path, queue identity, multi-queue completion semantics, device-removal quarantine and shutdown ownership. Until then, preserve the branches separately.
 - PR #7's scheduler is not connected to this queue adapter; queue-local Present ordering and complete cross-queue coordination remain open.
 - No OpenEra files are changed. Any later OpenEra contribution needs a separate review against the original OpenEra `CONTRIBUTING.md`; neither this branch nor the VIctory-derived Stage 2 recorder is blanket-approved for backport.
+
+
+## Shared submission-batch contract proposal — 2026-12-20
+
+A proposed Engineer 1 / Engineer 2 boundary is recorded in [docs/SUBMISSION-BATCH-LIFETIME-CONTRACT.md](SUBMISSION-BATCH-LIFETIME-CONTRACT.md). This is not yet approved by either owner and does not authorize edits to Engineer 1's descriptor implementation.
+
+The key rule is to acquire each descriptor lease synchronously at queue admission, before scheduler preparation; combine all per-list leases and recorder captures atomically; revalidate the admitted snapshot at the ordered pre-submit seam; and retain the complete batch against each relevant queue's own fence completion. If the same descriptor/resource version is referenced by multiple queues, each queue must retain independently. Any uncertain post-execute path must quarantine ownership beyond queue teardown.
+
+A synthetic multi-queue regression has been added to `tests/CommandRecorderTests.cpp`. It proves only that two independent `CommandRecordingRetirement` instances retain a shared modeled owner until both independent fence values complete. It does not instantiate or validate PR #5's real `DescriptorSubmissionLease`.
+
+### Current verification and blockers
+
+- PR #5 exact-head run [#50593040412](https://github.com/HelaFaye/SixEra/actions/runs/50593040412): MSVC + Core Check/CTest, Clang-CL/CTest and compatibility docs passed; clang-format passed; clang-tidy failed `bugprone-exception-escape` in Engineer 1's `DescriptorSubmissionLease::Merge(DescriptorSubmissionLease&&) noexcept`, because vector growth may throw. Engineer 1 owns the repair; Engineer 2 must not edit that implementation file.
+- Stage 3 proposal/test branch head at the time of this update is `793ad46436601ec2680504d20335e04bdc64e4f2`; no exact-head CI run exists yet. Run all four CI jobs on the exact head before opening a PR or making runtime claims.
+- PR #7 scheduler remains a separately tested primitive, not yet wired into the native queue coordinator. Stage 3 still lacks actual descriptor-lease integration, Execute/Wait/Signal/Present unified sequencing, Windows D3D12 runtime validation and GTA VI title validation.
