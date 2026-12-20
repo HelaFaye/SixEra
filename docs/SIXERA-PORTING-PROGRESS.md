@@ -1,6 +1,6 @@
 # SixEra porting progress
 
-Last updated: 2026-12-19 (root flags, direct-indexing rejection and exact-head CI checkpoint)
+Last updated: 2026-12-20 (active descriptor slot pinning and exact-head CI checkpoint)
 
 ## Mission and architecture
 
@@ -143,61 +143,58 @@ The previous PR #4 head `be642e88e144a2a59ac8452c816088c3bfa8a5f2` produced exac
 
 
 
-## Current scheduler PR #4 verification — 2026-12-19
 
-- PR #4 remains open and draft at branch head `9220821c8a6215aaea37f84764736a0c22a00ff8`, targeting `integration/victory-full-port-20261219`; recorded base SHA `1a6170b34add5c65ccaa0e028c467a1f6682b8e7`.
-- Exact-head API checks for `9220821...` show zero check runs and zero commit statuses. The latest PR #4 changes are documentation-only and do not validate scheduler C++.
+## Current scheduler PR #4 verification — 2026-12-20
+
+- PR #4 remains open and draft at branch head `6d670282d381ae838f7d1e261510f7c0eb226be4`, targeting `integration/victory-full-port-20261219`; recorded base SHA `1a6170b34add5c65ccaa0e028c467a1f6682b8e7`.
+- Exact-head checks on `6d67028...` show zero check runs and zero commit statuses. The latest PR #4 changes are documentation-only and do not validate scheduler C++.
 - Last scheduler workflow with implementation results remains [#50545144978](https://github.com/HelaFaye/SixEra/actions/runs/50545144978) on older `da88a76...`, not compiler-fix `e5d39a6`. MSVC + Core Check, Clang-CL and clang-format failed; compatibility docs passed; tests and clang-tidy were skipped. It reported 114 clang-format 22.1.8 diagnostics.
 - Compiler-fix `e5d39a69463e37a0e0e272227d1af729153fea5e` has no exact-head Windows workflow run. No later formatter/build/test pass establishes scheduler code as clean.
-- Current integration tip is `cca8c81ebcbc89c31fb208a6bd1113273241bbbd`. PR #4 is 45 commits ahead / 11 behind, merge base `1a6170b34add5c65ccaa0e028c467a1f6682b8e7`; GitHub reports `mergeable_state=dirty`. The base-only commits are documentation/policy/handoff updates overlapping this branch's docs; they do not establish scheduler implementation/test results.
-- No merge, rebase, reset, force update or overwrite was performed. Preserve both branches and reconcile shared documentation deliberately.
-- The scheduler remains an isolated bounded-preparation/FIFO-submit primitive. It is not wired into `ConsoleDevice.cpp`; per-list record/replay, descriptor lease attachment, native D3D12 queue/fence adaptation and fence-safe retirement remain unimplemented.
+- Current integration tip: `cca8c81ebcbc89c31fb208a6bd1113273241bbbd`. PR #4 is 46 commits ahead / 11 behind, merge base `1a6170b34add5c65ccaa0e028c467a1f6682b8e7`; GitHub reports `mergeable_state=dirty`. The 11 integration-only commits are docs/policy/handoff updates and do not establish scheduler implementation/test results.
+- No merge, rebase, reset, force update or overwrite was performed. Both implementation branches remain separate.
+- The scheduler remains an isolated bounded-preparation/FIFO-submit primitive. It is not wired into `ConsoleDevice.cpp`; per-list record/replay, descriptor lease attachment, native D3D12 queue/fence adaptation and fence-safe retirement are not implemented.
 
 
-## Integration-base drift — 2026-12-19
+## Integration-base drift — 2026-12-20
 
-- Current integration tip: `cca8c81ebcbc89c31fb208a6bd1113273241bbbd`; scheduler branch at this documentation refresh: `9220821c8a6215aaea37f84764736a0c22a00ff8`.
-- PR #4 is 45 commits ahead / 11 behind integration; merge base `1a6170b34add5c65ccaa0e028c467a1f6682b8e7`.
-- Integration-only commits update docs, policy and engineering handoffs, including the stricter OpenEra backport gate, `ENGINE-INTEGRATION`, both engineer handoffs, plan, progress and parity. They do not establish scheduler implementation/test results.
-- PR #4 remains `mergeable_state=dirty`. No merge, rebase, reset, force update or overwrite was performed. Reconcile shared documentation deliberately before any synchronization.
-- PR #4 remains draft and has no exact-head C++ CI.
+- Current integration tip: `cca8c81ebcbc89c31fb208a6bd1113273241bbbd`; PR #4 head `6d670282d381ae838f7d1e261510f7c0eb226be4` is 46 ahead / 11 behind, merge base `1a6170b34add5c65ccaa0e028c467a1f6682b8e7`.
+- The 11 integration-only commits update documentation, policy and engineering handoffs including the strict OpenEra backport gate and descriptor/queue lifetime contract. No merge/rebase/synchronization of implementation code was performed.
+- PR #4 remains dirty and draft; it has no exact-head C++ CI.
 
 
 ## Engineer 1 descriptor implementation — current interface and exact-head CI
 
-Engineer 1's draft [PR #5](https://github.com/HelaFaye/SixEra/pull/5) is at `69422f52eb9078619127de2faae47d5d862608e2` on `feat/descriptor-mirror-runtime-20261219`, based on PR #3 head `3495633fc40acd235141db044571499626d8696d`. It remains open/draft and mergeable against its own base.
+Engineer 1's draft [PR #5](https://github.com/HelaFaye/SixEra/pull/5) is at `91b4039a70cc3e2a24e237dabbe73681381f0544` on `feat/descriptor-mirror-runtime-20261219`, based on PR #3 head `3495633fc40acd235141db044571499626d8696d`. It remains open/draft and mergeable against its own base.
 
 ### Current implementation coverage
 
 - Native descriptor heap lifetime is tracked, and selected RTV, SRV, UAV, DSV and sampler writes execute native D3D12 operations inside tracker transactions before publishing slot generations/resource references.
-- `CopyDescriptorsSimple` uses `CopyFromWith`; general segmented `DeviceCopyDescriptors` uses `CopyBatchWith`. It validates heap type, source visibility, increment/alignment/bounds, rejects overlap, duplicate destinations and partially tracked copies, locks heaps in stable order, then publishes copied metadata transactionally. `ViewTargets` metadata is propagated only for RTV/DSV copies.
-- Root-signature versions 1.0, 1.1 and 1.2 are parsed into owned layouts. The layouts retain parameter type/visibility, descriptor range type/count/register/space/flags/offset, and `D3D12_ROOT_SIGNATURE_FLAGS`.
-- Graphics/compute command-list state captures root signatures, shader-visible view/sampler heaps and root-table GPU handles. `ResolveGpuHandle` validates heap type, visibility flags, GPU base, increment alignment and usable capacity, then resolves root-table ranges to heap-relative slot ranges.
-- `DescriptorHeapTracker::AcquireRanges` validates all requested ranges, locks unique heaps in stable `shared_ptr::owner_before` order, rechecks closed/poisoned state under those locks and captures slot generations/resource references as one coherent multi-heap snapshot. `ListBindings::PrepareDescriptorLease` builds an optional move-only lease for graphics/compute root-table state.
-- Direct `CBV_SRV_UAV_HEAP_DIRECTLY_INDEXED` and `SAMPLER_HEAP_DIRECTLY_INDEXED` signatures are explicitly rejected during lease preparation until a direct-index lifetime policy exists. A non-null root signature whose layout cannot be parsed/represented is also recorded as unavailable and causes lease preparation to fail closed.
-- `PrepareDescriptorLease` remains preparatory only: it is not invoked from `QueueExecuteCommandLists`; no lease is moved to queue-owned in-flight storage, paired with a fence value or retired on completion.
+- `CopyDescriptorsSimple` uses `CopyFromWith`; general segmented `DeviceCopyDescriptors` uses `CopyBatchWith`. It validates heap type, source visibility, increment/alignment/bounds; rejects overlap, duplicate destinations and partially tracked copies; locks heaps in stable order and publishes copied metadata transactionally. `ViewTargets` metadata propagates only for RTV/DSV copies.
+- Root-signature versions 1.0, 1.1 and 1.2 are parsed into owned layouts, retaining parameter type/visibility, descriptor range type/count/register/space/flags/offset and `D3D12_ROOT_SIGNATURE_FLAGS`. Graphics/compute command-list state captures root signatures, shader-visible view/sampler heaps and root-table GPU handles.
+- `ResolveGpuHandle` validates heap type, required visibility flags, GPU base, increment alignment and usable capacity, then resolves root-table ranges into heap-relative slot ranges. Direct heap-indexing root-signature flags and unparsed non-null signatures fail closed during lease preparation.
+- `DescriptorHeapTracker::AcquireRanges` validates all requested ranges, locks participating heaps in stable `shared_ptr::owner_before` order and captures slot generations/resource references as one coherent snapshot. It pins each unique heap/slot with `ActiveLeases`; writes, invalidation/publication and descriptor-copy destinations reject writes to pinned slots.
+- `DescriptorSubmissionLease::Merge` preserves duplicate pin tokens from independently acquired leases; `Reset` releases each token. The same-slot duplicate-lease merge regression passes in the latest Clang-CL run.
+- Static descriptor ranges now capture initial generations when the root table is recorded and compare them with the coherent pre-submit lease snapshot. Volatile ranges skip the baseline-generation check. Slot pins must remain held through GPU fence completion to enforce the lifetime promise.
+- `ListBindings::PrepareDescriptorLease` builds a move-only lease from the resolved graphics/compute root-table state, but it is still not invoked from `QueueExecuteCommandLists`; no lease is transferred to queue-owned in-flight storage or retired against a fence.
 
 ### Current exact-head CI
 
-- Exact-head run [#50555242433](https://github.com/HelaFaye/SixEra/actions/runs/50555242433) targets `69422f5...` and is in progress:
+- Exact-head run [#50556805587](https://github.com/HelaFaye/SixEra/actions/runs/50556805587) on `91b4039...` completed with overall failure:
   - Compatibility docs: passed.
-  - clang-format: passed.
-  - clang-tidy: running.
-  - MSVC + Core Check: building.
-  - Clang-CL: building.
-  - No exact-head test result is available yet.
-- Superseded run [#50555018145](https://github.com/HelaFaye/SixEra/actions/runs/50555018145) on `150aebe...` was cancelled after the branch advanced. Compatibility docs passed; clang-format failed and skipped clang-tidy; MSVC was still building; Clang-CL build passed but tests were cancelled.
-- Exact-head run [#50554433387](https://github.com/HelaFaye/SixEra/actions/runs/50554433387) on `d9886bf...` completed with overall failure: Clang-CL build and all 342 tests passed; clang-format and compatibility docs passed; MSVC failed C26472 on the checked 64-to-32-bit narrowing at `ConsoleDevice.cpp:285`; clang-tidy failed across `DescriptorHeapTracker.h/.cpp`, `ConsoleDevice.cpp` and `DescriptorHeapTrackerTests.cpp`.
-- Commit `150aebe` introduced `CheckedDescriptorSlot`, root-flag preservation and fail-closed direct-indexed/unparsed-signature handling. Commit `69422f5` refactors the validation state into `RootTableBindingState`; current exact-head CI must confirm the narrowing and clang-tidy fixes.
-- Keep PR #5 draft until MSVC + Core Check, Clang-CL, tests, clang-format, clang-tidy and compatibility docs all pass on one exact SHA.
+  - clang-format: failed on three using-directive lines in `tests/DescriptorHeapTrackerTests.cpp:12–14`; clang-tidy was skipped.
+  - MSVC + Core Check: failed build with six C26446 bounds-safety warnings in `DescriptorHeapTracker.cpp` at lines 63, 73, 75–76, 82 and 91; C2220 promoted them to errors. Replace the flagged `m_pins`/`m_slots` indexed accesses in lease reset with `gsl::at()`.
+  - Clang-CL build: passed; test suite: 342/343 passed. The single failed test was `Descriptor heap tracker advances generations and leases old resource versions`: it expects `heap->Write(2)` to succeed while a lease is alive, but active slot pins correctly reject that write. Update the test to assert write rejection, verify the old generation/resource remains, release the lease, then write successfully and verify generation/resource release.
+- The predecessor [#50556520627](https://github.com/HelaFaye/SixEra/actions/runs/50556520627) on `b654d75...` was cancelled as the branch advanced. Compatibility docs passed; clang-format failed at three locations; MSVC and Clang-CL did not provide completed exact-head results.
+- The earlier `6240cd6...` run [#50555994130](https://github.com/HelaFaye/SixEra/actions/runs/50555994130) passed Clang-CL build/tests, clang-format and compatibility docs, but MSVC failed C26447 in `ConsoleDevice.cpp:337`: `TrackDescriptorWrite` is `noexcept` yet calls mutex-backed `DescriptorRanges::Owner()` outside a catch. That Owner lookup remains a known follow-up; do not forward the handle as external if lookup throws.
+- Keep PR #5 draft until MSVC + Core Check, Clang-CL, tests, clang-format, clang-tidy and compatibility docs pass on one exact SHA.
 
 ### Review hardening and remaining gates
 
-- `DescriptorHeapTracker::ResolveGpuHandle` rejects poisoned heaps but does not yet test `m_closed`. `AcquireRanges` rechecks closed/poisoned state while locks are held, but the resolver itself should also reject a closed heap and have a direct closed-heap test.
-- `PrepareDescriptorLease` currently validates table parameters in both graphics and compute root-signature state. Confirm whether both states must be complete for every command list, even when no draw/dispatch uses one pipeline mode; otherwise track which state is consumed by recorded commands and preflight only that state.
-- `AcquireRanges` uses `SnapshotOne(slot, false)`, so any invalid/untracked slot rejects the entire combined lease. Keep this fail-closed unless a safe policy for unused table entries is established; add mixed-validity and no-partial-lease tests.
-- Descriptor range static/volatile flags are retained but not yet applied to snapshot/update semantics. The opaque mirror descriptor storage/population/versioning path is not implemented.
+- `DescriptorHeapTracker::ResolveGpuHandle` rejects poisoned heaps but does not yet test `m_closed`. `AcquireRanges` rechecks closed/poisoned state under locks, but the resolver itself should also reject a closed heap and have a direct closed-heap test.
+- `PrepareDescriptorLease` validates both graphics and compute root-table state. Confirm whether both modes must be complete for every command list even when no draw/dispatch uses one pipeline mode; otherwise track which table state is consumed by recorded commands.
+- `AcquireRanges` uses `SnapshotOne(slot, false)`, so one invalid/untracked slot rejects the entire table lease. Keep this fail-closed unless safe semantics for unused descriptors are established; add mixed-validity/no-partial-lease tests.
+- Descriptor range static/volatile flags are retained and static descriptor generations are checked at pre-submit. `DATA_VOLATILE`, `DATA_STATIC_WHILE_SET_AT_EXECUTE` and `DATA_STATIC` describe referenced data lifetime and are not yet enforced by a separate resource-data policy.
 - No `DeviceCreateConstantBufferView` shim was found; CBV write coverage remains an audit item.
-- Direct CPU writes into title-owned descriptor heap memory are not yet detected by a write-watch or another proven interception path. API-call hooks alone do not establish coverage.
-- Add parser/root-flag/direct-indexing tests, table binding and rebind invalidation tests, graphics/compute lease validation tests, multi-heap snapshot tests, closed/poisoned heap tests, and Windows native descriptor integration coverage.
-- This remains partial descriptor heap/write/copy, root-table slot-range and lease-preparation work, not complete descriptor mirroring or GPU-safe submission.
+- Opaque mirror descriptor storage/population/versioning and direct CPU title-memory write-watch are not implemented.
+- The lease is not queued yet. Engineer 2 owns preflight, batch merge, queue-owned retention, same-queue fence association, completion retirement and quarantine after uncertain enqueue/signal failure/device removal.
+- This remains partial descriptor heap/write/copy, root-table range resolution, static-generation validation and slot-pin preparation, not complete descriptor mirroring or GPU-safe submission.

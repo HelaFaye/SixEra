@@ -293,3 +293,12 @@ The descriptor API now preserves root-signature flags, rejects directly indexed 
 Your owned source boundary remains `QueueExecuteCommandLists` around `src/Graphics/ConsoleDevice.cpp:6058–6096`, with `QueueExecuteCommandListsConsole` delegating to it around `6100–6105`, and `QueueSignal` around `6108`. Required sequence remains: preflight/merge every list lease before native execution; reserve pending queue retention before enqueue; skip the native batch and CPU-write post-loop if preflight fails; associate retained leases with a successful same-queue fence value; retire only after completion; quarantine after uncertain enqueue plus signal failure/device removal.
 
 Engineer 1 owns descriptor validation/snapshots. Engineer 2 owns queue serialization, retention, same-queue fence association, completion retirement, and failure quarantine. No queue integration is implemented or claimed yet.
+## Descriptor lease pinning update — 91b4039a70cc3e2a24e237dabbe73681381f0544
+
+Engineer 1's current draft [PR #5](https://github.com/HelaFaye/SixEra/pull/5) is at [91b4039a70cc3e2a24e237dabbe73681381f0544](https://github.com/HelaFaye/SixEra/commit/91b4039a70cc3e2a24e237dabbe73681381f0544). Exact-head [workflow #50556805587](https://github.com/HelaFaye/SixEra/actions/runs/50556805587) completed failed: compatibility docs passed; clang-format failed at three test imports; MSVC failed six C26446 bounds warnings in `DescriptorSubmissionLease::Reset`; Clang-CL build passed but the suite failed one stale test that still expects a write to succeed while a lease pins the slot.
+
+The descriptor lease now increments per-slot ActiveLeases; descriptor writes, invalidation and copy destinations are rejected while pinned. Root-table static descriptor generations are captured at table-record time and revalidated before lease creation. Duplicate pin tokens are preserved through lease merging and reset once per acquisition.
+
+The queue handoff is unchanged: preflight each list's descriptor lease before native ExecuteCommandLists; merge all list leases; reserve queue pending-retention capacity; skip the native batch and post-submit CPU-write loop on preflight failure; retain the merged lease pending after execute; associate it with the next successful same-queue fence value; retire only after completion; quarantine after a possibly-enqueued signal failure/device removal.
+
+Current PR #5 does not invoke `PrepareDescriptorLease` from the queue wrapper. Engineer 2 still owns that integration. Do not treat scheduler callback completion as GPU completion.

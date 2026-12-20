@@ -155,3 +155,15 @@ The descriptor side preserves root-signature flags, rejects directly indexed roo
 Engineer 2 owns the existing common QueueExecuteCommandLists pre-submit and QueueSignal fence path: preflight and merge before native execute, reserve retention before native execution, attach to same-queue fence values, retire after completion, and quarantine on uncertainty. No queue changes have been made yet.
 
 Remaining descriptor work: enforce range volatility semantics, populate opaque mirror descriptor bytes/versioning, observe direct title-memory writes, and add runtime integration tests. Direct heap indexing stays disabled until its lifetime policy is proven.
+
+## Descriptor lease and pinning checkpoint — 91b4039a70cc3e2a24e237dabbe73681381f0544
+
+PR #5 current head [91b4039a70cc3e2a24e237dabbe73681381f0544](https://github.com/HelaFaye/SixEra/commit/91b4039a70cc3e2a24e237dabbe73681381f0544); exact-head [workflow #50556805587](https://github.com/HelaFaye/SixEra/actions/runs/50556805587) failed: compatibility docs passed; clang-format failed on test imports; MSVC failed C26446 bounds warnings; Clang-CL built but one of 343 tests failed because the old generation test writes to a pinned slot.
+
+The descriptor side now captures root-signature 1.0/1.1/1.2 range flags and flags, builds coherent multi-heap leases, checks static descriptor generations at pre-submit, and pins every acquired heap/slot. Writes, invalidation/publication and copy destinations reject pinned slots. Duplicate pin tokens are preserved through lease merge and released independently.
+
+The failing old test is stale under the new invariant: writes must be rejected while a lease pins the slot; after releasing the lease, a write can proceed and publish a newer generation. The current MSVC C26446 diagnostics are unchecked indexing in `DescriptorSubmissionLease::Reset`; use `gsl::at()`.
+
+Engineer 2 still owns the common `QueueExecuteCommandLists`/`QueueSignal` adapter. The descriptor lease is not yet invoked by queue submission or retained to fence completion. Static pins must remain alive until the matching queue fence completes; a failed signal after possible enqueue requires quarantine.
+
+Remaining descriptor work: finish current compiler/format/test fixes, reject closed heaps in `ResolveGpuHandle`, enforce separate `DATA_*` resource-data semantics, add CBV interception, implement opaque mirror descriptor storage/versioning and direct title-memory write-watch, and add Windows root-layout/static-generation integration tests.

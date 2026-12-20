@@ -118,10 +118,12 @@ Source-side CI diagnosis for Belobug PR #9 is assigned to Engineer 2 but is a se
 
 
 
-## Current submission / descriptor integration status — 2026-12-19
 
-- Engineer 2 scheduler PR #4 is draft at `9220821c8a6215aaea37f84764736a0c22a00ff8`, has no exact-head CI, and is 45 ahead / 11 behind integration tip `cca8c81ebcbc89c31fb208a6bd1113273241bbbd` (merge base `1a6170b34add5c65ccaa0e028c467a1f6682b8e7`). Keep the two implementation branches separate; shared docs are reconciled in this refresh, but the PR remains dirty.
-- Engineer 1 descriptor PR #5 is draft at `69422f52eb9078619127de2faae47d5d862608e2`. It preserves root-signature flags, rejects direct heap-indexing modes/unparsed signatures, and prepares coherent multi-heap leases from root-table ranges.
-- Exact-head run [#50555242433](https://github.com/HelaFaye/SixEra/actions/runs/50555242433) is in progress: compatibility docs and clang-format passed; clang-tidy is running; MSVC and Clang-CL builds are running. No exact-head test result yet.
-- `PrepareDescriptorLease()` is not called from queue submission; queue-owned lease retention/fence retirement/quarantine remain Engineer 2's unfinished integration. Descriptor-range volatility enforcement, opaque mirror population/versioning, direct title-memory write-watch, CBV interception and Windows runtime tests remain open.
-- Keep both PRs draft until exact-head CI passes and the queue/descriptor ownership contract is implemented and tested.
+## Current submission / descriptor integration status — 2026-12-20
+
+- Engineer 2 scheduler PR #4 is draft at `6d670282d381ae838f7d1e261510f7c0eb226be4`, has no exact-head C++ checks, and is 46 ahead / 11 behind integration tip `cca8c81ebcbc89c31fb208a6bd1113273241bbbd` (merge base `1a6170b34add5c65ccaa0e028c467a1f6682b8e7`). Keep the implementation branches separate; PR #4 remains dirty.
+- Engineer 1 descriptor PR #5 is draft at `91b4039a70cc3e2a24e237dabbe73681381f0544`. It adds root-signature flags and static descriptor generation checking, plus active per-slot lease pins that block writes/copies while held.
+- Exact-head run [#50556805587](https://github.com/HelaFaye/SixEra/actions/runs/50556805587) failed: compatibility docs passed; clang-format failed on three test import lines; MSVC failed C26446 bounds warnings in `DescriptorHeapTracker.cpp`; Clang-CL build passed but one of 343 tests failed because an older test expected a write while a slot was leased.
+- Update that test for the new pin invariant and replace unchecked pin/slot indexing with `gsl::at()`. `TrackDescriptorWrite` still has a known C26447 risk at the mutex-backed `Owner()` call inside a `noexcept` function.
+- `PrepareDescriptorLease()` is not called from queue submission; pending queue retention, same-queue fence association, completion retirement and failed-signal/device-removal quarantine remain Engineer 2's unfinished integration. `DATA_*` resource-data semantics, CBV writes, opaque mirror population/versioning and direct title-memory write-watch remain open.
+- Keep both PRs draft until exact-head CI passes and the descriptor/queue lifetime contract is implemented and tested.

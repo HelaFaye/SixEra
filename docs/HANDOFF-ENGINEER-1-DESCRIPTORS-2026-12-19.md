@@ -201,3 +201,11 @@ Next:
 5. Keep direct heap indexing disabled until a sound per-heap lifetime and queue-retirement policy exists.
 
 Engineer 2 owns QueueExecuteCommandLists/QueueSignal lease attachment and retirement. No queue integration or runtime/title claim is complete.
+
+### Current descriptor checkpoint — 91b4039a70cc3e2a24e237dabbe73681381f0544
+
+PR #5 is at [91b4039a70cc3e2a24e237dabbe73681381f0544](https://github.com/HelaFaye/SixEra/commit/91b4039a70cc3e2a24e237dabbe73681381f0544); exact-head [workflow #50556805587](https://github.com/HelaFaye/SixEra/actions/runs/50556805587) failed. Compatibility docs passed; clang-format failed at test include ordering; MSVC failed C26446 in `DescriptorSubmissionLease::Reset`; Clang-CL build passed but one test still expects a write to succeed while the slot is pinned.
+
+Active slot pins now block writes, invalidation and copy destinations while a move-only lease exists. Duplicate pin tokens from multiple leases are preserved by merge and released independently. Update the older generation/resource test to expect writes to be rejected until lease reset, then verify generation advancement and resource release.
+
+Next: use `gsl::at()` for the six MSVC bounds-check findings, format the new `DescriptorCopySlot` using-directive, guard `DescriptorRanges::Owner()` inside `TrackDescriptorWrite`'s `noexcept` boundary, finish `DATA_*` resource-data semantics, and add closed-heap/static-generation/lease integration tests. Queue submission/fence integration remains Engineer 2's scope. No full descriptor parity or GPU runtime claim.
