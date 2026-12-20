@@ -1215,7 +1215,7 @@ struct DescriptorWriteContext
     size_t ResourceCount = 0;
 };
 
-void ExecuteDescriptorWrite(void* opaque) noexcept
+void ExecuteDescriptorWrite(void* opaque)
 {
     auto* const write = static_cast<DescriptorWriteContext*>(opaque);
     if (write == nullptr || write->Device == nullptr)

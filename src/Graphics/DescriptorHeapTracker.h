@@ -17,7 +17,7 @@
 namespace OpenEra::Graphics
 {
 using DescriptorResourceRef = std::shared_ptr<const void>;
-using DescriptorNativeWrite = void (*)(void*) noexcept;
+using DescriptorNativeWrite = void (*)(void*);
 
 struct DescriptorHeapInfo
 {
