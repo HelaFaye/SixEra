@@ -4085,8 +4085,22 @@ ListSetComputeRootDescriptorTable(const StandIn* self, UINT index, D3D12_GPU_DES
 // queue slot 17: Wait (desktop 15). Observed as (fence stand-in, 1) in the GPU wait check.
 [[gsl::suppress("f.6")]] HRESULT STDMETHODCALLTYPE QueueWait(const StandIn* self, void* fence, UINT64 value) noexcept
 {
+    if (self == nullptr)
+    {
+        return E_POINTER;
+    }
+    const std::scoped_lock submissionLock(self->QueueSubmissionMutex);
     auto* const queue = InnerAs<ID3D12CommandQueue>(self);
-    return queue == nullptr ? E_NOTIMPL : queue->Wait(Unwrap<ID3D12Fence>(fence), value);
+    if (queue == nullptr)
+    {
+        return E_NOTIMPL;
+    }
+    const HRESULT result = queue->Wait(Unwrap<ID3D12Fence>(fence), value);
+    if (self->QueueRetirement != nullptr)
+    {
+        self->QueueRetirement->Captures.RetireCompleted(self->QueueRetirement->Marker->GetCompletedValue());
+    }
+    return result;
 }
 
 // queue slot 19: GetClockCalibration (desktop 17). Observed as (&gpu, &cpu) in the clock check.
@@ -5373,6 +5387,11 @@ bool EnsureQueueRetirement(StandIn& self, ID3D12CommandQueue& queue) noexcept
 // queue slot 16: Signal (desktop 14). Observed as (fence stand-in, value) after each frame.
 [[gsl::suppress("f.6")]] HRESULT STDMETHODCALLTYPE QueueSignal(const StandIn* self, void* fence, UINT64 value) noexcept
 {
+    if (self == nullptr)
+    {
+        return E_POINTER;
+    }
+    const std::scoped_lock submissionLock(self->QueueSubmissionMutex);
     auto* const queue = InnerAs<ID3D12CommandQueue>(self);
     if (queue == nullptr)
     {
@@ -5391,6 +5410,10 @@ bool EnsureQueueRetirement(StandIn& self, ID3D12CommandQueue& queue) noexcept
         {
             desktop->SetEventOnCompletion(value, standIn->Mirror->Event);
         }
+    }
+    if (self->QueueRetirement != nullptr)
+    {
+        self->QueueRetirement->Captures.RetireCompleted(self->QueueRetirement->Marker->GetCompletedValue());
     }
     return result;
 }
