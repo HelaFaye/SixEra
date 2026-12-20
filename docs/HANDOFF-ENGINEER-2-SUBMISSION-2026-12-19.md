@@ -164,3 +164,23 @@ Engineer 2's integration boundary remains:
 - If native execution may have happened but the signal fails, or device removal makes completion uncertain, quarantine the lease until teardown proves it safe to release.
 
 The common wrapper is `QueueExecuteCommandLists`; `QueueExecuteCommandListsConsole` delegates to it and must not duplicate the work. No queue/fence integration has been committed. Engineer 1 still owns `DATA_*` resource-data semantics, opaque mirror population/versioning and title-memory write observation.
+
+## Direct title descriptor write-watch update — 32bf77c5fd64b5e2f551f525527d33463c9f06dd
+
+Current source: draft [SixEra PR #5](https://github.com/HelaFaye/SixEra/pull/5), head [`32bf77c5fd64b5e2f551f525527d33463c9f06dd`](https://github.com/HelaFaye/SixEra/commit/32bf77c5fd64b5e2f551f525527d33463c9f06dd), stacked on PR #3. Native heap tracking covers mapped API descriptor writes/copies, root-signature 1.0/1.1/1.2 parsing, graphics/compute table binding, static/volatile descriptor generations and move-only multi-heap leases.
+
+Translated title descriptor allocations are probed for Windows write-watch when registered. `ListBindings::PrepareDescriptorLease()` polls/resets the tracked allocation before taking a lease; `XMemGetWriteWatch` and `XMemResetWriteWatch` also report dirty pages. Dirty OS pages invalidate intersecting descriptor slots; if any slot is pinned by a lease, invalidation poisons the heap. Unwatchable translated allocations fail closed.
+
+Limitations: write-watch detects and invalidates but does not decode/populate opaque desktop descriptor bytes; OS page granularity may invalidate adjacent slots; it cannot prevent a raw CPU write racing after poll. Root-signature `DATA_*` resource-data promises remain open. The queue execute/signal wrappers have not yet been connected to call/retain the prepared leases. Exact-head [workflow #50563798306](https://github.com/HelaFaye/SixEra/actions/runs/50563798306) is queued; no green CI or live title/GPU validation is claimed.
+
+### E2 next steps — queue and fence integration
+
+- Inspect each submitted command-list stand-in and call `ListBindings::PrepareDescriptorLease()` before native execution. That method now also polls write-watch for the bound translated descriptor heaps.
+- Merge prepared per-list leases into one batch lease before `ExecuteCommandLists`. If prepare or merge fails, do not execute native lists and do not run the post-execute CPU-write mirror loop.
+- Reserve per-queue retention capacity before native execution. `ExecuteCommandLists` returns void and does not establish completion.
+- Attach the batch lease to a successful same-queue fence completion marker; serialize execute/signal bookkeeping per queue.
+- Retain independently for every queue that may reference a descriptor version. Retire only when all relevant completion values pass.
+- Quarantine leases if native execution may have happened but signaling fails, or device removal leaves completion uncertain.
+- The common `QueueExecuteCommandLists` is the one insertion point; `QueueExecuteCommandListsConsole` delegates to it and must not duplicate the work.
+
+Write-watch is conservative invalidation, not native mirror population or a write-protection barrier; it cannot stop raw title writes after polling. Coordinate with E1 before claiming descriptor-byte mirror semantics.
