@@ -19,10 +19,18 @@ TEST_CASE("Command recorder seals and replays owned commands in call order", "[g
 
     CHECK(recorder.Record([&replayed] { replayed.push_back(1); }, 0) == CommandRecorder::RecordResult::Recorded);
 
+    struct RecordCopied
+    {
+        std::vector<int>& Replayed;
+        std::vector<uint32_t> Values;
+
+        void operator()() const { Replayed.push_back(static_cast<int>(Values.at(1))); }
+    };
+
     std::array<uint32_t, 3> source{7, 11, 13};
     std::vector<uint32_t> copied(source.begin(), source.end());
     const size_t copiedBytes = copied.capacity() * sizeof(uint32_t);
-    const auto recordCopied = [&replayed, values = std::move(copied)] { replayed.push_back(static_cast<int>(values.at(1))); };
+    RecordCopied recordCopied{replayed, std::move(copied)};
     CHECK(recorder.Record(std::move(recordCopied), copiedBytes) == CommandRecorder::RecordResult::Recorded);
 
     source.fill(99);
@@ -87,6 +95,14 @@ TEST_CASE("Command recorder retains captured owners until stream release", "[gra
         int& Destroyed;
     };
 
+    struct RetainOwner
+    {
+        std::shared_ptr<Lifetime> Owner;
+        bool* Replayed;
+
+        void operator()() const { *Replayed = Owner != nullptr; }
+    };
+
     int destroyed = 0;
     std::weak_ptr<Lifetime> weak;
     {
@@ -95,7 +111,7 @@ TEST_CASE("Command recorder retains captured owners until stream release", "[gra
         auto budget = std::make_shared<CommandRecordingBudget>(1024);
         CommandRecorder recorder(budget);
         bool replayRetainedOwner = false;
-        const auto retainOwner = [owner = std::move(owner), &replayRetainedOwner] { replayRetainedOwner = owner != nullptr; };
+        RetainOwner retainOwner{std::move(owner), &replayRetainedOwner};
         REQUIRE(recorder.Record(std::move(retainOwner), 0) == CommandRecorder::RecordResult::Recorded);
         REQUIRE(recorder.Seal());
         CHECK(weak.lock() != nullptr);
