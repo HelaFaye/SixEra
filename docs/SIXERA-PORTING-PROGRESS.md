@@ -326,3 +326,21 @@ This is the authoritative scheduler checkpoint. Earlier Engineer 2 entries below
 - Added synthetic tests for FIFO replay, call-time array-copy behavior, shared-budget exhaustion/release, captured-object lifetime, fail-closed behavior, and empty streams. The design is recorded in `docs/COMMAND-RECORDING-DESIGN.md`.
 - Stage 2A is a recorder primitive only. It is not attached to `ListStandIn`/ `ListCommands`, does not change a `ConsoleDevice.cpp` shim, does not replay D3D12 commands, and is not connected to `SubmissionScheduler`. Do not describe it as native asynchronous recording.
 - Next Stage 2B: attach a recorder to each list with a queue-shared budget, map the command-list vtable methods to owned captures and replay, and preserve all current bookkeeping. Do not defer only a subset of methods while others execute immediately, because that would reorder commands. Stage 2B must explicitly handle allocator association and reset constraints; Stage 3 will connect replay preparation to queue scheduling and fence retirement.
+
+
+## Engineer 2 — provisional Stage 3 queue capture-retirement branch (2026-12-20)
+
+This checkpoint supersedes the earlier plan that described Stage 3 queue/fence retirement as not yet started. It does **not** mark the stage complete.
+
+- Separate child branch: `feat/queue-fence-retirement-stage3-20261220`, created from Stage 2B PR #9's exact-green head `b7f8b5e616c033c28c3beffe456264f5fa420219`. Current branch head at this update: `137aa3e175e0596a9701c255de94fee0eb900103`.
+- PR #9 remains the Stage 2B review: current head `b7f8b5e616c033c28c3beffe456264f5fa420219`, exact-head workflow [#50592155702](https://github.com/HelaFaye/SixEra/actions/runs/50592155702) passed all four jobs (MSVC + Core Check/CTest, Clang-CL/CTest, clang-format/clang-tidy, compatibility docs). PR #9 remains draft and is not merged.
+- Stage 3 adds `CommandRecordingRetirement`: reserve the retirement entry before queue submission; after `ExecuteCommandLists`, mark the ticket submitted immediately; signal an internal fence on the same queue; retain the submitted `CommandRecorder` segments until that fence completes. An abandoned pre-submit ticket may release its captures; an abandoned post-submit ticket is quarantined. Failed internal signaling, the D3D12 device-removed sentinel, and queue teardown with incomplete entries fail closed.
+- The list wrapper now distinguishes successful native `Reset` from GPU completion: `ResetAfterNativeReset()` starts the next CPU recording epoch, while the queue ticket independently retains copies of previously submitted segments.
+- Synthetic tests cover capture survival across list reset, retirement only after the matching fence value, safe pre-submit cancellation, quarantine after possible submission, and device-removal quarantine.
+
+**Ownership and integration limits**
+- This increment retains only command-recorder segments. It does **not** prepare, merge, retain or retire Engineer 1's `DescriptorSubmissionLease` from PR #5.
+- It is not wired through PR #7's `SubmissionScheduler`; the native wrapper still submits synchronously. Queue-local Present ordering, cross-queue dependencies and a unified resource/descriptor retirement record are not yet implemented.
+- Engineer 1 continues to own descriptor heap/table validation, snapshot/version semantics and the opaque move-only descriptor lease. Engineer 2 owns the queue submission boundary, queue-local fence marker, retirement and quarantine. Do not merge PR #5's `ConsoleDevice.cpp` changes with this branch until the two sides agree on a common batch lease type, failure contract and all-queue completion model. The branches currently modify the same source file independently.
+- Stage 3 remains on its own SixEra branch, has no PR yet, and has no exact-head CI run. The tests are authored but not executed in CI. Do not claim native D3D12 integration, GPU lifetime qualification, performance, title compatibility or completion of Stage 3.
+- No OpenEra file or branch was changed. This implementation remains SixEra-only pending a separate file-level review against OpenEra's original clean-room policy. Its current dependency on the VIctory-derived Stage 2 recorder is not a blanket backport authorization.
