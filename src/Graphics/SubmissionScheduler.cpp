@@ -86,9 +86,9 @@ struct SubmissionScheduler::Impl
             m_workers.reserve(m_options.WorkerCount);
             for (size_t i = 0; i < m_options.WorkerCount; ++i)
             {
-                m_workers.emplace_back([this] { WorkerLoop(); });
+                m_workers.emplace_back([this]() noexcept { WorkerLoop(); });
             }
-            m_submitter = std::thread([this] { SubmitLoop(); });
+            m_submitter = std::thread([this]() noexcept { SubmitLoop(); });
         }
         catch (...)
         {
