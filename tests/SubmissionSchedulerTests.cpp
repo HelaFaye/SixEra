@@ -315,3 +315,64 @@ TEST_CASE("Submission scheduler drain submits every accepted operation", "[graph
     CHECK(order == std::vector<uint64_t>{0, 1, 2, 3, 4, 5, 6, 7});
     CHECK(scheduler.Wait(1000) == SubmissionScheduler::WaitResult::UnknownTicket);
 }
+
+
+TEST_CASE("Submission scheduler drains an empty queue and shutdown is idempotent", "[graphics][submission]")
+{
+    SubmissionScheduler scheduler(TestOptions(2, 4, 64));
+
+    scheduler.Shutdown(SubmissionScheduler::ShutdownMode::Drain);
+    scheduler.Shutdown(SubmissionScheduler::ShutdownMode::Drain);
+
+    CHECK(scheduler.Wait(0) == SubmissionScheduler::WaitResult::UnknownTicket);
+    CHECK_FALSE(scheduler.Enqueue(1, [](std::stop_token) { return EmptySubmission(); }));
+    CHECK(scheduler.Failure() == nullptr);
+}
+
+TEST_CASE("Submission scheduler cancels prepared work that is waiting behind an earlier sequence",
+          "[graphics][submission]")
+{
+    SubmissionScheduler scheduler(TestOptions(2, 3, 64));
+    std::promise<void> firstStarted;
+    const auto firstStartedFuture = firstStarted.get_future();
+    std::promise<void> releaseFirst;
+    const auto releaseFirstFuture = releaseFirst.get_future().share();
+    std::promise<void> secondPrepared;
+    const auto secondPreparedFuture = secondPrepared.get_future();
+    std::atomic<uint32_t> cancelled = 0;
+    std::atomic<uint32_t> submitted = 0;
+
+    const auto first = scheduler.Enqueue(
+        8, [&](std::stop_token)
+        {
+            firstStarted.set_value();
+            releaseFirstFuture.wait();
+            SubmissionScheduler::PreparedSubmission submission;
+            submission.Submit = [&] { ++submitted; };
+            submission.Cancel = [&] { ++cancelled; };
+            return submission;
+        });
+    REQUIRE(first);
+    REQUIRE(firstStartedFuture.wait_for(2s) == std::future_status::ready);
+
+    const auto second = scheduler.Enqueue(
+        8, [&](std::stop_token)
+        {
+            secondPrepared.set_value();
+            SubmissionScheduler::PreparedSubmission submission;
+            submission.Submit = [&] { ++submitted; };
+            submission.Cancel = [&] { ++cancelled; };
+            return submission;
+        });
+    REQUIRE(second);
+    REQUIRE(secondPreparedFuture.wait_for(2s) == std::future_status::ready);
+
+    std::thread shutdown([&] { scheduler.Shutdown(SubmissionScheduler::ShutdownMode::CancelPending); });
+    releaseFirst.set_value();
+    shutdown.join();
+
+    CHECK(scheduler.Wait(*first) == SubmissionScheduler::WaitResult::Cancelled);
+    CHECK(scheduler.Wait(*second) == SubmissionScheduler::WaitResult::Cancelled);
+    CHECK(cancelled.load() == 2);
+    CHECK(submitted.load() == 0);
+}
