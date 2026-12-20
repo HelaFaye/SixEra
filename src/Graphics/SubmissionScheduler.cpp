@@ -370,7 +370,7 @@ public:
         }
     }
 
-    void Fail(Ready& current, const std::exception_ptr& error) noexcept
+    void Fail(const Ready& current, const std::exception_ptr& error) noexcept
     {
         {
             const std::scoped_lock lock(m_mutex);
