@@ -304,3 +304,10 @@ The existing descriptor write-watch remains page-granular invalidation, not a wr
 OpenEra [PR #25](https://github.com/HelaFaye/OpenEra/pull/25) remains a documentation-only draft on `b4581efed2d709c7cf232f7f0966ca8b1525ef50`. Its exact-head [workflow #50536708366](https://github.com/HelaFaye/OpenEra/actions/runs/50536708366) passed all four required gates: MSVC + Core Check/CTest, Clang-CL/CTest, clang-format/clang-tidy and compatibility docs. Its original `CONTRIBUTING.md` remains unchanged and authoritative.
 
 No PR #5 descriptor implementation is eligible for direct OpenEra backport: the tracker primitives derive from the private VIctory source handoff, and GPL compatibility alone does not satisfy OpenEra's independent clean-room provenance rule. Keep this implementation SixEra-only unless a separate OpenEra implementation can be justified from public D3D12 documentation or eligible OpenEra observations without copying/translating undocumented mappings.
+
+
+## Native descriptor callback follow-up — 2026-12-19
+
+PR #5 advanced to [`7cb83185e229577c449162af3f5794beba215810`](https://github.com/HelaFaye/SixEra/commit/7cb83185e229577c449162af3f5794beba215810). In addition to the tracked-heap callback checks recorded above, the untracked-handle fallback now checks the callback's explicit success result and records a failed/missing callback or context rather than silently treating a no-op as a native descriptor write.
+
+The only visible active CI run at inspection was [#50590261816](https://github.com/HelaFaye/SixEra/actions/runs/50590261816), which targets the predecessor `6a9c89ad3a22b68e8e78898298569cffb7dc68f3`, not this latest commit. MSVC was building on that predecessor; the other jobs were queued. No exact-head workflow for `7cb83185...` was visible yet. Do not use the predecessor's eventual result as proof for the latest commit; require a new exact-head run before marking PR #5 green.
