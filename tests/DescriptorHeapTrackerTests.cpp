@@ -89,10 +89,12 @@ TEST_CASE("Descriptor heap tracker pins descriptor generations until a submissio
     const uint64_t oldGeneration = lease->Slots().front().Generation;
 
     CHECK_FALSE(heap->Write(2));
-    const auto pinned = heap->SnapshotRange(2, 1);
-    REQUIRE(pinned);
-    CHECK(pinned->front().Generation == oldGeneration);
-    REQUIRE(pinned->front().Resources.size() == 1);
+    {
+        const auto pinned = heap->SnapshotRange(2, 1);
+        REQUIRE(pinned);
+        CHECK(pinned->front().Generation == oldGeneration);
+        REQUIRE(pinned->front().Resources.size() == 1);
+    }
 
     resource.reset();
     CHECK_FALSE(weak.expired());
