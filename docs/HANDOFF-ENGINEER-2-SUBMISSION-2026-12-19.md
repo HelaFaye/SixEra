@@ -150,3 +150,20 @@ Your owned source boundary remains unchanged:
 Required sequence remains preflight all list leases and merge them before native execution; reserve queue retention before executing; skip the native batch and post-submit CPU-write loop if preparation fails; after execute retain the lease pending; attach pending leases to the next successful same-queue fence value; retire only after completion; quarantine after failed signal/device removal. Serialize execute/signal bookkeeping per queue and retain independently for every queue. ExecuteCommandLists returns void, so it is not a completion signal.
 
 Directly indexed heap signatures are rejected on the descriptor side until a safe retention policy is available. Engineer 2 must not assume direct heap indexing is covered by the current lease.
+
+
+## Current Engineer 2 implementation checkpoint — Stage 1 on PR #7 (2026-12-19)
+
+The current review branch is [PR #7](https://github.com/HelaFaye/SixEra/pull/7), `feat/async-submit-stage1-integration-20261219`. It was created from integration head `cca8c81ebcbc89c31fb208a6bd1113273241bbbd`; integration has since advanced one docs-only commit to `1c4bb5c9bc3d035dd047fadbdfee55e3caa66f72`, and GitHub reports the PR mergeable. The older PR #4 branch is intentionally preserved unchanged because it diverged and became dirty; no history rewrite or force operation was used.
+
+The new branch carries only the isolated Stage 1 scheduler primitive, its synthetic tests, CMake registration and the design document. It does not change `ConsoleDevice.cpp`, command-list/allocator wrappers, queue/fence wrappers or Engineer 1 descriptor files. It is an integration-based continuation of the existing scheduler work, not a duplicate full implementation.
+
+The primitive's per-instance contract is one ordered submit lane with bounded preparation workers and bounded outstanding-batch/byte accounting. Use one instance for every operation on a given native D3D12 queue: Execute, Wait, Signal and queue-local Present must share admission sequence. Cross-queue dependencies remain explicit D3D12 fence dependencies. The `BeforeSubmit` callback is an injected pre-submit seam, not yet connected to `ListBindings::PrepareDescriptorLease()`.
+
+The tests cover FIFO submission after out-of-order preparation, count and byte backpressure, active/queued/prepared cancellation, preparation and pre-submit failures, empty Drain, idempotent shutdown and Drain of accepted work. Exact-head Windows CI for PR #7 is pending.
+
+Important limits: `Wait()` reports CPU-side callback disposition only. It does not imply GPU completion. No title command recorder, D3D12 adapter, queue/fence marker association, resource retirement, or device-removal quarantine is implemented here. Once the adapter can have enqueued a batch, uncertain fence-signal failure must quarantine its leases/resources and must not route them through a cancellation callback that releases references.
+
+### Alternate VIctory source CI status
+
+Public-runner source validation is staged in SixEra PR #6. The workflow has started on Windows and resolved the pinned gitlink. Latest run [#50558014440](https://github.com/HelaFaye/SixEra/actions/runs/50558014440) failed at the credential preflight; private source checkout, pinned Rust toolchain and all five source gates were skipped. Configure SixEra Actions secret `VICTORY_SOURCE_READ_TOKEN` as a fine-grained token restricted to `HelaFaye/Belobug-HUD-Audit-Handoff` with Contents: Read, then rerun the failed job. Do not post the token into chat or commit it. Belobug PR #9 remains draft; no Rust source defect has yet been established.
