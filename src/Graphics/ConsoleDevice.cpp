@@ -161,22 +161,31 @@ void RetireCompletedQueueCaptures(QueueRetirementState& state) noexcept
     static_cast<void>(retiredCount);
 }
 
-std::atomic<std::shared_ptr<QueueRetirementState>> g_QuarantinedQueueRetirements;
+struct QueueRetirementQuarantineRegistry
+{
+    std::atomic<std::shared_ptr<QueueRetirementState>> Head;
+};
 
-void PreserveQueueRetirement(std::shared_ptr<QueueRetirementState> state) noexcept
+QueueRetirementQuarantineRegistry& QuarantineRegistry() noexcept
+{
+    static QueueRetirementQuarantineRegistry registry;
+    return registry;
+}
+
+void PreserveQueueRetirement(const std::shared_ptr<QueueRetirementState>& state) noexcept
 {
     if (state == nullptr)
     {
         return;
     }
     state->Captures.QuarantineAll();
-    auto current = g_QuarantinedQueueRetirements.load(std::memory_order_acquire);
-    constexpr auto successOrder = std::memory_order_acq_rel;
-    constexpr auto failureOrder = std::memory_order_acquire;
+    auto current = QuarantineRegistry().Head.load(std::memory_order_acquire);
+    constexpr auto SuccessOrder = std::memory_order_acq_rel;
+    constexpr auto FailureOrder = std::memory_order_acquire;
     for (;;)
     {
         state->NextQuarantined = current;
-        if (g_QuarantinedQueueRetirements.compare_exchange_weak(current, state, successOrder, failureOrder))
+        if (QuarantineRegistry().Head.compare_exchange_weak(current, state, SuccessOrder, FailureOrder))
         {
             break;
         }
@@ -518,7 +527,7 @@ struct StandIn
             {
                 // A queue may disappear while work is still in flight or after a
                 // failed marker. Keep those captures alive for process lifetime.
-                PreserveQueueRetirement(std::move(QueueRetirement));
+                PreserveQueueRetirement(QueueRetirement);
             }
         }
         if (ViewTable)

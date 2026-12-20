@@ -280,8 +280,11 @@ public:
     };
 
     CommandRecordingRetirement() = default;
+    ~CommandRecordingRetirement() = default;
     CommandRecordingRetirement(const CommandRecordingRetirement&) = delete;
     CommandRecordingRetirement& operator=(const CommandRecordingRetirement&) = delete;
+    CommandRecordingRetirement(CommandRecordingRetirement&&) = delete;
+    CommandRecordingRetirement& operator=(CommandRecordingRetirement&&) = delete;
 
     // Reserves one retirement entry before native queue execution. On failure,
     // no ticket is returned and the caller must not submit the batch.

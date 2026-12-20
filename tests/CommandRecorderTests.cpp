@@ -101,6 +101,11 @@ TEST_CASE("Command recorder retains captured owners until stream release", "[gra
 
         ~Lifetime() { ++(*Destroyed); }
 
+        Lifetime(const Lifetime&) = delete;
+        Lifetime& operator=(const Lifetime&) = delete;
+        Lifetime(Lifetime&&) = delete;
+        Lifetime& operator=(Lifetime&&) = delete;
+
         int* Destroyed;
     };
 
@@ -212,6 +217,11 @@ TEST_CASE("List recording exposes captures for queue-owned fence retirement", "[
         Lifetime(Lifetime&&) = delete;
         Lifetime& operator=(Lifetime&&) = delete;
         ~Lifetime() { ++(*Destroyed); }
+
+        Lifetime(const Lifetime&) = delete;
+        Lifetime& operator=(const Lifetime&) = delete;
+        Lifetime(Lifetime&&) = delete;
+        Lifetime& operator=(Lifetime&&) = delete;
 
         int* Destroyed;
     };
@@ -418,6 +428,11 @@ TEST_CASE("Independent queue fences retain a shared descriptor snapshot until ev
         {
         }
         ~DescriptorSnapshot() { ++(*Destroyed); }
+
+        DescriptorSnapshot(const DescriptorSnapshot&) = delete;
+        DescriptorSnapshot& operator=(const DescriptorSnapshot&) = delete;
+        DescriptorSnapshot(DescriptorSnapshot&&) = delete;
+        DescriptorSnapshot& operator=(DescriptorSnapshot&&) = delete;
 
         int* Destroyed;
     };

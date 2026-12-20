@@ -340,7 +340,8 @@ void CommandRecordingRetirement::Ticket::Finish(bool quarantined, uint64_t fence
     m_segments.clear();
     if (m_lock.owns_lock())
     {
-        m_lock.unlock();
+        // Move-assigning an empty unique_lock releases the held mutex through its noexcept operation.
+        m_lock = std::unique_lock<std::mutex>{};
     }
 }
 
@@ -356,7 +357,7 @@ std::optional<CommandRecordingRetirement::Ticket> CommandRecordingRetirement::Pr
         }
         m_entries.reserve(m_entries.size() + 1);
         Ticket ticket(*this, std::move(lock), std::move(segments));
-        return std::optional<Ticket>(std::move(ticket));
+        return {std::move(ticket)};
     }
     catch (...)
     {
@@ -399,16 +400,12 @@ size_t CommandRecordingRetirement::RetireCompleted(uint64_t completedFenceValue)
 
 void CommandRecordingRetirement::QuarantineAll() noexcept
 {
-    try
+    // A lock failure cannot safely degrade to releasing potentially submitted captures.
+    // This noexcept path therefore fails closed rather than swallowing the error.
+    const std::scoped_lock lock(m_mutex);
+    for (Entry& entry : m_entries)
     {
-        const std::scoped_lock lock(m_mutex);
-        for (Entry& entry : m_entries)
-        {
-            entry.Quarantined = true;
-        }
-    }
-    catch (...)
-    {
+        entry.Quarantined = true;
     }
 }
 
