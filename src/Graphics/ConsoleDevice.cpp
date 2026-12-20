@@ -212,7 +212,7 @@ struct DescriptorLocation
 
 constexpr uint64_t CeilDivide(uint64_t value, uint64_t divisor) noexcept
 {
-    return value / divisor + static_cast<uint64_t>(value % divisor != 0);
+    return (value / divisor) + static_cast<uint64_t>(value % divisor != 0);
 }
 
 struct DesktopDescriptor
@@ -243,7 +243,7 @@ bool ResetDescriptorWriteWatch(uint64_t base, uint64_t bytes, uint64_t& pageByte
         return false;
     }
     const uint64_t covered = pageOffset + bytes;
-    const uint64_t pageCount = covered / systemPageBytes + (covered % systemPageBytes == 0 ? 0 : 1);
+    const uint64_t pageCount = CeilDivide(covered, systemPageBytes);
     const auto capacity = CheckedDescriptorCount(pageCount);
     if (!capacity || *capacity == 0 || bytes > SIZE_MAX)
     {
@@ -255,7 +255,7 @@ bool ResetDescriptorWriteWatch(uint64_t base, uint64_t bytes, uint64_t& pageByte
         std::vector<PVOID> pages(*capacity);
         ULONG_PTR found = *capacity;
         ULONG granularity = 0;
-        const auto allocation = std::bit_cast<void*>(base);
+        auto* const allocation = std::bit_cast<void*>(base);
         const UINT result =
             GetWriteWatch(WRITE_WATCH_FLAG_RESET, allocation, bytes, pages.data(), &found, &granularity);
         if (result != ERROR_SUCCESS || granularity == 0)
@@ -337,7 +337,7 @@ public:
             return false;
         }
 
-        const uint64_t watchStart = std::bit_cast<uint64_t>(base);
+        const auto watchStart = std::bit_cast<uint64_t>(base);
         if (size == 0 || size > UINT64_MAX - watchStart)
         {
             return false;
@@ -374,9 +374,9 @@ public:
             }
 
             const uint64_t rangeEnd = range.Title + range.TitleBytes;
-            for (void* const page : std::span(pages, pageCount))
+            for (const void* const page : std::span(pages, pageCount))
             {
-                const uint64_t pageStart = std::bit_cast<uint64_t>(page);
+                const auto pageStart = std::bit_cast<uint64_t>(page);
                 if (pageStart > UINT64_MAX - pageBytes)
                 {
                     range.State->Poison();
@@ -462,9 +462,7 @@ public:
             return false;
         }
         const uint64_t covered = pageOffset + range.TitleBytes;
-        const uint64_t wholePages = covered / range.WriteWatchGranularity;
-        const uint64_t extraPage = static_cast<uint64_t>(covered % range.WriteWatchGranularity != 0);
-        const uint64_t pageCapacity = wholePages + extraPage;
+        const uint64_t pageCapacity = CeilDivide(covered, range.WriteWatchGranularity);
         const auto capacity = CheckedDescriptorCount(pageCapacity);
         if (!capacity || *capacity == 0)
         {
@@ -477,7 +475,7 @@ public:
             std::vector<PVOID> pages(*capacity);
             ULONG_PTR found = *capacity;
             ULONG pageBytes = 0;
-            const auto allocation = std::bit_cast<void*>(range.Title);
+            auto* const allocation = std::bit_cast<void*>(range.Title);
             const UINT result =
                 GetWriteWatch(WRITE_WATCH_FLAG_RESET, allocation, range.TitleBytes, pages.data(), &found, &pageBytes);
             const auto* const titleBase = std::bit_cast<const void*>(range.Title);
@@ -966,6 +964,12 @@ bool AppendDescriptorRange(RootParameterLayout& parameter, const Range& range, u
         }
     }();
 
+    const auto checkedOffset = CheckedDescriptorCount(offset);
+    if (!checkedOffset)
+    {
+        return false;
+    }
+
     parameter.HeapType = heapType;
     DescriptorTableRangeLayout descriptorRange{};
     descriptorRange.Type = range.RangeType;
@@ -973,7 +977,7 @@ bool AppendDescriptorRange(RootParameterLayout& parameter, const Range& range, u
     descriptorRange.BaseShaderRegister = range.BaseShaderRegister;
     descriptorRange.RegisterSpace = range.RegisterSpace;
     descriptorRange.Flags = flags;
-    descriptorRange.Offset = static_cast<UINT>(offset);
+    descriptorRange.Offset = *checkedOffset;
     parameter.Ranges.push_back(descriptorRange);
     appendOffset = range.NumDescriptors == UINT_MAX ? UINT_MAX : offset + range.NumDescriptors;
     return true;
@@ -3670,7 +3674,7 @@ DeviceCopyDescriptors(const StandIn* self, UINT destinationRanges, const D3D12_C
                                 trackedDestinationHeaps.push_back(std::move(owner));
                             }
                         }
-                        locations.push_back(std::nullopt);
+                        locations.emplace_back();
                     }
                 }
             }
