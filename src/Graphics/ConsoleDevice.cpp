@@ -5213,29 +5213,131 @@ D3D12_PRIMITIVE_TOPOLOGY_TYPE TopologyType(D3D12_PRIMITIVE_TOPOLOGY topology) no
     return device == nullptr ? E_NOTIMPL : device->CheckFeatureSupport(feature, data, size);
 }
 
-// queue slot 10: ExecuteCommandLists (desktop slot). Observed as (1, &list stand-in). A list that moved
-// a display resource to a presentable state makes it the one the next present shows.
+bool EnsureQueueRetirement(StandIn& self, ID3D12CommandQueue& queue) noexcept
+{
+    if (self.QueueRetirement != nullptr)
+    {
+        return true;
+    }
+
+    try
+    {
+        ComPtr<ID3D12Device> device;
+        if (FAILED(queue.GetDevice(IID_PPV_ARGS(&device))) || device == nullptr)
+        {
+            Record("queue::recording", "could not acquire the queue's device for its retirement fence");
+            return false;
+        }
+
+        auto retirement = std::make_shared<QueueRetirementState>();
+        if (FAILED(device->CreateFence(0, D3D12_FENCE_FLAG_NONE, IID_PPV_ARGS(&retirement->Marker))) ||
+            retirement->Marker == nullptr)
+        {
+            Record("queue::recording", "could not create the internal capture-retirement fence");
+            return false;
+        }
+        self.QueueRetirement = std::move(retirement);
+        return true;
+    }
+    catch (...)
+    {
+        Record("queue::recording", "could not allocate queue capture-retirement state");
+        return false;
+    }
+}
+
+// queue slot 10: ExecuteCommandLists (desktop slot). The console execute wrapper delegates here,
+// so capture retention and the internal fence marker are installed exactly once.
 [[gsl::suppress("f.6")]] void STDMETHODCALLTYPE QueueExecuteCommandLists(StandIn* self, UINT count,
                                                                          void* const* lists) noexcept
 {
     auto* const queue = InnerAs<ID3D12CommandQueue>(self);
-    if (queue == nullptr || lists == nullptr || count == 0)
+    if (self == nullptr || queue == nullptr || lists == nullptr || count == 0)
     {
         return;
     }
+
     try
     {
+        // Serialize native queue operations with title Signal/Wait calls and the
+        // internal marker so every ticket is associated with the queue it used.
+        const std::scoped_lock submissionLock(self->QueueSubmissionMutex);
         std::vector<ID3D12CommandList*> desktop;
+        std::vector<std::shared_ptr<CommandRecorder>> captures;
+        ComPtr<ID3D12Resource> pendingShown = self->Shown;
         desktop.reserve(count);
+
         for (void* const list : std::span(lists, count))
         {
             desktop.push_back(Unwrap<ID3D12CommandList>(list));
-            if (IsStandIn(list) && static_cast<StandIn*>(list)->Shown)
+            if (!IsStandIn(list))
             {
-                self->Shown = static_cast<StandIn*>(list)->Shown;
+                continue;
+            }
+
+            const auto* const listStandIn = static_cast<const StandIn*>(list);
+            if (listStandIn->Shown != nullptr)
+            {
+                pendingShown = listStandIn->Shown;
+            }
+            if (listStandIn->Type == Kind::List && listStandIn->ListRecording != nullptr &&
+                !listStandIn->ListRecording->AppendRetainedSegments(captures))
+            {
+                Record("queue::ExecuteCommandLists",
+                       "a command list is not closed or its capture snapshot could not be allocated; submission rejected");
+                return;
             }
         }
+
+        std::optional<CommandRecordingRetirement::Ticket> ticket;
+        uint64_t fenceValue = 0;
+        if (!captures.empty())
+        {
+            if (!EnsureQueueRetirement(*self, *queue))
+            {
+                Record("queue::ExecuteCommandLists", "capture batch rejected because retirement could not be initialized");
+                return;
+            }
+
+            QueueRetirementState& retirement = *self->QueueRetirement;
+            retirement.Captures.RetireCompleted(retirement.Marker->GetCompletedValue());
+            if (retirement.NextFenceValue == UINT64_MAX)
+            {
+                Record("queue::ExecuteCommandLists", "internal retirement fence value exhausted; submission rejected");
+                return;
+            }
+
+            ticket = retirement.Captures.Prepare(std::move(captures));
+            if (!ticket)
+            {
+                Record("queue::ExecuteCommandLists", "capture-retirement storage could not be reserved; submission rejected");
+                return;
+            }
+            fenceValue = retirement.NextFenceValue++;
+        }
+
         queue->ExecuteCommandLists(count, desktop.data());
+        self->Shown = std::move(pendingShown);
+
+        if (ticket)
+        {
+            ticket->MarkSubmitted();
+            const HRESULT markerResult = queue->Signal(self->QueueRetirement->Marker.Get(), fenceValue);
+            if (SUCCEEDED(markerResult))
+            {
+                ticket->Commit(fenceValue);
+                self->QueueRetirement->Captures.RetireCompleted(
+                    self->QueueRetirement->Marker->GetCompletedValue());
+            }
+            else
+            {
+                // ExecuteCommandLists has no HRESULT: after it returns, a failed
+                // marker cannot prove that the GPU did not accept the batch.
+                ticket->Quarantine();
+                Record("queue::ExecuteCommandLists", "retirement signal failed; capture batch quarantined");
+            }
+        }
+
         // Values the lists write to memory the GPU can't address, written now, in list order.
         for (const void* const list : std::span(lists, count))
         {
@@ -5250,8 +5352,12 @@ D3D12_PRIMITIVE_TOPOLOGY_TYPE TopologyType(D3D12_PRIMITIVE_TOPOLOGY topology) no
             }
         }
     }
-    catch (...) // NOLINT(bugprone-empty-catch): nothing is executed if the list can't be built.
+    catch (...)
     {
+        // All allocating capture preparation precedes native execution. If an
+        // unexpected exception occurs after submission, the ticket destructor
+        // quarantines the batch instead of releasing potentially GPU-visible captures.
+        Record("queue::ExecuteCommandLists", "unexpected submission failure; pending captures were quarantined");
     }
 }
 
