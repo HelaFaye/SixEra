@@ -171,7 +171,7 @@ void PreserveQueueRetirement(std::shared_ptr<QueueRetirementState> state) noexce
     }
     state->Captures.QuarantineAll();
     auto current = g_QuarantinedQueueRetirements.load(std::memory_order_acquire);
-    constexpr auto successOrder = std::memory_order_release;
+    constexpr auto successOrder = std::memory_order_acq_rel;
     constexpr auto failureOrder = std::memory_order_acquire;
     for (;;)
     {
