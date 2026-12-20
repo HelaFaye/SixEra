@@ -11,6 +11,7 @@
 
 using OpenEra::Graphics::DescriptorHeapInfo;
 using OpenEra::Graphics::DescriptorHeapTracker;
+using OpenEra::Graphics::DescriptorCopySlot;
 using OpenEra::Graphics::DescriptorResourceRef;
 
 namespace
