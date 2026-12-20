@@ -308,7 +308,7 @@ public:
             Pending item;
             {
                 std::unique_lock lock(m_mutex);
-                m_changed.wait(lock, [this] { return !m_pending.empty() || m_state != State::Running; });
+                m_changed.wait(lock, [this]() noexcept { return !m_pending.empty() || m_state != State::Running; });
                 if (m_state == State::Cancelling || m_state == State::Failed || m_state == State::Stopped)
                 {
                     return;
@@ -462,9 +462,9 @@ public:
                     m_changed.wait(lock,
                                    [this]
                                    {
-                                       const bool nextReady =
-                                           std::ranges::any_of(m_ready, [this](const std::optional<Ready>& item)
-                                                               { return item && item->Number == m_nextSubmitSequence; });
+                                       const bool nextReady = std::ranges::any_of(
+                                           m_ready, [this](const std::optional<Ready>& item)
+                                           { return item && item->Number == m_nextSubmitSequence; });
                                        return nextReady || m_state == State::Cancelling || m_state == State::Failed ||
                                               m_state == State::Stopped ||
                                               (m_state == State::Draining && m_outstandingBatches == 0);
