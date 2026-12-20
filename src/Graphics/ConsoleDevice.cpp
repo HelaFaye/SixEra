@@ -3874,8 +3874,8 @@ constexpr bool IsShaderSubobject(uint32_t type) noexcept
         return;
     }
     ComPtr<ID3D12GraphicsCommandList6> list;
-    if (auto* const inner = ListInnerForImmediate(self);
-        inner != nullptr && SUCCEEDED(inner->QueryInterface(IID_PPV_ARGS(&list))) &&
+    auto* const inner = ListInnerForImmediate(self);
+    if (inner != nullptr && SUCCEEDED(inner->QueryInterface(IID_PPV_ARGS(&list))) &&
         BindUserData(self, *inner, false, "list::DispatchMesh"))
     {
         list->DispatchMesh(x, y, z);
@@ -4594,9 +4594,7 @@ constexpr D3D12_RESOURCE_STATES DesktopState(D3D12_RESOURCE_STATES state) noexce
         return E_NOTIMPL;
     }
     if (self->ListRecording != nullptr &&
-        self->ListRecording->CurrentState() == CommandListRecording::State::Recording &&
-        !self->ListRecording->Finish() &&
-        self->ListRecording->CurrentState() != CommandListRecording::State::Failed)
+        self->ListRecording->CurrentState() == CommandListRecording::State::Recording)
     {
         return E_FAIL;
     }
@@ -4608,8 +4606,8 @@ constexpr D3D12_RESOURCE_STATES DesktopState(D3D12_RESOURCE_STATES state) noexce
     }
     self->SkipWork = IsUntranslated(pipeline);
     ResetBindings(self, allocator, pipeline);
-    const HRESULT result = list->Reset(Unwrap<ID3D12CommandAllocator>(allocator),
-                                       Unwrap<ID3D12PipelineState>(pipeline));
+    const HRESULT result =
+        list->Reset(Unwrap<ID3D12CommandAllocator>(allocator), Unwrap<ID3D12PipelineState>(pipeline));
     if (SUCCEEDED(result) && self->ListRecording != nullptr && !self->ListRecording->ResetAfterFence())
     {
         return E_OUTOFMEMORY;
@@ -4854,7 +4852,8 @@ ListOMSetRenderTargets(const StandIn* self, UINT count, const D3D12_CPU_DESCRIPT
                                                                    const D3D12_VIEWPORT* viewports) noexcept
 {
     if (count > D3D12_VIEWPORT_AND_SCISSORRECT_OBJECT_COUNT_PER_PIPELINE ||
-        (count != 0 && viewports == nullptr) || self == nullptr || self->ListRecording == nullptr)
+        (count != 0 && viewports == nullptr) || self == nullptr ||
+        self->ListRecording == nullptr)
     {
         if (auto* const list = ListInnerForImmediate(self))
         {
@@ -4872,10 +4871,11 @@ ListOMSetRenderTargets(const StandIn* self, UINT count, const D3D12_CPU_DESCRIPT
     {
         std::copy_n(viewports, count, captured.begin());
     }
-    const auto result = RecordListOperation(self, *list, [captured, count](ID3D12GraphicsCommandList& commandList)
+    const auto operation = [captured, count](ID3D12GraphicsCommandList& commandList)
     {
         commandList.RSSetViewports(count, count == 0 ? nullptr : captured.data());
-    });
+    };
+    const auto result = RecordListOperation(self, *list, operation);
     if (result != CommandRecorder::RecordResult::Recorded)
     {
         Record("list::RSSetViewports", "command recording failed; list is poisoned");
@@ -4885,7 +4885,8 @@ ListOMSetRenderTargets(const StandIn* self, UINT count, const D3D12_CPU_DESCRIPT
                                                                       const D3D12_RECT* rects) noexcept
 {
     if (count > D3D12_VIEWPORT_AND_SCISSORRECT_OBJECT_COUNT_PER_PIPELINE ||
-        (count != 0 && rects == nullptr) || self == nullptr || self->ListRecording == nullptr)
+        (count != 0 && rects == nullptr) || self == nullptr ||
+        self->ListRecording == nullptr)
     {
         if (auto* const list = ListInnerForImmediate(self))
         {
@@ -4903,10 +4904,11 @@ ListOMSetRenderTargets(const StandIn* self, UINT count, const D3D12_CPU_DESCRIPT
     {
         std::copy_n(rects, count, captured.begin());
     }
-    const auto result = RecordListOperation(self, *list, [captured, count](ID3D12GraphicsCommandList& commandList)
+    const auto operation = [captured, count](ID3D12GraphicsCommandList& commandList)
     {
         commandList.RSSetScissorRects(count, count == 0 ? nullptr : captured.data());
-    });
+    };
+    const auto result = RecordListOperation(self, *list, operation);
     if (result != CommandRecorder::RecordResult::Recorded)
     {
         Record("list::RSSetScissorRects", "command recording failed; list is poisoned");
@@ -4929,10 +4931,11 @@ ListOMSetRenderTargets(const StandIn* self, UINT count, const D3D12_CPU_DESCRIPT
         return;
     }
     const std::array<FLOAT, 4> captured{factor[0], factor[1], factor[2], factor[3]};
-    const auto result = RecordListOperation(self, *list, [captured](ID3D12GraphicsCommandList& commandList)
+    const auto operation = [captured](ID3D12GraphicsCommandList& commandList)
     {
         commandList.OMSetBlendFactor(captured.data());
-    });
+    };
+    const auto result = RecordListOperation(self, *list, operation);
     if (result != CommandRecorder::RecordResult::Recorded)
     {
         Record("list::OMSetBlendFactor", "command recording failed; list is poisoned");
@@ -4954,10 +4957,11 @@ ListOMSetRenderTargets(const StandIn* self, UINT count, const D3D12_CPU_DESCRIPT
     {
         return;
     }
-    const auto result = RecordListOperation(self, *list, [reference](ID3D12GraphicsCommandList& commandList)
+    const auto operation = [reference](ID3D12GraphicsCommandList& commandList)
     {
         commandList.OMSetStencilRef(reference);
-    });
+    };
+    const auto result = RecordListOperation(self, *list, operation);
     if (result != CommandRecorder::RecordResult::Recorded)
     {
         Record("list::OMSetStencilRef", "command recording failed; list is poisoned");
@@ -5045,10 +5049,11 @@ D3D12_PRIMITIVE_TOPOLOGY_TYPE TopologyType(D3D12_PRIMITIVE_TOPOLOGY topology) no
         list->IASetPrimitiveTopology(topology);
         return;
     }
-    const auto result = RecordListOperation(self, *list, [topology](ID3D12GraphicsCommandList& commandList)
+    const auto operation = [topology](ID3D12GraphicsCommandList& commandList)
     {
         commandList.IASetPrimitiveTopology(topology);
-    });
+    };
+    const auto result = RecordListOperation(self, *list, operation);
     if (result != CommandRecorder::RecordResult::Recorded)
     {
         Record("list::IASetPrimitiveTopology", "command recording failed; list is poisoned");
@@ -5062,8 +5067,8 @@ D3D12_PRIMITIVE_TOPOLOGY_TYPE TopologyType(D3D12_PRIMITIVE_TOPOLOGY topology) no
     {
         return;
     }
-    if (auto* const list = ListInnerForImmediate(self);
-        list != nullptr && ApplyNativePipeline(self, *list, "list::DrawInstanced") &&
+    auto* const list = ListInnerForImmediate(self);
+    if (list != nullptr && ApplyNativePipeline(self, *list, "list::DrawInstanced") &&
         BindUserData(self, *list, false, "list::DrawInstanced"))
     {
         list->DrawInstanced(vertices, instances, firstVertex, firstInstance);

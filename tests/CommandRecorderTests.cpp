@@ -202,7 +202,10 @@ TEST_CASE("List recording retains captures until the explicit fence-reset bounda
 {
     struct Lifetime
     {
-        explicit Lifetime(int* destroyed) : Destroyed(destroyed) {}
+        explicit Lifetime(int* destroyed)
+            : Destroyed(destroyed)
+        {
+        }
         Lifetime(const Lifetime&) = delete;
         Lifetime& operator=(const Lifetime&) = delete;
         Lifetime(Lifetime&&) = delete;
