@@ -27,6 +27,7 @@
 #include <wrl/client.h>
 
 #include "Core/Logger.h"
+#include "Graphics/CommandRecorder.h"
 #include "Graphics/ConsoleFormats.h"
 #include "Graphics/DeviceDiagnostics.h"
 #include "Graphics/DxgiFactory.h"
@@ -51,6 +52,8 @@ using Microsoft::WRL::ComPtr;
 constexpr std::string_view kModule = "d3d12_xs.dll";
 // The 64-bit write's flag for writing the GPU timestamp instead of the value (observed as 1).
 constexpr uint32_t kBottomOfPipeTimestamp = 0x1;
+// Initial device-wide logical capture budget; tune only from measured title workloads.
+constexpr size_t kCommandRecordingBudgetBytes = size_t{64} << 20;
 
 // HRESULT is long and Kernel::HResult is int32_t: the same 32 bits.
 HRESULT ToHresult(Kernel::HResult value) noexcept
@@ -412,6 +415,10 @@ struct StandIn
     std::atomic<uint32_t> References{1};
     Kind Type = Kind::Device;
     ComPtr<IUnknown> Inner;
+    // Devices: shared budget for all their command-list capture streams.
+    std::shared_ptr<CommandRecordingBudget> RecordingBudget;
+    // Lists: ordered capture/flush boundary; retained segments survive until list reset after fence completion.
+    std::unique_ptr<CommandListRecording> ListRecording;
     // Resources: created with D3D12_HEAP_FLAG_ALLOW_DISPLAY (a console back buffer).
     bool Display = false;
     // Lists: the display resource last transitioned for presenting. Queues: the one from the
@@ -834,6 +841,10 @@ StandIn* Wrap(Kind kind, ComPtr<IUnknown> inner)
     }
     auto object = std::make_unique<StandIn>();
     set(*object);
+    if (kind == Kind::Device)
+    {
+        object->RecordingBudget = std::make_shared<CommandRecordingBudget>(kCommandRecordingBudgetBytes);
+    }
     return object.release();
 }
 
@@ -1084,6 +1095,35 @@ template <typename Interface>
 Interface* InnerAs(const StandIn* self) noexcept
 {
     return self == nullptr ? nullptr : static_cast<Interface*>(self->Inner.Get());
+}
+
+ID3D12GraphicsCommandList* ListInnerForImmediate(const StandIn* self) noexcept
+{
+    if (self == nullptr)
+    {
+        return nullptr;
+    }
+    if (self->ListRecording != nullptr && !self->ListRecording->Flush())
+    {
+        Record("list::recording", "recorded segment failed to flush; list remains failed closed");
+        return nullptr;
+    }
+    return InnerAs<ID3D12GraphicsCommandList>(self);
+}
+
+template <typename Callable>
+CommandRecorder::RecordResult RecordListOperation(const StandIn* self, ID3D12GraphicsCommandList& list,
+                                                  Callable&& operation) noexcept
+{
+    if (self == nullptr || self->ListRecording == nullptr)
+    {
+        return CommandRecorder::RecordResult::NotRecording;
+    }
+    ComPtr<ID3D12GraphicsCommandList> retainedList;
+    retainedList = &list;
+    return self->ListRecording->Record(
+        [retainedList = std::move(retainedList), operation = std::forward<Callable>(operation)]() mutable
+        { operation(*retainedList.Get()); });
 }
 
 // IDXGIDevice for the console device, which a retail title asks it for (and then for its adapter) while
@@ -1627,6 +1667,28 @@ HRESULT STDMETHODCALLTYPE DeviceCreateCommandListConsole(const StandIn* self, co
         });
     if (SUCCEEDED(result) && list != nullptr && *list != nullptr)
     {
+        auto* const listStandIn = static_cast<StandIn*>(*list);
+        try
+        {
+            if (self->RecordingBudget == nullptr)
+            {
+                throw std::bad_alloc();
+            }
+            listStandIn->RecordingBudget = self->RecordingBudget;
+            listStandIn->ListRecording = std::make_unique<CommandListRecording>(listStandIn->RecordingBudget);
+        }
+        catch (...)
+        {
+            static_cast<IUnknown*>(*list)->Release();
+            *list = nullptr;
+            return E_OUTOFMEMORY;
+        }
+        if (listStandIn->ListRecording->CurrentState() == CommandListRecording::State::Failed)
+        {
+            static_cast<IUnknown*>(*list)->Release();
+            *list = nullptr;
+            return E_OUTOFMEMORY;
+        }
         ResetBindings(static_cast<const StandIn*>(*list), allocator, initialState);
     }
     return result;
@@ -1653,6 +1715,10 @@ HRESULT STDMETHODCALLTYPE DeviceCreateFence(const StandIn* self, UINT64 initialV
 // COM methods report failure through HRESULTs and never throw.
 [[gsl::suppress("f.6")]] HRESULT STDMETHODCALLTYPE ListClose(const StandIn* self) noexcept
 {
+    if (self != nullptr && self->ListRecording != nullptr && !self->ListRecording->Finish())
+    {
+        return E_FAIL;
+    }
     auto* const list = InnerAs<ID3D12GraphicsCommandList>(self);
     return list == nullptr ? E_NOTIMPL : list->Close();
 }
@@ -3500,7 +3566,7 @@ HRESULT STDMETHODCALLTYPE DeviceCreateCommandSignature(const StandIn* self, cons
 // list slot 27: ExecuteBundle (desktop slot). Observed with the bundle's list stand-in.
 [[gsl::suppress("f.6")]] void STDMETHODCALLTYPE ListExecuteBundle(const StandIn* self, void* bundle) noexcept
 {
-    if (auto* const list = InnerAs<ID3D12GraphicsCommandList>(self))
+    if (auto* const list = ListInnerForImmediate(self))
     {
         list->ExecuteBundle(Unwrap<ID3D12GraphicsCommandList>(bundle));
     }
@@ -3517,7 +3583,7 @@ HRESULT STDMETHODCALLTYPE DeviceCreateCommandSignature(const StandIn* self, cons
         return;
     }
     const bool compute = self->Bindings && self->Bindings->Pipeline && self->Bindings->Pipeline->IsCompute;
-    if (auto* const list = InnerAs<ID3D12GraphicsCommandList>(self);
+    if (auto* const list = ListInnerForImmediate(self);
         list != nullptr && (compute || ApplyNativePipeline(self, *list, "list::ExecuteIndirect")) &&
         BindUserData(self, *list, compute, "list::ExecuteIndirect"))
     {
@@ -3532,7 +3598,7 @@ HRESULT STDMETHODCALLTYPE DeviceCreateCommandSignature(const StandIn* self, cons
 [[gsl::suppress("f.6")]] void STDMETHODCALLTYPE ListCopyResource(const StandIn* self, void* destination,
                                                                  void* source) noexcept
 {
-    if (auto* const list = InnerAs<ID3D12GraphicsCommandList>(self))
+    if (auto* const list = ListInnerForImmediate(self))
     {
         list->CopyResource(Unwrap<ID3D12Resource>(destination), Unwrap<ID3D12Resource>(source));
     }
@@ -3807,7 +3873,7 @@ constexpr bool IsShaderSubobject(uint32_t type) noexcept
         return;
     }
     ComPtr<ID3D12GraphicsCommandList6> list;
-    if (auto* const inner = InnerAs<ID3D12GraphicsCommandList>(self);
+    if (auto* const inner = ListInnerForImmediate(self);
         inner != nullptr && SUCCEEDED(inner->QueryInterface(IID_PPV_ARGS(&list))) &&
         BindUserData(self, *inner, false, "list::DispatchMesh"))
     {
@@ -3820,7 +3886,7 @@ constexpr bool IsShaderSubobject(uint32_t type) noexcept
 [[gsl::suppress("f.6")]] void STDMETHODCALLTYPE
 ListSetComputeRootDescriptorTable(const StandIn* self, UINT index, D3D12_GPU_DESCRIPTOR_HANDLE handle) noexcept
 {
-    if (auto* const list = InnerAs<ID3D12GraphicsCommandList>(self))
+    if (auto* const list = ListInnerForImmediate(self))
     {
         list->SetComputeRootDescriptorTable(index, handle);
         NoteRootAddress(self, true, index, handle.ptr);
@@ -3910,7 +3976,7 @@ ListSetComputeRootDescriptorTable(const StandIn* self, UINT index, D3D12_GPU_DES
                                                                                   UINT count, const void* data,
                                                                                   UINT offset) noexcept
 {
-    if (auto* const list = InnerAs<ID3D12GraphicsCommandList>(self))
+    if (auto* const list = ListInnerForImmediate(self))
     {
         list->SetGraphicsRoot32BitConstants(index, count, data, offset);
         NoteRootConstants(self, false, index, count, data, offset);
@@ -3922,7 +3988,7 @@ ListSetComputeRootDescriptorTable(const StandIn* self, UINT index, D3D12_GPU_DES
 [[gsl::suppress("f.6")]] void STDMETHODCALLTYPE ListIASetVertexBuffers(const StandIn* self, UINT start, UINT count,
                                                                        const D3D12_VERTEX_BUFFER_VIEW* views) noexcept
 {
-    auto* const list = InnerAs<ID3D12GraphicsCommandList>(self);
+    auto* const list = ListInnerForImmediate(self);
     if (list == nullptr)
     {
         return;
@@ -3958,7 +4024,7 @@ ListSetComputeRootDescriptorTable(const StandIn* self, UINT index, D3D12_GPU_DES
                                                                           const D3D12_RECT* rects) noexcept
 {
     const auto desktop = DesktopHandle(view, "list::ClearDepthStencilView");
-    if (auto* const list = InnerAs<ID3D12GraphicsCommandList>(self); list != nullptr && desktop)
+    if (auto* const list = ListInnerForImmediate(self); list != nullptr && desktop)
     {
         ClearInState(*list, *desktop, D3D12_RESOURCE_STATE_DEPTH_WRITE,
                      [&]() noexcept { list->ClearDepthStencilView(*desktop, flags, depth, stencil, count, rects); });
@@ -4064,7 +4130,7 @@ void RecordArguments(std::string_view symbol, std::string_view note) noexcept
 [[gsl::suppress("f.6"), gsl::suppress("type.1")]] void STDMETHODCALLTYPE
 ListFillMemory(StandIn* self, D3D12_GPU_VIRTUAL_ADDRESS address, UINT64 bytes, UINT value, UINT flags) noexcept
 {
-    auto* const list = InnerAs<ID3D12GraphicsCommandList>(self);
+    auto* const list = ListInnerForImmediate(self);
     ComPtr<ID3D12GraphicsCommandList2> immediate;
     if (self == nullptr || list == nullptr || FAILED(list->QueryInterface(IID_PPV_ARGS(&immediate))) || bytes == 0 ||
         bytes % 4 != 0)
@@ -4135,7 +4201,7 @@ ListFillMemory(StandIn* self, D3D12_GPU_VIRTUAL_ADDRESS address, UINT64 bytes, U
                                                                D3D12_GPU_VIRTUAL_ADDRESS source, UINT64 bytes,
                                                                UINT flags) noexcept
 {
-    auto* const list = InnerAs<ID3D12GraphicsCommandList>(self);
+    auto* const list = ListInnerForImmediate(self);
     if (self == nullptr || list == nullptr || bytes == 0)
     {
         return;
@@ -4205,7 +4271,7 @@ ListFillMemory(StandIn* self, D3D12_GPU_VIRTUAL_ADDRESS address, UINT64 bytes, U
                                                                         D3D12_GPU_VIRTUAL_ADDRESS address, UINT64 value,
                                                                         UINT flush, UINT flags) noexcept
 {
-    auto* const list = InnerAs<ID3D12GraphicsCommandList>(self);
+    auto* const list = ListInnerForImmediate(self);
     ComPtr<ID3D12GraphicsCommandList2> immediate;
     if (self == nullptr || list == nullptr || FAILED(list->QueryInterface(IID_PPV_ARGS(&immediate))))
     {
@@ -4277,7 +4343,7 @@ ListFillMemory(StandIn* self, D3D12_GPU_VIRTUAL_ADDRESS address, UINT64 bytes, U
 [[gsl::suppress("f.6"), gsl::suppress("f.23")]] void STDMETHODCALLTYPE ListWrite32BottomOfPipe(
     StandIn* self, D3D12_GPU_VIRTUAL_ADDRESS address, UINT value, UINT /*flush*/, UINT /*flags*/) noexcept
 {
-    auto* const list = InnerAs<ID3D12GraphicsCommandList>(self);
+    auto* const list = ListInnerForImmediate(self);
     ComPtr<ID3D12GraphicsCommandList2> immediate;
     if (self == nullptr || list == nullptr || address == 0 || FAILED(list->QueryInterface(IID_PPV_ARGS(&immediate))))
     {
@@ -4311,7 +4377,7 @@ ListFillMemory(StandIn* self, D3D12_GPU_VIRTUAL_ADDRESS address, UINT64 bytes, U
 [[gsl::suppress("f.6")]] void STDMETHODCALLTYPE ListBarrierGroups(const StandIn* self, UINT count,
                                                                   const void* /*groups*/) noexcept
 {
-    if (auto* const list = InnerAs<ID3D12GraphicsCommandList>(self); list != nullptr && count != 0)
+    if (auto* const list = ListInnerForImmediate(self); list != nullptr && count != 0)
     {
         WaitForEarlierWork(*list);
     }
@@ -4335,7 +4401,7 @@ uint64_t STDMETHODCALLTYPE ListDriverHint(const StandIn* /*self*/, uint64_t /*fe
     {
         return;
     }
-    if (auto* const list = InnerAs<ID3D12GraphicsCommandList>(self);
+    if (auto* const list = ListInnerForImmediate(self);
         list != nullptr && BindUserData(self, *list, true, "list::Dispatch"))
     {
         list->Dispatch(x, y, z);
@@ -4354,7 +4420,7 @@ uint64_t STDMETHODCALLTYPE ListDriverHint(const StandIn* /*self*/, uint64_t /*fe
                                                                      UINT64 destinationOffset, void* source,
                                                                      UINT64 sourceOffset, UINT64 bytes) noexcept
 {
-    if (auto* const list = InnerAs<ID3D12GraphicsCommandList>(self))
+    if (auto* const list = ListInnerForImmediate(self))
     {
         list->CopyBufferRegion(Unwrap<ID3D12Resource>(destination), destinationOffset + OffsetOf(destination),
                                Unwrap<ID3D12Resource>(source), sourceOffset + OffsetOf(source), bytes);
@@ -4364,7 +4430,7 @@ uint64_t STDMETHODCALLTYPE ListDriverHint(const StandIn* /*self*/, uint64_t /*fe
 // list slot 25: SetPipelineState (desktop slot). Observed with the compute pipeline-state stand-in.
 [[gsl::suppress("f.6")]] void STDMETHODCALLTYPE ListSetPipelineState(const StandIn* self, void* pipeline) noexcept
 {
-    auto* const list = InnerAs<ID3D12GraphicsCommandList>(self);
+    auto* const list = ListInnerForImmediate(self);
     if (list == nullptr)
     {
         return;
@@ -4385,7 +4451,7 @@ uint64_t STDMETHODCALLTYPE ListDriverHint(const StandIn* /*self*/, uint64_t /*fe
 [[gsl::suppress("f.6")]] void STDMETHODCALLTYPE ListEndQuery(const StandIn* self, void* heap, D3D12_QUERY_TYPE type,
                                                              UINT index) noexcept
 {
-    if (auto* const list = InnerAs<ID3D12GraphicsCommandList>(self))
+    if (auto* const list = ListInnerForImmediate(self))
     {
         list->EndQuery(Unwrap<ID3D12QueryHeap>(heap), type, index);
     }
@@ -4397,7 +4463,7 @@ uint64_t STDMETHODCALLTYPE ListDriverHint(const StandIn* /*self*/, uint64_t /*fe
                                                                      D3D12_QUERY_TYPE type, UINT start, UINT count,
                                                                      void* destination, UINT64 offset) noexcept
 {
-    if (auto* const list = InnerAs<ID3D12GraphicsCommandList>(self))
+    if (auto* const list = ListInnerForImmediate(self))
     {
         list->ResolveQueryData(Unwrap<ID3D12QueryHeap>(heap), type, start, count, Unwrap<ID3D12Resource>(destination),
                                offset + OffsetOf(destination));
@@ -4408,7 +4474,7 @@ uint64_t STDMETHODCALLTYPE ListDriverHint(const StandIn* /*self*/, uint64_t /*fe
 [[gsl::suppress("f.6")]] void STDMETHODCALLTYPE ListSetComputeRootSignature(const StandIn* self,
                                                                             void* signature) noexcept
 {
-    if (auto* const list = InnerAs<ID3D12GraphicsCommandList>(self))
+    if (auto* const list = ListInnerForImmediate(self))
     {
         list->SetComputeRootSignature(Unwrap<ID3D12RootSignature>(signature));
         NoteRootSignature(self, true, signature);
@@ -4420,7 +4486,7 @@ uint64_t STDMETHODCALLTYPE ListDriverHint(const StandIn* /*self*/, uint64_t /*fe
                                                                                  UINT count, const void* data,
                                                                                  UINT offset) noexcept
 {
-    if (auto* const list = InnerAs<ID3D12GraphicsCommandList>(self))
+    if (auto* const list = ListInnerForImmediate(self))
     {
         list->SetComputeRoot32BitConstants(index, count, data, offset);
         NoteRootConstants(self, true, index, count, data, offset);
@@ -4432,7 +4498,7 @@ uint64_t STDMETHODCALLTYPE ListDriverHint(const StandIn* /*self*/, uint64_t /*fe
 [[gsl::suppress("f.6")]] void STDMETHODCALLTYPE
 ListSetComputeRootUnorderedAccessView(const StandIn* self, UINT index, D3D12_GPU_VIRTUAL_ADDRESS address) noexcept
 {
-    if (auto* const list = InnerAs<ID3D12GraphicsCommandList>(self))
+    if (auto* const list = ListInnerForImmediate(self))
     {
         list->SetComputeRootUnorderedAccessView(index, DesktopAddress(address));
         NoteRootAddress(self, true, index, address);
@@ -4444,7 +4510,7 @@ ListSetComputeRootUnorderedAccessView(const StandIn* self, UINT index, D3D12_GPU
 [[gsl::suppress("f.6")]] void STDMETHODCALLTYPE ListSetComputeRoot32BitConstant(const StandIn* self, UINT index,
                                                                                 UINT value, UINT offset) noexcept
 {
-    if (auto* const list = InnerAs<ID3D12GraphicsCommandList>(self))
+    if (auto* const list = ListInnerForImmediate(self))
     {
         list->SetComputeRoot32BitConstant(index, value, offset);
         NoteRootConstants(self, true, index, 1, &value, offset);
@@ -4454,7 +4520,7 @@ ListSetComputeRootUnorderedAccessView(const StandIn* self, UINT index, D3D12_GPU
 [[gsl::suppress("f.6")]] void STDMETHODCALLTYPE ListSetGraphicsRoot32BitConstant(const StandIn* self, UINT index,
                                                                                  UINT value, UINT offset) noexcept
 {
-    if (auto* const list = InnerAs<ID3D12GraphicsCommandList>(self))
+    if (auto* const list = ListInnerForImmediate(self))
     {
         list->SetGraphicsRoot32BitConstant(index, value, offset);
         NoteRootConstants(self, false, index, 1, &value, offset);
@@ -4467,7 +4533,7 @@ template <void (STDMETHODCALLTYPE ID3D12GraphicsCommandList::*Set)(UINT, D3D12_G
 [[gsl::suppress("f.6")]] void STDMETHODCALLTYPE ListSetRootView(const StandIn* self, UINT index,
                                                                 D3D12_GPU_VIRTUAL_ADDRESS address) noexcept
 {
-    if (auto* const list = InnerAs<ID3D12GraphicsCommandList>(self))
+    if (auto* const list = ListInnerForImmediate(self))
     {
         (list->*Set)(index, DesktopAddress(address));
         NoteRootAddress(self, Compute, index, address);
@@ -4526,6 +4592,13 @@ constexpr D3D12_RESOURCE_STATES DesktopState(D3D12_RESOURCE_STATES state) noexce
     {
         return E_NOTIMPL;
     }
+    if (self->ListRecording != nullptr &&
+        self->ListRecording->CurrentState() == CommandListRecording::State::Recording &&
+        !self->ListRecording->Finish() &&
+        self->ListRecording->CurrentState() != CommandListRecording::State::Failed)
+    {
+        return E_FAIL;
+    }
     self->Shown.Reset();
     if (self->Commands)
     {
@@ -4534,7 +4607,13 @@ constexpr D3D12_RESOURCE_STATES DesktopState(D3D12_RESOURCE_STATES state) noexce
     }
     self->SkipWork = IsUntranslated(pipeline);
     ResetBindings(self, allocator, pipeline);
-    return list->Reset(Unwrap<ID3D12CommandAllocator>(allocator), Unwrap<ID3D12PipelineState>(pipeline));
+    const HRESULT result = list->Reset(Unwrap<ID3D12CommandAllocator>(allocator),
+                                       Unwrap<ID3D12PipelineState>(pipeline));
+    if (SUCCEEDED(result) && self->ListRecording != nullptr && !self->ListRecording->ResetAfterFence())
+    {
+        return E_OUTOFMEMORY;
+    }
+    return result;
 }
 
 // list slot 139: the console's Reset, (allocator, pipeline, flags). The flags tune the console's command
@@ -4552,7 +4631,7 @@ constexpr D3D12_RESOURCE_STATES DesktopState(D3D12_RESOURCE_STATES state) noexce
                                                                  uint32_t /*control*/, uint64_t /*address*/,
                                                                  uint64_t /*size*/) noexcept
 {
-    if (auto* const list = InnerAs<ID3D12GraphicsCommandList>(self))
+    if (auto* const list = ListInnerForImmediate(self))
     {
         WaitForEarlierWork(*list);
     }
@@ -4563,7 +4642,7 @@ constexpr D3D12_RESOURCE_STATES DesktopState(D3D12_RESOURCE_STATES state) noexce
 [[gsl::suppress("f.6")]] void STDMETHODCALLTYPE ListResourceBarrier(StandIn* self, UINT count,
                                                                     const D3D12_RESOURCE_BARRIER* barriers) noexcept
 {
-    auto* const list = InnerAs<ID3D12GraphicsCommandList>(self);
+    auto* const list = ListInnerForImmediate(self);
     if (list == nullptr || barriers == nullptr || count == 0)
     {
         return;
@@ -4612,7 +4691,7 @@ constexpr D3D12_RESOURCE_STATES DesktopState(D3D12_RESOURCE_STATES state) noexce
                                                                       const D3D12_TEXTURE_COPY_LOCATION* source,
                                                                       const D3D12_BOX* box) noexcept
 {
-    auto* const list = InnerAs<ID3D12GraphicsCommandList>(self);
+    auto* const list = ListInnerForImmediate(self);
     if (list == nullptr || destination == nullptr || source == nullptr)
     {
         return;
@@ -4628,7 +4707,7 @@ constexpr D3D12_RESOURCE_STATES DesktopState(D3D12_RESOURCE_STATES state) noexce
 [[gsl::suppress("f.6")]] void STDMETHODCALLTYPE ListSetDescriptorHeaps(const StandIn* self, UINT count,
                                                                        ID3D12DescriptorHeap* const* heaps) noexcept
 {
-    auto* const list = InnerAs<ID3D12GraphicsCommandList>(self);
+    auto* const list = ListInnerForImmediate(self);
     if (list == nullptr || heaps == nullptr || count == 0 || count > 2)
     {
         return;
@@ -4654,7 +4733,7 @@ constexpr D3D12_RESOURCE_STATES DesktopState(D3D12_RESOURCE_STATES state) noexce
 [[gsl::suppress("f.6")]] void STDMETHODCALLTYPE ListSetGraphicsRootSignature(const StandIn* self,
                                                                              void* signature) noexcept
 {
-    if (auto* const list = InnerAs<ID3D12GraphicsCommandList>(self))
+    if (auto* const list = ListInnerForImmediate(self))
     {
         list->SetGraphicsRootSignature(Unwrap<ID3D12RootSignature>(signature));
         NoteRootSignature(self, false, signature);
@@ -4665,7 +4744,7 @@ constexpr D3D12_RESOURCE_STATES DesktopState(D3D12_RESOURCE_STATES state) noexce
 [[gsl::suppress("f.6")]] void STDMETHODCALLTYPE
 ListSetGraphicsRootDescriptorTable(const StandIn* self, UINT index, D3D12_GPU_DESCRIPTOR_HANDLE handle) noexcept
 {
-    if (auto* const list = InnerAs<ID3D12GraphicsCommandList>(self))
+    if (auto* const list = ListInnerForImmediate(self))
     {
         list->SetGraphicsRootDescriptorTable(index, handle);
         NoteRootAddress(self, false, index, handle.ptr);
@@ -4715,7 +4794,7 @@ ListSetGraphicsRootDescriptorTable(const StandIn* self, UINT index, D3D12_GPU_DE
 ListOMSetRenderTargets(const StandIn* self, UINT count, const D3D12_CPU_DESCRIPTOR_HANDLE* targets, BOOL single,
                        const D3D12_CPU_DESCRIPTOR_HANDLE* depth) noexcept
 {
-    auto* const list = InnerAs<ID3D12GraphicsCommandList>(self);
+    auto* const list = ListInnerForImmediate(self);
     if (list == nullptr)
     {
         return;
@@ -4762,7 +4841,7 @@ ListOMSetRenderTargets(const StandIn* self, UINT count, const D3D12_CPU_DESCRIPT
                                                                           const D3D12_RECT* rects) noexcept
 {
     const auto desktop = DesktopHandle(target, "list::ClearRenderTargetView");
-    if (auto* const list = InnerAs<ID3D12GraphicsCommandList>(self); list != nullptr && color != nullptr && desktop)
+    if (auto* const list = ListInnerForImmediate(self); list != nullptr && color != nullptr && desktop)
     {
         ClearInState(*list, *desktop, D3D12_RESOURCE_STATE_RENDER_TARGET,
                      [&]() noexcept { list->ClearRenderTargetView(*desktop, color, count, rects); });
@@ -4773,45 +4852,122 @@ ListOMSetRenderTargets(const StandIn* self, UINT count, const D3D12_CPU_DESCRIPT
 [[gsl::suppress("f.6")]] void STDMETHODCALLTYPE ListRSSetViewports(const StandIn* self, UINT count,
                                                                    const D3D12_VIEWPORT* viewports) noexcept
 {
-    if (auto* const list = InnerAs<ID3D12GraphicsCommandList>(self))
+    if (count > D3D12_VIEWPORT_AND_SCISSORRECT_OBJECT_COUNT_PER_PIPELINE ||
+        (count != 0 && viewports == nullptr) || self == nullptr || self->ListRecording == nullptr)
     {
-        list->RSSetViewports(count, viewports);
+        if (auto* const list = ListInnerForImmediate(self))
+        {
+            list->RSSetViewports(count, viewports);
+        }
+        return;
+    }
+    auto* const list = InnerAs<ID3D12GraphicsCommandList>(self);
+    if (list == nullptr)
+    {
+        return;
+    }
+    std::array<D3D12_VIEWPORT, D3D12_VIEWPORT_AND_SCISSORRECT_OBJECT_COUNT_PER_PIPELINE> captured{};
+    if (count != 0)
+    {
+        std::copy_n(viewports, count, captured.begin());
+    }
+    const auto result = RecordListOperation(self, *list, [captured, count](ID3D12GraphicsCommandList& commandList)
+    {
+        commandList.RSSetViewports(count, count == 0 ? nullptr : captured.data());
+    });
+    if (result != CommandRecorder::RecordResult::Recorded)
+    {
+        Record("list::RSSetViewports", "command recording failed; list is poisoned");
     }
 }
-
 [[gsl::suppress("f.6")]] void STDMETHODCALLTYPE ListRSSetScissorRects(const StandIn* self, UINT count,
                                                                       const D3D12_RECT* rects) noexcept
 {
-    if (auto* const list = InnerAs<ID3D12GraphicsCommandList>(self))
+    if (count > D3D12_VIEWPORT_AND_SCISSORRECT_OBJECT_COUNT_PER_PIPELINE ||
+        (count != 0 && rects == nullptr) || self == nullptr || self->ListRecording == nullptr)
     {
-        list->RSSetScissorRects(count, rects);
+        if (auto* const list = ListInnerForImmediate(self))
+        {
+            list->RSSetScissorRects(count, rects);
+        }
+        return;
+    }
+    auto* const list = InnerAs<ID3D12GraphicsCommandList>(self);
+    if (list == nullptr)
+    {
+        return;
+    }
+    std::array<D3D12_RECT, D3D12_VIEWPORT_AND_SCISSORRECT_OBJECT_COUNT_PER_PIPELINE> captured{};
+    if (count != 0)
+    {
+        std::copy_n(rects, count, captured.begin());
+    }
+    const auto result = RecordListOperation(self, *list, [captured, count](ID3D12GraphicsCommandList& commandList)
+    {
+        commandList.RSSetScissorRects(count, count == 0 ? nullptr : captured.data());
+    });
+    if (result != CommandRecorder::RecordResult::Recorded)
+    {
+        Record("list::RSSetScissorRects", "command recording failed; list is poisoned");
     }
 }
-
 // list slot 23: OMSetBlendFactor (desktop slot). Observed with factors of 1.0.
 [[gsl::suppress("f.6")]] void STDMETHODCALLTYPE ListOMSetBlendFactor(const StandIn* self, const FLOAT* factor) noexcept
 {
-    if (auto* const list = InnerAs<ID3D12GraphicsCommandList>(self))
+    if (factor == nullptr || self == nullptr || self->ListRecording == nullptr)
     {
-        list->OMSetBlendFactor(factor);
+        if (auto* const list = ListInnerForImmediate(self))
+        {
+            list->OMSetBlendFactor(factor);
+        }
+        return;
+    }
+    auto* const list = InnerAs<ID3D12GraphicsCommandList>(self);
+    if (list == nullptr)
+    {
+        return;
+    }
+    const std::array<FLOAT, 4> captured{factor[0], factor[1], factor[2], factor[3]};
+    const auto result = RecordListOperation(self, *list, [captured](ID3D12GraphicsCommandList& commandList)
+    {
+        commandList.OMSetBlendFactor(captured.data());
+    });
+    if (result != CommandRecorder::RecordResult::Recorded)
+    {
+        Record("list::OMSetBlendFactor", "command recording failed; list is poisoned");
     }
 }
-
 // list slot 24: OMSetStencilRef (desktop slot). Observed as (0).
 [[gsl::suppress("f.6")]] void STDMETHODCALLTYPE ListOMSetStencilRef(const StandIn* self, UINT reference) noexcept
 {
-    if (auto* const list = InnerAs<ID3D12GraphicsCommandList>(self))
+    if (self == nullptr || self->ListRecording == nullptr)
     {
-        list->OMSetStencilRef(reference);
+        if (auto* const list = ListInnerForImmediate(self))
+        {
+            list->OMSetStencilRef(reference);
+        }
+        return;
+    }
+    auto* const list = InnerAs<ID3D12GraphicsCommandList>(self);
+    if (list == nullptr)
+    {
+        return;
+    }
+    const auto result = RecordListOperation(self, *list, [reference](ID3D12GraphicsCommandList& commandList)
+    {
+        commandList.OMSetStencilRef(reference);
+    });
+    if (result != CommandRecorder::RecordResult::Recorded)
+    {
+        Record("list::OMSetStencilRef", "command recording failed; list is poisoned");
     }
 }
-
 // list slot 47: IASetIndexBuffer (desktop 43). Observed with a null view; a view's address is translated, as
 // IASetVertexBuffers' are.
 [[gsl::suppress("f.6")]] void STDMETHODCALLTYPE ListIASetIndexBuffer(const StandIn* self,
                                                                      const D3D12_INDEX_BUFFER_VIEW* view) noexcept
 {
-    auto* const list = InnerAs<ID3D12GraphicsCommandList>(self);
+    auto* const list = ListInnerForImmediate(self);
     if (list == nullptr)
     {
         return;
@@ -4861,8 +5017,7 @@ D3D12_PRIMITIVE_TOPOLOGY_TYPE TopologyType(D3D12_PRIMITIVE_TOPOLOGY topology) no
     {
         return;
     }
-    // The desktop's: lists and strips (1-5), with adjacency (10-13), and patch lists (33-64). Titles also use
-    // console-only ones (17 observed), which hang the desktop GPU even with nothing drawn.
+    // Console-only topologies map to a triangle list on the desktop.
     const auto value = static_cast<int>(topology);
     const bool desktop =
         (value >= D3D_PRIMITIVE_TOPOLOGY_POINTLIST && value <= D3D_PRIMITIVE_TOPOLOGY_TRIANGLESTRIP) ||
@@ -4884,9 +5039,20 @@ D3D12_PRIMITIVE_TOPOLOGY_TYPE TopologyType(D3D12_PRIMITIVE_TOPOLOGY topology) no
     {
         bindings->Targets.Topology = TopologyType(topology);
     }
-    list->IASetPrimitiveTopology(topology);
+    if (self == nullptr || self->ListRecording == nullptr)
+    {
+        list->IASetPrimitiveTopology(topology);
+        return;
+    }
+    const auto result = RecordListOperation(self, *list, [topology](ID3D12GraphicsCommandList& commandList)
+    {
+        commandList.IASetPrimitiveTopology(topology);
+    });
+    if (result != CommandRecorder::RecordResult::Recorded)
+    {
+        Record("list::IASetPrimitiveTopology", "command recording failed; list is poisoned");
+    }
 }
-
 // list slot 12: DrawInstanced (desktop slot). Observed as (3, 1, 0, 0).
 [[gsl::suppress("f.6")]] void STDMETHODCALLTYPE ListDrawInstanced(const StandIn* self, UINT vertices, UINT instances,
                                                                   UINT firstVertex, UINT firstInstance) noexcept
@@ -4895,7 +5061,7 @@ D3D12_PRIMITIVE_TOPOLOGY_TYPE TopologyType(D3D12_PRIMITIVE_TOPOLOGY topology) no
     {
         return;
     }
-    if (auto* const list = InnerAs<ID3D12GraphicsCommandList>(self);
+    if (auto* const list = ListInnerForImmediate(self);
         list != nullptr && ApplyNativePipeline(self, *list, "list::DrawInstanced") &&
         BindUserData(self, *list, false, "list::DrawInstanced"))
     {
@@ -4912,7 +5078,7 @@ D3D12_PRIMITIVE_TOPOLOGY_TYPE TopologyType(D3D12_PRIMITIVE_TOPOLOGY topology) no
     {
         return;
     }
-    if (auto* const list = InnerAs<ID3D12GraphicsCommandList>(self);
+    if (auto* const list = ListInnerForImmediate(self);
         list != nullptr && ApplyNativePipeline(self, *list, "list::DrawIndexedInstanced") &&
         BindUserData(self, *list, false, "list::DrawIndexedInstanced"))
     {
