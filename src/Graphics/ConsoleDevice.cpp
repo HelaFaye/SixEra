@@ -4869,11 +4869,9 @@ ListOMSetRenderTargets(const StandIn* self, UINT count, const D3D12_CPU_DESCRIPT
     {
         std::copy_n(viewports, count, captured.begin());
     }
-    const auto operation = [captured, count](ID3D12GraphicsCommandList& commandList)
-    {
-        commandList.RSSetViewports(count, count == 0 ? nullptr : captured.data());
-    };
-    const auto result = RecordListOperation(self, *list, operation);
+    const auto result = RecordListOperation(
+        self, *list, [captured, count](ID3D12GraphicsCommandList& commandList)
+                     { commandList.RSSetViewports(count, count == 0 ? nullptr : captured.data()); });
     if (result != CommandRecorder::RecordResult::Recorded)
     {
         Record("list::RSSetViewports", "command recording failed; list is poisoned");
@@ -4901,11 +4899,9 @@ ListOMSetRenderTargets(const StandIn* self, UINT count, const D3D12_CPU_DESCRIPT
     {
         std::copy_n(rects, count, captured.begin());
     }
-    const auto operation = [captured, count](ID3D12GraphicsCommandList& commandList)
-    {
-        commandList.RSSetScissorRects(count, count == 0 ? nullptr : captured.data());
-    };
-    const auto result = RecordListOperation(self, *list, operation);
+    const auto result = RecordListOperation(
+        self, *list, [captured, count](ID3D12GraphicsCommandList& commandList)
+                     { commandList.RSSetScissorRects(count, count == 0 ? nullptr : captured.data()); });
     if (result != CommandRecorder::RecordResult::Recorded)
     {
         Record("list::RSSetScissorRects", "command recording failed; list is poisoned");
@@ -4928,11 +4924,9 @@ ListOMSetRenderTargets(const StandIn* self, UINT count, const D3D12_CPU_DESCRIPT
         return;
     }
     const std::array<FLOAT, 4> captured{factor[0], factor[1], factor[2], factor[3]};
-    const auto operation = [captured](ID3D12GraphicsCommandList& commandList)
-    {
-        commandList.OMSetBlendFactor(captured.data());
-    };
-    const auto result = RecordListOperation(self, *list, operation);
+    const auto result = RecordListOperation(
+        self, *list, [captured](ID3D12GraphicsCommandList& commandList)
+                     { commandList.OMSetBlendFactor(captured.data()); });
     if (result != CommandRecorder::RecordResult::Recorded)
     {
         Record("list::OMSetBlendFactor", "command recording failed; list is poisoned");
@@ -4954,11 +4948,9 @@ ListOMSetRenderTargets(const StandIn* self, UINT count, const D3D12_CPU_DESCRIPT
     {
         return;
     }
-    const auto operation = [reference](ID3D12GraphicsCommandList& commandList)
-    {
-        commandList.OMSetStencilRef(reference);
-    };
-    const auto result = RecordListOperation(self, *list, operation);
+    const auto result = RecordListOperation(
+        self, *list, [reference](ID3D12GraphicsCommandList& commandList)
+                     { commandList.OMSetStencilRef(reference); });
     if (result != CommandRecorder::RecordResult::Recorded)
     {
         Record("list::OMSetStencilRef", "command recording failed; list is poisoned");
@@ -5046,11 +5038,9 @@ D3D12_PRIMITIVE_TOPOLOGY_TYPE TopologyType(D3D12_PRIMITIVE_TOPOLOGY topology) no
         list->IASetPrimitiveTopology(topology);
         return;
     }
-    const auto operation = [topology](ID3D12GraphicsCommandList& commandList)
-    {
-        commandList.IASetPrimitiveTopology(topology);
-    };
-    const auto result = RecordListOperation(self, *list, operation);
+    const auto result = RecordListOperation(
+        self, *list, [topology](ID3D12GraphicsCommandList& commandList)
+                     { commandList.IASetPrimitiveTopology(topology); });
     if (result != CommandRecorder::RecordResult::Recorded)
     {
         Record("list::IASetPrimitiveTopology", "command recording failed; list is poisoned");
