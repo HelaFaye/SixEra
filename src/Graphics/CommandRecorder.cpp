@@ -380,8 +380,7 @@ size_t CommandRecordingRetirement::RetireCompleted(uint64_t completedFenceValue)
 
         const size_t previous = m_entries.size();
         const auto isCompleted = [completedFenceValue](const Entry& entry) noexcept {
-            return !entry.Quarantined && entry.FenceValue != 0 &&
-                   entry.FenceValue <= completedFenceValue;
+            return !entry.Quarantined && entry.FenceValue != 0 && entry.FenceValue <= completedFenceValue;
         };
         std::erase_if(m_entries, isCompleted);
         return previous - m_entries.size();
