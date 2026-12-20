@@ -210,7 +210,7 @@ struct DescriptorLocation
     return static_cast<uint32_t>(count);
 }
 
-uint64_t CeilDivide(uint64_t value, uint64_t divisor) noexcept
+constexpr uint64_t CeilDivide(uint64_t value, uint64_t divisor) noexcept
 {
     return value / divisor + static_cast<uint64_t>(value % divisor != 0);
 }
