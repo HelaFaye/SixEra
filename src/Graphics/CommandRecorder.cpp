@@ -340,8 +340,9 @@ void CommandRecordingRetirement::Ticket::Finish(bool quarantined, uint64_t fence
     m_segments.clear();
     if (m_lock.owns_lock())
     {
-        // Move-assigning an empty unique_lock releases the held mutex through its noexcept operation.
-        m_lock = std::unique_lock<std::mutex>{};
+        std::mutex* const mutex = m_lock.release();
+        assert(mutex != nullptr);
+        mutex->unlock();
     }
 }
 

@@ -101,11 +101,6 @@ TEST_CASE("Command recorder retains captured owners until stream release", "[gra
 
         ~Lifetime() { ++(*Destroyed); }
 
-        Lifetime(const Lifetime&) = delete;
-        Lifetime& operator=(const Lifetime&) = delete;
-        Lifetime(Lifetime&&) = delete;
-        Lifetime& operator=(Lifetime&&) = delete;
-
         int* Destroyed;
     };
 
@@ -218,11 +213,6 @@ TEST_CASE("List recording exposes captures for queue-owned fence retirement", "[
         Lifetime& operator=(Lifetime&&) = delete;
         ~Lifetime() { ++(*Destroyed); }
 
-        Lifetime(const Lifetime&) = delete;
-        Lifetime& operator=(const Lifetime&) = delete;
-        Lifetime(Lifetime&&) = delete;
-        Lifetime& operator=(Lifetime&&) = delete;
-
         int* Destroyed;
     };
 
@@ -295,6 +285,11 @@ TEST_CASE("Queue retirement preserves recorded captures across list reset until 
         }
         ~Lifetime() { ++(*Destroyed); }
 
+        Lifetime(const Lifetime&) = delete;
+        Lifetime& operator=(const Lifetime&) = delete;
+        Lifetime(Lifetime&&) = delete;
+        Lifetime& operator=(Lifetime&&) = delete;
+
         int* Destroyed;
     };
 
@@ -345,6 +340,11 @@ TEST_CASE("Queue retirement cancels pre-submit tickets but quarantines possibly 
         {
         }
         ~Lifetime() { ++(*Destroyed); }
+
+        Lifetime(const Lifetime&) = delete;
+        Lifetime& operator=(const Lifetime&) = delete;
+        Lifetime(Lifetime&&) = delete;
+        Lifetime& operator=(Lifetime&&) = delete;
 
         int* Destroyed;
     };
