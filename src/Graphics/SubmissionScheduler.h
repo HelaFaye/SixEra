@@ -86,7 +86,7 @@ public:
     [[nodiscard]] std::exception_ptr Failure() const;
 
 private:
-    struct Impl;
+    class Impl;
     std::unique_ptr<Impl> m_impl;
 };
 } // namespace OpenEra::Graphics

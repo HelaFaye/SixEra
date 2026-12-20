@@ -142,18 +142,18 @@ TEST_CASE("Submission scheduler cancels pending work and joins an active prepara
     std::atomic<uint32_t> submitted = 0;
     std::atomic<uint32_t> secondPreparations = 0;
 
-    const auto first =
-        scheduler.Enqueue(8,
-                          [&](const std::stop_token& stopToken)
-                          {
-                              [[maybe_unused]] const std::stop_callback onStop(stopToken, [&] { stopRequested.set_value(); });
-                              preparationStarted.set_value();
-                              releasePreparationFuture.wait();
-                              SubmissionScheduler::PreparedSubmission submission;
-                              submission.Submit = [&] { ++submitted; };
-                              submission.Cancel = [&] { ++cancelled; };
-                              return submission;
-                          });
+    const auto first = scheduler.Enqueue(8,
+                                         [&](const std::stop_token& stopToken)
+                                         {
+                                             [[maybe_unused]] const std::stop_callback onStop(
+                                                 stopToken, [&] { stopRequested.set_value(); });
+                                             preparationStarted.set_value();
+                                             releasePreparationFuture.wait();
+                                             SubmissionScheduler::PreparedSubmission submission;
+                                             submission.Submit = [&] { ++submitted; };
+                                             submission.Cancel = [&] { ++cancelled; };
+                                             return submission;
+                                         });
     REQUIRE(first);
     REQUIRE(preparationStartedFuture.wait_for(2s) == std::future_status::ready);
 
@@ -238,7 +238,10 @@ TEST_CASE("Submission scheduler enforces the retained-byte limit independently",
     std::promise<std::optional<SubmissionScheduler::Sequence>> secondTicket;
     auto secondTicketFuture = secondTicket.get_future();
     std::thread producer(
-        [&] { secondTicket.set_value(scheduler.Enqueue(1, [](const std::stop_token&) { return EmptySubmission(); })); });
+        [&]
+        {
+            secondTicket.set_value(scheduler.Enqueue(1, [](const std::stop_token&) { return EmptySubmission(); }));
+        });
 
     const bool producerWasBlocked = secondTicketFuture.wait_for(50ms) == std::future_status::timeout;
     releaseSubmit.set_value();
