@@ -224,18 +224,18 @@ public:
         if (cancelPending)
         {
             m_stopSource.request_stop();
-            for (size_t i = 0; i < m_ready.size(); ++i)
+            for (auto& slot : m_ready)
             {
                 PreparedSubmission submission;
                 {
                     const std::scoped_lock lock(m_mutex);
-                    if (!m_ready[i])
+                    if (!slot)
                     {
                         continue;
                     }
-                    ReleaseOutstandingLocked(m_ready[i]->Bytes);
-                    submission = std::move(m_ready[i]->Submission);
-                    m_ready[i].reset();
+                    ReleaseOutstandingLocked(slot->Bytes);
+                    submission = std::move(slot->Submission);
+                    slot.reset();
                 }
                 CancelWork(submission);
             }
@@ -353,9 +353,8 @@ public:
                 }
                 else
                 {
-                    const auto emptySlot =
-                        std::ranges::find_if(m_ready, [](const std::optional<Ready>& existing)
-                                             { return !existing.has_value(); });
+                    const auto emptySlot = std::ranges::find_if(
+                        m_ready, [](const std::optional<Ready>& existing) { return !existing.has_value(); });
                     if (emptySlot == m_ready.end())
                     {
                         std::terminate();
@@ -389,18 +388,18 @@ public:
         }
         m_stopSource.request_stop();
         CancelWork(current.Submission);
-        for (size_t i = 0; i < m_ready.size(); ++i)
+        for (auto& slot : m_ready)
         {
             PreparedSubmission submission;
             {
                 const std::scoped_lock lock(m_mutex);
-                if (!m_ready[i])
+                if (!slot)
                 {
                     continue;
                 }
-                ReleaseOutstandingLocked(m_ready[i]->Bytes);
-                submission = std::move(m_ready[i]->Submission);
-                m_ready[i].reset();
+                ReleaseOutstandingLocked(slot->Bytes);
+                submission = std::move(slot->Submission);
+                slot.reset();
             }
             CancelWork(submission);
         }
