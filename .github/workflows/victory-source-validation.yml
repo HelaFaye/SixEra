@@ -1,6 +1,9 @@
 name: Pinned VIctory source validation
 
 on:
+  push:
+    branches:
+      - ci/validate-victory-source-20261219
   pull_request:
     paths:
       - .github/workflows/victory-source-validation.yml
