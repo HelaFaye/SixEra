@@ -223,6 +223,10 @@ bool CommandListRecording::Finish() noexcept
 
 bool CommandListRecording::ResetAfterFence() noexcept
 {
+    if (m_state != State::Finished && m_state != State::Failed)
+    {
+        return false;
+    }
     m_active.reset();
     m_retained.clear();
     m_state = State::Recording;

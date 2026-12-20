@@ -255,3 +255,17 @@ TEST_CASE("List recording fails closed after a partial replay and can restart af
     const std::vector<int> finalExpected{1, 4};
     CHECK(order == finalExpected);
 }
+
+TEST_CASE("List recording cannot reset away unflushed commands", "[graphics][recording]")
+{
+    auto budget = std::make_shared<CommandRecordingBudget>(1024);
+    CommandListRecording recording(budget);
+    std::vector<int> order;
+
+    REQUIRE(recording.Record([&order] { order.push_back(1); }) == CommandRecorder::RecordResult::Recorded);
+    CHECK_FALSE(recording.ResetAfterFence());
+    CHECK(recording.CurrentState() == CommandListRecording::State::Recording);
+    CHECK(recording.Finish());
+    CHECK(recording.ResetAfterFence());
+    CHECK(order == std::vector<int>{1});
+}
