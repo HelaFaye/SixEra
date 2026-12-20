@@ -1,7 +1,7 @@
 #include <array>
 #include <cstdint>
-#include <memory>
 #include <limits>
+#include <memory>
 #include <stdexcept>
 #include <utility>
 #include <vector>
@@ -273,7 +273,6 @@ TEST_CASE("List recording cannot reset away unflushed commands", "[graphics][rec
     CHECK(recording.ResetAfterNativeReset());
     CHECK(order == std::vector<int>{1});
 }
-
 
 TEST_CASE("Queue retirement preserves recorded captures across list reset until its fence completes",
           "[graphics][recording][retirement]")
