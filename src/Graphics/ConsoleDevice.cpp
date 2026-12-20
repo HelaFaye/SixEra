@@ -2513,7 +2513,8 @@ HRESULT STDMETHODCALLTYPE DeviceCreateFence(const StandIn* self, UINT64 initialV
     try
     {
         const uint64_t increment = device.GetDescriptorHandleIncrementSize(desc.Type);
-        if (increment == 0 || desc.NumDescriptors > UINT64_MAX / increment)
+        const auto descriptorIncrement = CheckedDescriptorCount(increment);
+        if (!descriptorIncrement || increment == 0 || desc.NumDescriptors > UINT64_MAX / increment)
         {
             Record("device::CreateDescriptorHeap", "invalid descriptor increment or logical capacity");
             return;
@@ -2544,7 +2545,7 @@ HRESULT STDMETHODCALLTYPE DeviceCreateFence(const StandIn* self, UINT64 initialV
                                       .LifetimeGeneration = 1,
                                       .Type = static_cast<uint32_t>(desc.Type),
                                       .Flags = static_cast<uint32_t>(desc.Flags),
-                                      .Increment = static_cast<uint32_t>(increment),
+                                      .Increment = *descriptorIncrement,
                                       .LogicalCapacity = desc.NumDescriptors,
                                       .NativeCapacity = nativeDesc.NumDescriptors,
                                       .ReservedCapacity = reserved,
