@@ -92,7 +92,7 @@ public:
             return RecordResult::BudgetExceeded;
         }
         const size_t reservation = CommandBytes + additionalOwnedBytes;
-        if (reservation > maxBytes - m_accountedBytes || m_commandCount == MaxSize)
+        if (reservation > MaxSize - m_accountedBytes || m_commandCount == MaxSize)
         {
             m_state = State::Failed;
             return RecordResult::BudgetExceeded;
