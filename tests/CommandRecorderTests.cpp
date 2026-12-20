@@ -178,3 +178,80 @@ TEST_CASE("Command recorder fails closed after partial replay", "[graphics][reco
     CHECK(recorder.CurrentState() == CommandRecorder::State::Failed);
     CHECK_THROWS_AS(recorder.Replay(), std::logic_error);
 }
+
+TEST_CASE("List recording flush preserves order around synchronous native operations", "[graphics][recording]")
+{
+    auto budget = std::make_shared<CommandRecordingBudget>(4096);
+    CommandListRecording recording(budget);
+    std::vector<int> order;
+
+    REQUIRE(recording.Record([&order] { order.push_back(1); }) == CommandRecorder::RecordResult::Recorded);
+    CHECK(recording.Flush());
+    order.push_back(2); // Represents a native method executed synchronously after the flush.
+    REQUIRE(recording.Record([&order] { order.push_back(3); }) == CommandRecorder::RecordResult::Recorded);
+    CHECK(recording.Finish());
+
+    const std::vector<int> expected{1, 2, 3};
+    CHECK(order == expected);
+    CHECK(recording.CurrentState() == CommandListRecording::State::Finished);
+    CHECK(recording.RetainedSegmentCount() == 2);
+    CHECK_FALSE(recording.Flush());
+}
+
+TEST_CASE("List recording retains captures until the explicit fence-reset boundary", "[graphics][recording]")
+{
+    struct Lifetime
+    {
+        explicit Lifetime(int* destroyed) : Destroyed(destroyed) {}
+        Lifetime(const Lifetime&) = delete;
+        Lifetime& operator=(const Lifetime&) = delete;
+        Lifetime(Lifetime&&) = delete;
+        Lifetime& operator=(Lifetime&&) = delete;
+        ~Lifetime() { ++(*Destroyed); }
+
+        int* Destroyed;
+    };
+
+    int destroyed = 0;
+    std::weak_ptr<Lifetime> weak;
+    auto budget = std::make_shared<CommandRecordingBudget>(4096);
+    CommandListRecording recording(budget);
+    {
+        auto owner = std::make_shared<Lifetime>(&destroyed);
+        weak = owner;
+        REQUIRE(recording.Record([owner = std::move(owner)] {}) == CommandRecorder::RecordResult::Recorded);
+    }
+
+    REQUIRE(recording.Finish());
+    CHECK_FALSE(weak.expired());
+    CHECK(destroyed == 0);
+    CHECK(recording.RetainedSegmentCount() == 1);
+
+    REQUIRE(recording.ResetAfterFence());
+    CHECK(weak.expired());
+    CHECK(destroyed == 1);
+    CHECK(recording.CurrentState() == CommandListRecording::State::Recording);
+    CHECK(recording.RetainedSegmentCount() == 0);
+}
+
+TEST_CASE("List recording fails closed after a partial replay and can restart after reset", "[graphics][recording]")
+{
+    auto budget = std::make_shared<CommandRecordingBudget>(4096);
+    CommandListRecording recording(budget);
+    std::vector<int> order;
+
+    REQUIRE(recording.Record([&order] { order.push_back(1); }) == CommandRecorder::RecordResult::Recorded);
+    REQUIRE(recording.Record([] { throw std::runtime_error("synthetic list replay failure"); }) ==
+            CommandRecorder::RecordResult::Recorded);
+    CHECK_FALSE(recording.Flush());
+    CHECK(recording.CurrentState() == CommandListRecording::State::Failed);
+    const std::vector<int> expected{1};
+    CHECK(order == expected);
+    CHECK(recording.Record([&order] { order.push_back(3); }) == CommandRecorder::RecordResult::Failed);
+
+    REQUIRE(recording.ResetAfterFence());
+    CHECK(recording.Record([&order] { order.push_back(4); }) == CommandRecorder::RecordResult::Recorded);
+    CHECK(recording.Finish());
+    const std::vector<int> finalExpected{1, 4};
+    CHECK(order == finalExpected);
+}

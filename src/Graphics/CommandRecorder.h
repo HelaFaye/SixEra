@@ -12,6 +12,7 @@
 #include <memory>
 #include <type_traits>
 #include <utility>
+#include <vector>
 
 namespace OpenEra::Graphics
 {
@@ -171,4 +172,71 @@ private:
     size_t m_accountedBytes = 0;
     State m_state = State::Recording;
 };
+
+// Owns the record/flush boundary for one native command-list stand-in. Flush
+// replays the current segment before a synchronous method may touch the native
+// list, then opens a fresh segment. Finished segments stay alive until the
+// caller confirms the allocator/fence reset boundary.
+class CommandListRecording final
+{
+public:
+    enum class State : std::uint8_t
+    {
+        Recording,
+        Finished,
+        Failed,
+    };
+
+    explicit CommandListRecording(std::shared_ptr<CommandRecordingBudget> budget);
+
+    CommandListRecording(const CommandListRecording&) = delete;
+    CommandListRecording& operator=(const CommandListRecording&) = delete;
+    CommandListRecording(CommandListRecording&&) = delete;
+    CommandListRecording& operator=(CommandListRecording&&) = delete;
+
+    template <typename Callable>
+    [[nodiscard]] CommandRecorder::RecordResult Record(Callable&& callable, size_t additionalOwnedBytes = 0) noexcept
+    {
+        if (m_state != State::Recording)
+        {
+            return m_state == State::Failed ? CommandRecorder::RecordResult::Failed
+                                            : CommandRecorder::RecordResult::NotRecording;
+        }
+        if (m_active == nullptr)
+        {
+            m_state = State::Failed;
+            return CommandRecorder::RecordResult::Failed;
+        }
+        const auto result = m_active->Record(std::forward<Callable>(callable), additionalOwnedBytes);
+        if (result != CommandRecorder::RecordResult::Recorded)
+        {
+            m_state = State::Failed;
+        }
+        return result;
+    }
+
+    // Flushes recorded operations before a synchronous native-list method.
+    // Returns false after Finish, budget/allocation failure, or partial replay.
+    [[nodiscard]] bool Flush() noexcept;
+
+    // Seals and replays the final segment before native ID3D12GraphicsCommandList::Close.
+    [[nodiscard]] bool Finish() noexcept;
+
+    // The caller must have observed completion of all queues using this list
+    // and successfully reset the native allocator/list before releasing captures.
+    [[nodiscard]] bool ResetAfterFence() noexcept;
+
+    [[nodiscard]] State CurrentState() const noexcept;
+    [[nodiscard]] size_t RetainedSegmentCount() const noexcept;
+
+private:
+    [[nodiscard]] bool RetainAndReplayActive() noexcept;
+    [[nodiscard]] bool CreateActiveRecorder() noexcept;
+
+    std::shared_ptr<CommandRecordingBudget> m_budget;
+    std::shared_ptr<CommandRecorder> m_active;
+    std::vector<std::shared_ptr<CommandRecorder>> m_retained;
+    State m_state = State::Recording;
+};
+
 } // namespace OpenEra::Graphics
