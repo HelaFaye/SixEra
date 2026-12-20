@@ -192,3 +192,35 @@ The exact Windows clang-format 22.1 output was applied by commit `db29ac667f43b0
 Exact-head run [#50558964771](https://github.com/HelaFaye/SixEra/actions/runs/50558964771) currently reports Compatibility docs passed and clang-format passed. clang-tidy, MSVC + Core Check build, and Clang-CL build remain in progress; their test steps have not started yet. Keep PR #7 draft until all checks pass on one exact head.
 
 No title command recorder/replay, native queue adapter, queue/fence lifetime retirement, descriptor pre-submit hookup or device-removal quarantine exists in this Stage 1 PR.
+
+
+## Latest Engineer 2 handoff — 2026-12-20
+
+This section supersedes the earlier pending-CI and credential-blocked checkpoints above.
+
+### Active scheduler branch
+
+Review remains on [SixEra PR #7](https://github.com/HelaFaye/SixEra/pull/7), branch `feat/async-submit-stage1-integration-20261219`. The current code head before this documentation update is `4df677ffddcb3c90c344288806a4e2877f2ff6aa`; PR remains draft.
+
+Recent work:
+- Fixed the prepared-behind-an-earlier-sequence cancellation test's race by using full admission capacity and a third enqueue as a state-transition barrier.
+- Replaced the ready list with preallocated optional slots bounded by `MaxOutstandingBatches`; cancellation/failure paths release accounting and invoke cancellation callbacks outside the scheduler lock.
+- Resolved prior clang-tidy findings and applied exact Windows clang-format output. Submitter-side condition-variable wait exceptions now enter a failure/cancellation path.
+- Corrected the MSVC Core Check findings for range bounds, reference constness, and non-throwing callbacks. Commit `4df677f` adds a narrow documented C26455 suppression on the default constructor: its PImpl allocation is allowed to propagate `std::bad_alloc`; do not mark that constructor `noexcept`.
+
+Verification on the immediately preceding code head `5cefefd5f96e8d015e6510c411bca54680ab9b99` is recorded in run [#50563789599](https://github.com/HelaFaye/SixEra/actions/runs/50563789599):
+- clang-format: pass
+- clang-tidy: pass
+- compatibility docs: pass
+- Clang-CL configure/build/tests: pass
+- MSVC + Core Check: failed only on C26455 described above
+
+The C26455 suppression on `4df677f` has not yet been verified on its exact head. Keep PR #7 draft until all jobs, including MSVC build and tests, pass on one exact head.
+
+### Pinned VIctory source result
+
+SixEra PR #6's alternate Windows source-validation run [#50562587524](https://github.com/HelaFaye/SixEra/actions/runs/50562587524) successfully checked out the pinned VIctory commit `8f27949d74de1da2caf8aa597fdcd328b85ea906`. Both Clippy variants and both test suites passed. The only failed source gate was `cargo fmt --check`, which reported workspace-wide formatting differences. No source formatting edits or submodule update were made. The private-source token works for read-only checkout; never place its value in chat, logs or repository files.
+
+### Stage boundary remains unchanged
+
+Stage 1 does not implement command-list recording/replay, queue Execute/Wait/Signal/Present adapters, queue/fence resource retirement, descriptor lease preparation/injection, GPU completion tracking, or device-removal quarantine. `Wait()` remains CPU-side callback disposition, not GPU completion. All later integration must preserve queue order, retain allocator/list/upload/descriptor resources until same-queue fence completion, and quarantine uncertain submissions after signal/device failure.

@@ -263,3 +263,27 @@ The private-source Rust checks are staged in [PR #6](https://github.com/HelaFaye
 - Exact-head run [#50558964771](https://github.com/HelaFaye/SixEra/actions/runs/50558964771) on `b163450...`: Compatibility docs passed; clang-format passed; clang-tidy still running; MSVC + Core Check and Clang-CL builds still running; tests had not yet started at this checkpoint. Do not call Stage 1 CI green until all four jobs pass on one final exact head.
 - Run #50558872782 on the intermediate temporary-workflow head was cancelled when the workflow was restored. It provided no completed compiler/test verdict. The formatter push itself used `GITHUB_TOKEN` and GitHub reported its run as `action_required`; a normal branch update restored the workflow and triggered #50558964771.
 - This remains an isolated scheduler primitive. No `ConsoleDevice.cpp` adapter, thin list recorder/replay, queue Execute/Wait/Signal/Present sequencing, D3D12 fence retirement or descriptor lease integration is implemented.
+
+
+## Latest Engineer 2 and pinned-source validation checkpoint — 2026-12-20
+
+This checkpoint supersedes the earlier pending-CI and missing-credential notes in this file.
+
+### Engineer 2 scheduler — SixEra PR #7
+
+- Active draft: [PR #7](https://github.com/HelaFaye/SixEra/pull/7), branch `feat/async-submit-stage1-integration-20261219`, code head before this docs update: `4df677ffddcb3c90c344288806a4e2877f2ff6aa`.
+- The cancellation race test was made deterministic using the scheduler's count-limit backpressure; the previously failing Clang-CL cancellation test then passed.
+- Subsequent cleanup resolved clang-tidy findings, replaced indexed access to ready slots with range iteration for Core Check, contained submitter wait exceptions, and applied the Windows clang-format 22.1.8 output.
+- Exact-head run [#50563789599](https://github.com/HelaFaye/SixEra/actions/runs/50563789599) on prior head `5cefefd5f96e8d015e6510c411bca54680ab9b99`: clang-format passed; clang-tidy passed; compatibility docs passed; Clang-CL build and full test suite passed. MSVC + Core Check failed only on C26455 for the default constructor's PImpl allocation.
+- Commit `4df677ffddcb3c90c344288806a4e2877f2ff6aa` adds a one-line, documented suppression for C26455 so allocation failure can still propagate. No exact-head Actions run is visible for this head yet. Keep PR #7 draft and do not claim the MSVC gate fixed until the new head passes.
+
+The current implementation is still an isolated scheduler primitive. There is no title command recorder/replayer, native D3D12 queue adapter, Execute/Wait/Signal/Present sequencing, GPU fence retirement, descriptor lease invocation or device-removal quarantine. `Wait()` reports CPU callback disposition only. Do not infer GPU completion, runtime integration, GTA VI compatibility or performance from host CI.
+
+### Pinned VIctory source validation — SixEra PR #6
+
+- The fine-grained `VICTORY_SOURCE_READ_TOKEN` secret is present in SixEra Actions and has been validated by a successful private checkout; no secret value is recorded here.
+- Source validation run [#50562587524](https://github.com/HelaFaye/SixEra/actions/runs/50562587524), workflow head `b1244706c5b890e7d4b18781540f0ff335c44c7b`, checked out the exact `vendor/VIctory` pin `8f27949d74de1da2caf8aa597fdcd328b85ea906`.
+- Both Clippy configurations and both workspace test suites passed. `cargo fmt --check` failed with formatting differences distributed across the workspace; the aggregate gate correctly remains failed.
+- No broad formatter-only source rewrite was made and the submodule pin remains unchanged. PR #9 in the private source repository is a separate documentation handoff and is not being used to hide or rewrite the source-validation result.
+
+Keep both SixEra PRs draft until their respective exact-head gates are green. Preserve the source pin and keep VIctory formatting remediation separate from the native C++ scheduler changes.

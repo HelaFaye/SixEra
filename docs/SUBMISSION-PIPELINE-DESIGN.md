@@ -171,3 +171,22 @@ Current ownership split: Engineer 1 owns descriptor validation, root-table resol
 - `Wait()` reports CPU-side callback disposition only. It never reports GPU completion. A later D3D12 adapter must retain allocators, command lists, uploads and descriptor leases in a separate queue/fence retirement owner. If submission may have been enqueued and a fence signal fails, the adapter must quarantine those resources and must not throw into the scheduler's pre-enqueue cancellation path.
 - Stage 2 (thin per-list recording/replay), Stage 3 (ordered native queue operations and fences), and Stage 4 (Engineer 1 pre-submit lease injection) remain separate implementation gates. No descriptor hook is invoked by this primitive yet.
 - Exact-head CI has not run on this fresh branch. Keep the PR draft until Windows MSVC/Core Check, Clang-CL, unit tests, clang-format/tidy and compatibility-doc gates pass on one exact head.
+
+
+## Scheduler Stage 1 implementation checkpoint — 2026-12-20
+
+The active implementation is [SixEra PR #7](https://github.com/HelaFaye/SixEra/pull/7), branch `feat/async-submit-stage1-integration-20261219`, current code head before this documentation update `4df677ffddcb3c90c344288806a4e2877f2ff6aa`.
+
+The isolated scheduler now has bounded outstanding-batch and retained-byte admission, a fixed set of preallocated optional ready slots, concurrent preparation workers, one monotonic FIFO submitter, a pre-submit callback seam, and explicit failure/cancellation dispositions. Ready slots are preallocated to the configured batch limit so publishing a prepared item does not grow the ready container. Work remains bounded by the same outstanding-count/byte accounting.
+
+The prepared-work cancellation regression is deterministic: the test fills the configured outstanding-batch limit, begins `CancelPending`, and uses a third enqueue's rejection as evidence that the cancelling state has been published before releasing the blocked preparation. This tests the documented contract that a submission already claimed by the submitter may finish, while unclaimed accepted work is cancelled.
+
+The submitter wait path records a condition-variable wait exception, transitions the scheduler to failure, requests stop, releases pending accounting and cancels unsubmitted prepared work. `Fail` now takes a const reference because it does not mutate the failed batch. The default PImpl constructor intentionally retains the ability to propagate allocation failure; commit `4df677f` applies a one-line C++ Core Check suppression with an adjacent explanation rather than marking an allocating constructor `noexcept` and converting `std::bad_alloc` into termination.
+
+### Exact-head verification
+
+- Run [#50563789599](https://github.com/HelaFaye/SixEra/actions/runs/50563789599), head `5cefefd5f96e8d015e6510c411bca54680ab9b99): clang-format, clang-tidy and compatibility docs passed; Clang-CL build and all tests passed. MSVC + Core Check failed only on C26455 for the allocating default PImpl constructor.
+- Commit `4df677ffddcb3c90c344288806a4e2877f2ff6aa` adds the narrow, documented C26455 suppression. No exact-head Actions run for this commit is visible yet; its verification remains pending.
+- Keep PR #7 draft until MSVC + Core Check build/tests and every other gate pass together on one exact head.
+
+This remains Stage 1 only. It is not wired into `ConsoleDevice.cpp`, does not record/replay native command lists, does not sequence D3D12 Execute/Wait/Signal/Present calls, and does not own queue/fence resource retirement or descriptor-lease lifetime. CPU callback completion is not GPU completion. No runtime, GTA VI compatibility, hardware or performance claim is implied.
