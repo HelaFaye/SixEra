@@ -181,3 +181,14 @@ Important limits: `Wait()` reports CPU-side callback disposition only. It does n
 ### Alternate VIctory source CI status
 
 Public-runner source validation is staged in SixEra PR #6. The workflow has started on Windows and resolved the pinned gitlink. Latest run [#50558014440](https://github.com/HelaFaye/SixEra/actions/runs/50558014440) failed at the credential preflight; private source checkout, pinned Rust toolchain and all five source gates were skipped. Configure SixEra Actions secret `VICTORY_SOURCE_READ_TOKEN` as a fine-grained token restricted to `HelaFaye/Belobug-HUD-Audit-Handoff` with Contents: Read, then rerun the failed job. Do not post the token into chat or commit it. Belobug PR #9 remains draft; no Rust source defect has yet been established.
+
+
+## Engineer 2 current verification checkpoint — 2026-12-20
+
+Active scheduler review is [SixEra PR #7](https://github.com/HelaFaye/SixEra/pull/7), head `b163450e45eed4c510dcb761994185adc3a992de`, based on current integration tip `1c4bb5c9bc3d035dd047fadbdfee55e3caa66f72`; GitHub reports the PR mergeable. The earlier PR #4 branch remains open/draft and untouched.
+
+The exact Windows clang-format 22.1 output was applied by commit `db29ac667f43b0c7b0281f84b9824632fe03495e` to only the scheduler header/source/tests. The temporary write-enabled formatter helper was then removed and the standard `.github/workflows/ci.yml` restored from integration.
+
+Exact-head run [#50558964771](https://github.com/HelaFaye/SixEra/actions/runs/50558964771) currently reports Compatibility docs passed and clang-format passed. clang-tidy, MSVC + Core Check build, and Clang-CL build remain in progress; their test steps have not started yet. Keep PR #7 draft until all checks pass on one exact head.
+
+No title command recorder/replay, native queue adapter, queue/fence lifetime retirement, descriptor pre-submit hookup or device-removal quarantine exists in this Stage 1 PR.

@@ -1,7 +1,7 @@
 # SixEra submission pipeline design
 
 Last revised: 2026-12-19  
-Status: Stage 1 bounded scheduler primitive is staged on this fresh branch from the current integration head. It is not wired into the D3D12 runtime. Exact-head Windows C++ CI and clang-format remain pending. The older PR #4 branch is preserved separately and unchanged.
+Status: Stage 1 bounded scheduler primitive is staged in draft PR #7 on the current integration base. It is not wired into the D3D12 runtime. Exact-head run #50558964771 on b163450e45eed4c510dcb761994185adc3a992de has passed compatibility docs and clang-format; MSVC/Core Check, Clang-CL builds and clang-tidy are still running, with tests pending. The older PR #4 branch is preserved separately and unchanged.
 
 ## Scope and ownership
 
@@ -53,7 +53,7 @@ The source's performance observations in `docs/findings.md` are Belobug measurem
 ## Initial implementation sequence
 
 - Stage 0: source-to-native crosswalk, ordering/lifetime contract and tests plan (this document).
-- Stage 1: **implemented as an isolated primitive in draft PR #4; exact-head validation pending** — host-testable bounded batch/worker/coordinator with count and byte limits, FIFO sequence assignment, producer backpressure, cancellation, exception propagation, pre-submit hook seam and deterministic shutdown. Run #50544744185 found 114 clang-format diagnostics, two Clang-CL errors from const futures, and MSVC C26432 on the scope guard. Commit `e5d39a6` corrects the two compiler defects; no run on that commit was available yet, and clang-format remains uncorrected. It is not integrated into the console queue yet.
+- Stage 1: **implemented as an isolated primitive in draft PR #7** — host-testable bounded batch/worker/coordinator with count and byte limits, FIFO sequence assignment, producer backpressure, cancellation, exception propagation, pre-submit hook seam and deterministic shutdown. The initial Windows run exposed clang-format violations; exact clang-format 22.1 formatting was applied in commit `db29ac667f43b0c7b0281f84b9824632fe03495e`, which changed only the scheduler header/source and scheduler tests. On exact PR head `b163450e45eed4c510dcb761994185adc3a992de`, run #50558964771 has passed clang-format and compatibility docs; MSVC/Core Check and Clang-CL builds plus clang-tidy are still running, and tests have not started. This primitive is not integrated into the console queue yet.
 - Stage 2: add per-list operation encoding and host-list replay, with command-call coverage tests and call-time argument ownership.
 - Stage 3: connect a per-D3D12-queue lane; sequence execute/wait/signal/present consistently and hold resource ownership through fence retirement.
 - Stage 4: integrate Engineer 1's agreed pre-submit hook, then test the combined descriptor/scheduler boundary. Avoid shared `ConsoleDevice.cpp` edits before that agreement.
@@ -82,7 +82,7 @@ SixEra-only implementation is not automatically eligible for OpenEra. A backport
 
 Run [#50544744185](https://github.com/HelaFaye/SixEra/actions/runs/50544744185) tested pre-fix code head `be642e88...`. MSVC Core Check failed on C26432 for `ActiveSchedulerScope`; Clang-CL failed at `SubmissionSchedulerTests.cpp:120` and `:248` because `std::future::get()` was called on const futures. Run [#50545144978](https://github.com/HelaFaye/SixEra/actions/runs/50545144978) tested the docs-only `da88a76...` head, not the code fix, and reproduced the Clang-CL future errors. Code commit `e5d39a6...` deletes the guard's move operations explicitly and makes both test futures mutable. Exact-head validation is still required.
 
-Clang-format 22.1.8 reports 114 violations across the three scheduler/test files. The formatting executable was not available locally, so no style-only manual approximation or lint suppression was applied. Run the repository's formatter on those files before treating Stage 1 as CI-clean.
+The initial formatter run reported 114 violations across the three scheduler/test files. The repository's Windows CI formatter was used to apply the exact clang-format 22.1 output in commit `db29ac667f43b0c7b0281f84b9824632fe03495e`. The subsequent exact-head run #50558964771 reports clang-format passed; clang-tidy remains in progress.
 
 
 
