@@ -201,3 +201,11 @@ Next:
 5. Keep direct heap indexing disabled until a sound per-heap lifetime and queue-retirement policy exists.
 
 Engineer 2 owns QueueExecuteCommandLists/QueueSignal lease attachment and retirement. No queue integration or runtime/title claim is complete.
+
+### Descriptor volatility and pinning checkpoint — d0aa3d21cfc7ff0738981e93f038d201e3383d20
+
+Current PR #5 head [`d0aa3d21cfc7ff0738981e93f038d201e3383d20`](https://github.com/HelaFaye/SixEra/commit/d0aa3d21cfc7ff0738981e93f038d201e3383d20); exact-head [workflow #50558047728](https://github.com/HelaFaye/SixEra/actions/runs/50558047728) is in progress (Compatibility docs passed; compiler/test and format/tidy jobs are pending).
+
+Static descriptor ranges capture their descriptor-slot generations when a root table is recorded. A changed generation causes pre-submit lease preparation to fail closed. Volatile ranges accept the current descriptor generation at pre-submit. Both range types are pinned after preparation until the scheduler releases the move-only lease. Writes and copy destinations are rejected while a pin is active. Root-signature flags/direct-indexing modes are retained; directly indexed heaps and unparsed non-null signatures are rejected.
+
+Current E1 tasks: implement resource-data `DATA_*` lifetime/volatility semantics; implement opaque mirror descriptor storage/population/versioning; observe direct title-memory writes; add parser/static-vs-volatile Windows integration tests. Engineer 2 still owns the queue/fence insertion and retirement path. No runtime/GPU qualification is claimed.
