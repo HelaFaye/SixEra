@@ -1,6 +1,7 @@
 #include <array>
 #include <cstdint>
 #include <memory>
+#include <limits>
 #include <stdexcept>
 #include <utility>
 #include <vector>
@@ -198,7 +199,7 @@ TEST_CASE("List recording flush preserves order around synchronous native operat
     CHECK_FALSE(recording.Flush());
 }
 
-TEST_CASE("List recording retains captures until the explicit fence-reset boundary", "[graphics][recording]")
+TEST_CASE("List recording exposes captures for queue-owned fence retirement", "[graphics][recording]")
 {
     struct Lifetime
     {
@@ -230,7 +231,7 @@ TEST_CASE("List recording retains captures until the explicit fence-reset bounda
     CHECK(destroyed == 0);
     CHECK(recording.RetainedSegmentCount() == 1);
 
-    REQUIRE(recording.ResetAfterFence());
+    REQUIRE(recording.ResetAfterNativeReset());
     CHECK(weak.expired());
     CHECK(destroyed == 1);
     CHECK(recording.CurrentState() == CommandListRecording::State::Recording);
@@ -252,7 +253,7 @@ TEST_CASE("List recording fails closed after a partial replay and can restart af
     CHECK(order == expected);
     CHECK(recording.Record([&order] { order.push_back(3); }) == CommandRecorder::RecordResult::Failed);
 
-    REQUIRE(recording.ResetAfterFence());
+    REQUIRE(recording.ResetAfterNativeReset());
     CHECK(recording.Record([&order] { order.push_back(4); }) == CommandRecorder::RecordResult::Recorded);
     CHECK(recording.Finish());
     const std::vector<int> finalExpected{1, 4};
@@ -266,10 +267,10 @@ TEST_CASE("List recording cannot reset away unflushed commands", "[graphics][rec
     std::vector<int> order;
 
     REQUIRE(recording.Record([&order] { order.push_back(1); }) == CommandRecorder::RecordResult::Recorded);
-    CHECK_FALSE(recording.ResetAfterFence());
+    CHECK_FALSE(recording.ResetAfterNativeReset());
     CHECK(recording.CurrentState() == CommandListRecording::State::Recording);
     CHECK(recording.Finish());
-    CHECK(recording.ResetAfterFence());
+    CHECK(recording.ResetAfterNativeReset());
     CHECK(order == std::vector<int>{1});
 }
 
@@ -310,7 +311,7 @@ TEST_CASE("Queue retirement preserves recorded captures across list reset until 
 
     // This is the title's legal Reset after ExecuteCommandLists returned. The
     // queue-side ticket, not the list, now owns the in-flight capture.
-    REQUIRE(recording.ResetAfterFence());
+    REQUIRE(recording.ResetAfterNativeReset());
     CHECK_FALSE(weak.expired());
     CHECK(destroyed == 0);
 
