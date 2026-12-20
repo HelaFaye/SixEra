@@ -47,7 +47,7 @@ TEST_CASE("Submission scheduler prepares independently but submits in admission 
     };
 
     const auto first = scheduler.Enqueue(8,
-                                         [&](std::stop_token)
+                                         [&](const std::stop_token&)
                                          {
                                              releaseFirstFuture.wait();
                                              SubmissionScheduler::PreparedSubmission submission;
@@ -58,7 +58,7 @@ TEST_CASE("Submission scheduler prepares independently but submits in admission 
     REQUIRE(first);
 
     const auto second = scheduler.Enqueue(8,
-                                          [&](std::stop_token)
+                                          [&](const std::stop_token&)
                                           {
                                               secondPrepared.set_value();
                                               SubmissionScheduler::PreparedSubmission submission;
@@ -92,7 +92,7 @@ TEST_CASE("Submission scheduler applies batch and byte backpressure", "[graphics
     const auto releaseSubmitFuture = releaseSubmit.get_future().share();
 
     const auto first = scheduler.Enqueue(8,
-                                         [&](std::stop_token)
+                                         [&](const std::stop_token&)
                                          {
                                              auto submission = EmptySubmission();
                                              submission.Submit = [&]
@@ -110,7 +110,7 @@ TEST_CASE("Submission scheduler applies batch and byte backpressure", "[graphics
     std::thread producer(
         [&]
         {
-            auto second = scheduler.Enqueue(1, [](std::stop_token) { return EmptySubmission(); });
+            auto second = scheduler.Enqueue(1, [](const std::stop_token&) { return EmptySubmission(); });
             secondTicket.set_value(second);
         });
 
@@ -125,7 +125,7 @@ TEST_CASE("Submission scheduler applies batch and byte backpressure", "[graphics
     REQUIRE(second);
     CHECK(scheduler.Wait(*first) == SubmissionScheduler::WaitResult::Submitted);
     CHECK(scheduler.Wait(*second) == SubmissionScheduler::WaitResult::Submitted);
-    CHECK_FALSE(scheduler.Enqueue(9, [](std::stop_token) { return EmptySubmission(); }));
+    CHECK_FALSE(scheduler.Enqueue(9, [](const std::stop_token&) { return EmptySubmission(); }));
     scheduler.Shutdown(SubmissionScheduler::ShutdownMode::Drain);
 }
 
@@ -144,9 +144,9 @@ TEST_CASE("Submission scheduler cancels pending work and joins an active prepara
 
     const auto first =
         scheduler.Enqueue(8,
-                          [&](std::stop_token stopToken)
+                          [&](const std::stop_token& stopToken)
                           {
-                              [[maybe_unused]] std::stop_callback onStop(stopToken, [&] { stopRequested.set_value(); });
+                              [[maybe_unused]] const std::stop_callback onStop(stopToken, [&] { stopRequested.set_value(); });
                               preparationStarted.set_value();
                               releasePreparationFuture.wait();
                               SubmissionScheduler::PreparedSubmission submission;
@@ -158,7 +158,7 @@ TEST_CASE("Submission scheduler cancels pending work and joins an active prepara
     REQUIRE(preparationStartedFuture.wait_for(2s) == std::future_status::ready);
 
     const auto second = scheduler.Enqueue(8,
-                                          [&](std::stop_token)
+                                          [&](const std::stop_token&)
                                           {
                                               ++secondPreparations;
                                               return EmptySubmission();
@@ -187,7 +187,7 @@ TEST_CASE("Submission scheduler propagates preparation failures and cancels late
     const auto releaseFailureFuture = releaseFailure.get_future().share();
 
     const auto failed = scheduler.Enqueue(8,
-                                          [&](std::stop_token) -> SubmissionScheduler::PreparedSubmission
+                                          [&](const std::stop_token&) -> SubmissionScheduler::PreparedSubmission
                                           {
                                               releaseFailureFuture.wait();
                                               throw std::runtime_error("synthetic prepare failure");
@@ -195,7 +195,7 @@ TEST_CASE("Submission scheduler propagates preparation failures and cancels late
     REQUIRE(failed);
 
     const auto later = scheduler.Enqueue(8,
-                                         [&](std::stop_token)
+                                         [&](const std::stop_token&)
                                          {
                                              SubmissionScheduler::PreparedSubmission submission;
                                              submission.Submit = [&] { ++submitted; };
@@ -222,7 +222,7 @@ TEST_CASE("Submission scheduler enforces the retained-byte limit independently",
     const auto releaseSubmitFuture = releaseSubmit.get_future().share();
 
     const auto first = scheduler.Enqueue(8,
-                                         [&](std::stop_token)
+                                         [&](const std::stop_token&)
                                          {
                                              auto submission = EmptySubmission();
                                              submission.Submit = [&]
@@ -238,7 +238,7 @@ TEST_CASE("Submission scheduler enforces the retained-byte limit independently",
     std::promise<std::optional<SubmissionScheduler::Sequence>> secondTicket;
     auto secondTicketFuture = secondTicket.get_future();
     std::thread producer(
-        [&] { secondTicket.set_value(scheduler.Enqueue(1, [](std::stop_token) { return EmptySubmission(); })); });
+        [&] { secondTicket.set_value(scheduler.Enqueue(1, [](const std::stop_token&) { return EmptySubmission(); })); });
 
     const bool producerWasBlocked = secondTicketFuture.wait_for(50ms) == std::future_status::timeout;
     releaseSubmit.set_value();
@@ -262,7 +262,7 @@ TEST_CASE("Submission scheduler pre-submit failure prevents queue submission", "
 
     const auto ticket = scheduler.Enqueue(
         8,
-        [&](std::stop_token)
+        [&](const std::stop_token&)
         {
             SubmissionScheduler::PreparedSubmission submission;
             submission.BeforeSubmit = [] { throw std::runtime_error("synthetic descriptor synchronization failure"); };
@@ -289,7 +289,7 @@ TEST_CASE("Submission scheduler drain submits every accepted operation", "[graph
     for (uint64_t i = 0; i < 8; ++i)
     {
         const auto ticket = scheduler.Enqueue(8,
-                                              [&, i](std::stop_token)
+                                              [&, i](const std::stop_token&)
                                               {
                                                   SubmissionScheduler::PreparedSubmission submission;
                                                   submission.Submit = [&, i]
@@ -320,14 +320,14 @@ TEST_CASE("Submission scheduler drains an empty queue and shutdown is idempotent
     scheduler.Shutdown(SubmissionScheduler::ShutdownMode::Drain);
 
     CHECK(scheduler.Wait(0) == SubmissionScheduler::WaitResult::UnknownTicket);
-    CHECK_FALSE(scheduler.Enqueue(1, [](std::stop_token) { return EmptySubmission(); }));
+    CHECK_FALSE(scheduler.Enqueue(1, [](const std::stop_token&) { return EmptySubmission(); }));
     CHECK(scheduler.Failure() == nullptr);
 }
 
 TEST_CASE("Submission scheduler cancels prepared work that is waiting behind an earlier sequence",
           "[graphics][submission]")
 {
-    SubmissionScheduler scheduler(TestOptions(2, 3, 64));
+    SubmissionScheduler scheduler(TestOptions(2, 2, 64));
     std::promise<void> firstStarted;
     const auto firstStartedFuture = firstStarted.get_future();
     std::promise<void> releaseFirst;
@@ -338,7 +338,7 @@ TEST_CASE("Submission scheduler cancels prepared work that is waiting behind an 
     std::atomic<uint32_t> submitted = 0;
 
     const auto first = scheduler.Enqueue(8,
-                                         [&](std::stop_token)
+                                         [&](const std::stop_token&)
                                          {
                                              firstStarted.set_value();
                                              releaseFirstFuture.wait();
@@ -351,7 +351,7 @@ TEST_CASE("Submission scheduler cancels prepared work that is waiting behind an 
     REQUIRE(firstStartedFuture.wait_for(2s) == std::future_status::ready);
 
     const auto second = scheduler.Enqueue(8,
-                                          [&](std::stop_token)
+                                          [&](const std::stop_token&)
                                           {
                                               secondPrepared.set_value();
                                               SubmissionScheduler::PreparedSubmission submission;
@@ -363,6 +363,9 @@ TEST_CASE("Submission scheduler cancels prepared work that is waiting behind an 
     REQUIRE(secondPreparedFuture.wait_for(2s) == std::future_status::ready);
 
     std::thread shutdown([&] { scheduler.Shutdown(SubmissionScheduler::ShutdownMode::CancelPending); });
+    // Both admitted batches occupy the count limit. This enqueue blocks until
+    // shutdown publishes Cancelling, then is rejected before preparation 0 is released.
+    CHECK_FALSE(scheduler.Enqueue(8, [](const std::stop_token&) { return EmptySubmission(); }));
     releaseFirst.set_value();
     shutdown.join();
 

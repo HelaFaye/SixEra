@@ -12,6 +12,7 @@
 #include <mutex>
 #include <stdexcept>
 #include <thread>
+#include <type_traits>
 #include <utility>
 #include <vector>
 
@@ -19,18 +20,22 @@ namespace OpenEra::Graphics
 {
 namespace
 {
-thread_local const void* t_runningScheduler = nullptr;
+const void*& CurrentScheduler() noexcept
+{
+    static thread_local const void* currentScheduler = nullptr;
+    return currentScheduler;
+}
 
 class ActiveSchedulerScope final
 {
 public:
     explicit ActiveSchedulerScope(const void* scheduler) noexcept
-        : m_previous(t_runningScheduler)
+        : m_previous(CurrentScheduler())
     {
-        t_runningScheduler = scheduler;
+        CurrentScheduler() = scheduler;
     }
 
-    ~ActiveSchedulerScope() { t_runningScheduler = m_previous; }
+    ~ActiveSchedulerScope() { CurrentScheduler() = m_previous; }
 
     ActiveSchedulerScope(const ActiveSchedulerScope&) = delete;
     ActiveSchedulerScope& operator=(const ActiveSchedulerScope&) = delete;
@@ -42,9 +47,10 @@ private:
 };
 } // namespace
 
-struct SubmissionScheduler::Impl
+class SubmissionScheduler::Impl
 {
-    enum class State
+public:
+    enum class State : std::uint8_t
     {
         Running,
         Draining,
@@ -79,7 +85,7 @@ struct SubmissionScheduler::Impl
         // The ready vector never grows beyond the admitted-batch cap. This
         // avoids allocating while workers hand prepared operations to the
         // ordered submitter.
-        m_ready.reserve(m_options.MaxOutstandingBatches);
+        m_ready.resize(m_options.MaxOutstandingBatches);
 
         try
         {
@@ -193,9 +199,7 @@ struct SubmissionScheduler::Impl
             throw std::logic_error("submission scheduler cannot shut down from one of its callbacks");
         }
 
-        std::deque<Pending> pending;
-        std::vector<Ready> ready;
-        bool requestStop = false;
+        bool cancelPending = false;
         {
             const std::scoped_lock lock(m_mutex);
             if (mode == ShutdownMode::Drain && m_state == State::Running)
@@ -208,29 +212,34 @@ struct SubmissionScheduler::Impl
                 // A sequence already claimed by the submitter is allowed to
                 // finish. Everything after it is cancelled.
                 m_cancelledFrom = m_submitting ? m_submittingSequence + 1 : m_nextSubmitSequence;
-                pending.swap(m_pending);
-                ready.swap(m_ready);
-                for (const Pending& item : pending)
+                for (const Pending& item : m_pending)
                 {
                     ReleaseOutstandingLocked(item.Bytes);
                 }
-                for (const Ready& item : ready)
-                {
-                    ReleaseOutstandingLocked(item.Bytes);
-                }
-                requestStop = true;
+                m_pending.clear();
+                cancelPending = true;
             }
         }
 
-        if (requestStop)
+        if (cancelPending)
         {
             m_stopSource.request_stop();
+            for (size_t i = 0; i < m_ready.size(); ++i)
+            {
+                PreparedSubmission submission;
+                {
+                    const std::scoped_lock lock(m_mutex);
+                    if (!m_ready[i])
+                    {
+                        continue;
+                    }
+                    ReleaseOutstandingLocked(m_ready[i]->Bytes);
+                    submission = std::move(m_ready[i]->Submission);
+                    m_ready[i].reset();
+                }
+                CancelWork(submission);
+            }
         }
-        for (Ready& item : ready)
-        {
-            CancelWork(item.Submission);
-        }
-        pending.clear();
         m_changed.notify_all();
 
         const std::scoped_lock joinLock(m_joinMutex);
@@ -255,7 +264,7 @@ struct SubmissionScheduler::Impl
 
     bool IsOwnThread() const noexcept { return t_runningScheduler == this; }
 
-    void ReleaseOutstandingLocked(size_t bytes)
+    void ReleaseOutstandingLocked(size_t bytes) noexcept
     {
         if (m_outstandingBatches != 0)
         {
@@ -333,33 +342,36 @@ struct SubmissionScheduler::Impl
             }
 
             bool cancelled = false;
+            PreparedSubmission cancelledSubmission;
             {
                 const std::scoped_lock lock(m_mutex);
                 cancelled = m_state == State::Cancelling || m_state == State::Failed || m_state == State::Stopped;
                 if (cancelled)
                 {
                     ReleaseOutstandingLocked(item.Bytes);
+                    cancelledSubmission = std::move(ready.Submission);
                 }
                 else
                 {
-                    const auto position = std::lower_bound(m_ready.begin(), m_ready.end(), ready.Number,
-                                                           [](const Ready& existing, Sequence number)
-                                                           { return existing.Number < number; });
-                    m_ready.insert(position, std::move(ready));
+                    const auto emptySlot = std::ranges::find_if(m_ready, [](const std::optional<Ready>& existing)
+                                                               { return !existing.has_value(); });
+                    if (emptySlot == m_ready.end())
+                    {
+                        std::terminate();
+                    }
+                    emptySlot->emplace(std::move(ready));
                 }
             }
             if (cancelled)
             {
-                CancelWork(ready.Submission);
+                CancelWork(cancelledSubmission);
             }
             m_changed.notify_all();
         }
     }
 
-    void Fail(Ready&& current, std::exception_ptr error)
+    void Fail(Ready& current, const std::exception_ptr& error) noexcept
     {
-        std::deque<Pending> pending;
-        std::vector<Ready> ready;
         {
             const std::scoped_lock lock(m_mutex);
             m_state = State::Failed;
@@ -368,24 +380,29 @@ struct SubmissionScheduler::Impl
             m_failure = error;
             m_submitting = false;
             ReleaseOutstandingLocked(current.Bytes);
-            pending.swap(m_pending);
-            ready.swap(m_ready);
-            for (const Pending& item : pending)
+            for (const Pending& item : m_pending)
             {
                 ReleaseOutstandingLocked(item.Bytes);
             }
-            for (const Ready& item : ready)
-            {
-                ReleaseOutstandingLocked(item.Bytes);
-            }
+            m_pending.clear();
         }
         m_stopSource.request_stop();
         CancelWork(current.Submission);
-        for (Ready& item : ready)
+        for (size_t i = 0; i < m_ready.size(); ++i)
         {
-            CancelWork(item.Submission);
+            PreparedSubmission submission;
+            {
+                const std::scoped_lock lock(m_mutex);
+                if (!m_ready[i])
+                {
+                    continue;
+                }
+                ReleaseOutstandingLocked(m_ready[i]->Bytes);
+                submission = std::move(m_ready[i]->Submission);
+                m_ready[i].reset();
+            }
+            CancelWork(submission);
         }
-        pending.clear();
         m_changed.notify_all();
     }
 
@@ -401,8 +418,8 @@ struct SubmissionScheduler::Impl
                                [this]
                                {
                                    const bool nextReady =
-                                       std::ranges::any_of(m_ready, [this](const Ready& item)
-                                                           { return item.Number == m_nextSubmitSequence; });
+                                       std::ranges::any_of(m_ready, [this](const std::optional<Ready>& item)
+                                                           { return item && item->Number == m_nextSubmitSequence; });
                                    return nextReady || m_state == State::Cancelling || m_state == State::Failed ||
                                           m_state == State::Stopped ||
                                           (m_state == State::Draining && m_outstandingBatches == 0);
@@ -420,14 +437,14 @@ struct SubmissionScheduler::Impl
                     return;
                 }
 
-                const auto position = std::find_if(m_ready.begin(), m_ready.end(), [this](const Ready& item)
-                                                   { return item.Number == m_nextSubmitSequence; });
+                const auto position = std::ranges::find_if(m_ready, [this](const std::optional<Ready>& item)
+                                                           { return item && item->Number == m_nextSubmitSequence; });
                 if (position == m_ready.end())
                 {
                     continue;
                 }
-                current = std::move(*position);
-                m_ready.erase(position);
+                current = std::move(**position);
+                position->reset();
                 m_submitting = true;
                 m_submittingSequence = current.Number;
             }
@@ -435,7 +452,7 @@ struct SubmissionScheduler::Impl
             if (current.Error)
             {
                 const std::exception_ptr error = current.Error;
-                Fail(std::move(current), error);
+                Fail(current, error);
                 return;
             }
 
@@ -449,7 +466,7 @@ struct SubmissionScheduler::Impl
             }
             catch (...)
             {
-                Fail(std::move(current), std::current_exception());
+                Fail(current, std::current_exception());
                 return;
             }
 
@@ -473,6 +490,7 @@ struct SubmissionScheduler::Impl
         }
     }
 
+private:
     const Options m_options;
     mutable std::mutex m_mutex;
     std::mutex m_joinMutex;
@@ -480,7 +498,7 @@ struct SubmissionScheduler::Impl
     std::stop_source m_stopSource;
     State m_state = State::Running;
     std::deque<Pending> m_pending;
-    std::vector<Ready> m_ready;
+    std::vector<std::optional<Ready>> m_ready;
     std::vector<std::thread> m_workers;
     std::thread m_submitter;
 

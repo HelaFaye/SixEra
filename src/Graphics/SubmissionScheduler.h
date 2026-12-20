@@ -24,7 +24,7 @@ class SubmissionScheduler final
 public:
     using Sequence = uint64_t;
 
-    enum class WaitResult
+    enum class WaitResult : std::uint8_t
     {
         Submitted, // The CPU-side submit callback returned successfully; not a GPU fence completion.
         Failed,    // Preparation, pre-submit synchronization or submission failed for this sequence.
@@ -32,7 +32,7 @@ public:
         UnknownTicket,
     };
 
-    enum class ShutdownMode
+    enum class ShutdownMode : std::uint8_t
     {
         Drain,         // Submit every accepted operation in sequence order.
         CancelPending, // Cancel queued/prepared work; an operation already in the submit callback may finish.
@@ -42,7 +42,7 @@ public:
     {
         size_t WorkerCount = 2;
         size_t MaxOutstandingBatches = 64;
-        size_t MaxOutstandingBytes = 64 * 1024 * 1024;
+        size_t MaxOutstandingBytes = size_t{64} * 1024 * 1024;
     };
 
     struct PreparedSubmission
