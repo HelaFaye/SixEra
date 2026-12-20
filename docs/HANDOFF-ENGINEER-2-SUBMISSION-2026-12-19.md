@@ -150,3 +150,23 @@ Your owned source boundary remains unchanged:
 Required sequence remains preflight all list leases and merge them before native execution; reserve queue retention before executing; skip the native batch and post-submit CPU-write loop if preparation fails; after execute retain the lease pending; attach pending leases to the next successful same-queue fence value; retire only after completion; quarantine after failed signal/device removal. Serialize execute/signal bookkeeping per queue and retain independently for every queue. ExecuteCommandLists returns void, so it is not a completion signal.
 
 Directly indexed heap signatures are rejected on the descriptor side until a safe retention policy is available. Engineer 2 must not assume direct heap indexing is covered by the current lease.
+
+
+## Updated source-CI route — 2026-12-19
+
+Belobug PR #9's current head is `b44fefd98c97b6106859ba6e0940248aa2680b31`. The latest run `50548849812` failed Clippy, Default tests, Diagnostics tests and aggregate `check`, but all substantive jobs exposed empty step arrays and completed within roughly three seconds. The connected log-download path returns `BlobNotFound` for the earlier run `50535652005`. There is still no compiler, test or lint diagnostic; root cause remains unverified.
+
+A separate workflow is staged in SixEra at `.github/workflows/victory-source-validation.yml` on branch `ci/validate-victory-source-20261219` (workflow commit `09e236cb18755ab907f90b3fc2bd20e50d450606`, based on integration head `cca8c81ebcbc89c31fb208a6bd1113273241bbbd`). It uses a standard Windows hosted runner in the public SixEra repository, resolves the immutable `vendor/VIctory` gitlink by default, records the pinned Windows Rust toolchain, and runs the five format/Clippy/test gates from this handoff. Manual dispatch accepts an exact source SHA to test a separate revision such as the current PR #9 head.
+
+**One-time execution prerequisite:** add an Actions secret named `VICTORY_SOURCE_READ_TOKEN` in SixEra containing a fine-grained token restricted to the private `HelaFaye/Belobug-HUD-Audit-Handoff` repository with Contents: Read. The SixEra workflow's repository-scoped `GITHUB_TOKEN` cannot access a second private repository. The token is used only for checkout, with credential persistence disabled. Do not send the token in chat or commit it.
+
+The workflow is staged, not yet executed successfully. Do not call source validation complete until its exact-head Windows run supplies toolchain output and passes all required gates. Keep Belobug PR #9 draft and do not make speculative source changes.
+
+
+### Alternate CI first-run result — 2026-12-19
+
+The dedicated SixEra public-runner workflow has been exercised: [run #50557904510](https://github.com/HelaFaye/SixEra/actions/runs/50557904510), on initial branch head `f081f430b37f127e0b7c72c996b8583b65102136`.
+
+The job successfully checked out SixEra metadata and resolved the exact `vendor/VIctory` gitlink. It then failed at **Require the private-source read credential** because `VICTORY_SOURCE_READ_TOKEN` was empty/unavailable. The private checkout, Rust toolchain, formatting, Clippy and tests were therefore skipped. This is an explicit configuration/access blocker, not a Rust failure.
+
+The temporary duplicate source-validation job added to the existing SixEra `ci.yml` was removed; the dedicated workflow is the sole validation path. PR #6 remains draft. Add the fine-grained token secret described above to SixEra, then rerun failed job(s) on run #50557904510 or dispatch the workflow with the exact target SHA. Record actual Windows toolchain and test results before considering this source validated.
