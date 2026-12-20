@@ -7,6 +7,7 @@
 
 #include <atomic>
 #include <cstddef>
+#include <cstdint>
 #include <limits>
 #include <memory>
 #include <type_traits>
@@ -40,7 +41,7 @@ private:
 class CommandRecorder final
 {
 public:
-    enum class State
+    enum class State : std::uint8_t
     {
         Recording,
         Sealed,
@@ -49,7 +50,7 @@ public:
         Failed,
     };
 
-    enum class RecordResult
+    enum class RecordResult : std::uint8_t
     {
         Recorded,
         NotRecording,
@@ -83,15 +84,15 @@ public:
             return RecordResult::Failed;
         }
 
-        constexpr size_t commandBytes = sizeof(CommandModel<StoredCallable>);
-        constexpr size_t maxBytes = std::numeric_limits<size_t>::max();
-        if (additionalOwnedBytes > maxBytes - commandBytes)
+        constexpr size_t CommandBytes = sizeof(CommandModel<StoredCallable>);
+        constexpr size_t MaxSize = std::numeric_limits<size_t>::max();
+        if (additionalOwnedBytes > MaxSize - CommandBytes)
         {
             m_state = State::Failed;
             return RecordResult::BudgetExceeded;
         }
-        const size_t reservation = commandBytes + additionalOwnedBytes;
-        if (reservation > maxBytes - m_accountedBytes || m_commandCount == maxBytes)
+        const size_t reservation = CommandBytes + additionalOwnedBytes;
+        if (reservation > maxBytes - m_accountedBytes || m_commandCount == MaxSize)
         {
             m_state = State::Failed;
             return RecordResult::BudgetExceeded;
@@ -153,9 +154,8 @@ private:
     template <typename Callable>
     struct CommandModel final : Command
     {
-        template <typename Function>
-        explicit CommandModel(Function&& callable)
-            : Operation(std::forward<Function>(callable))
+        explicit CommandModel(Callable callable)
+            : Operation(std::move(callable))
         {
         }
 

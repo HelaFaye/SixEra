@@ -15,23 +15,28 @@ TEST_CASE("Command recorder seals and replays owned commands in call order", "[g
 {
     auto budget = std::make_shared<CommandRecordingBudget>(4096);
     CommandRecorder recorder(budget);
-    std::vector<int> replayed;
+    std::vector<uint32_t> replayed;
 
     CHECK(recorder.Record([&replayed] { replayed.push_back(1); }, 0) == CommandRecorder::RecordResult::Recorded);
 
     struct RecordCopied
     {
-        std::vector<int>& Replayed;
-        std::vector<uint32_t> Values;
+        RecordCopied(std::vector<uint32_t>* replayed, std::vector<uint32_t> values)
+            : Replayed(replayed), Values(std::move(values))
+        {
+        }
 
-        void operator()() const { Replayed.push_back(static_cast<int>(Values.at(1))); }
+        void operator()() const { Replayed->push_back(Values.at(1)); }
+
+        std::vector<uint32_t>* Replayed;
+        std::vector<uint32_t> Values;
     };
 
     std::array<uint32_t, 3> source{7, 11, 13};
     std::vector<uint32_t> copied(source.begin(), source.end());
     const size_t copiedBytes = copied.capacity() * sizeof(uint32_t);
-    RecordCopied recordCopied{replayed, std::move(copied)};
-    CHECK(recorder.Record(std::move(recordCopied), copiedBytes) == CommandRecorder::RecordResult::Recorded);
+    CHECK(recorder.Record(RecordCopied(&replayed, std::move(copied)), copiedBytes) ==
+          CommandRecorder::RecordResult::Recorded);
 
     source.fill(99);
     CHECK(recorder.Record([&replayed] { replayed.push_back(3); }, 0) == CommandRecorder::RecordResult::Recorded);
@@ -42,7 +47,7 @@ TEST_CASE("Command recorder seals and replays owned commands in call order", "[g
     CHECK(recorder.Record([&replayed] { replayed.push_back(4); }, 0) == CommandRecorder::RecordResult::NotRecording);
 
     recorder.Replay();
-    const std::vector<int> expected{1, 11, 3};
+    const std::vector<uint32_t> expected{1, 11, 3};
     CHECK(replayed == expected);
     CHECK(recorder.CurrentState() == CommandRecorder::State::Replayed);
     CHECK_THROWS_AS(recorder.Replay(), std::logic_error);
@@ -85,34 +90,44 @@ TEST_CASE("Command recorder retains captured owners until stream release", "[gra
 {
     struct Lifetime
     {
-        explicit Lifetime(int& destroyed)
+        explicit Lifetime(int* destroyed)
             : Destroyed(destroyed)
         {
         }
 
-        ~Lifetime() { ++Destroyed; }
+        Lifetime(const Lifetime&) = delete;
+        Lifetime& operator=(const Lifetime&) = delete;
+        Lifetime(Lifetime&&) = delete;
+        Lifetime& operator=(Lifetime&&) = delete;
 
-        int& Destroyed;
+        ~Lifetime() { ++(*Destroyed); }
+
+        int* Destroyed;
     };
 
     struct RetainOwner
     {
-        std::shared_ptr<Lifetime> Owner;
-        bool* Replayed;
+        RetainOwner(std::shared_ptr<Lifetime> owner, bool* replayed)
+            : Owner(std::move(owner)), Replayed(replayed)
+        {
+        }
 
         void operator()() const { *Replayed = Owner != nullptr; }
+
+        std::shared_ptr<Lifetime> Owner;
+        bool* Replayed;
     };
 
     int destroyed = 0;
     std::weak_ptr<Lifetime> weak;
     {
-        auto owner = std::make_shared<Lifetime>(destroyed);
+        auto owner = std::make_shared<Lifetime>(&destroyed);
         weak = owner;
         auto budget = std::make_shared<CommandRecordingBudget>(1024);
         CommandRecorder recorder(budget);
         bool replayRetainedOwner = false;
-        RetainOwner retainOwner{std::move(owner), &replayRetainedOwner};
-        REQUIRE(recorder.Record(std::move(retainOwner), 0) == CommandRecorder::RecordResult::Recorded);
+        REQUIRE(recorder.Record(RetainOwner(std::move(owner), &replayRetainedOwner), 0) ==
+                CommandRecorder::RecordResult::Recorded);
         REQUIRE(recorder.Seal());
         CHECK(weak.lock() != nullptr);
         recorder.Replay();
