@@ -93,6 +93,18 @@ jobs:
           $files = git ls-files 'src/*.h' 'src/*.cpp' 'tests/*.h' 'tests/*.cpp'
           clang-format --dry-run --Werror $files
 
+      - name: Capture exact SubmitLoop formatter output (temporary diagnostic)
+        if: failure()
+        shell: pwsh
+        run: |
+          clang-format -i src/Graphics/SubmissionScheduler.cpp
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $cpp = Get-Content 'src/Graphics/SubmissionScheduler.cpp'
+          Write-Host '--- SubmissionScheduler.cpp formatter output (lines 455-485) ---'
+          for ($i = 454; $i -lt [Math]::Min(485, $cpp.Count); $i++) {
+            Write-Host ('{0,4}: {1}' -f ($i + 1), $cpp[$i])
+          }
+
       # Pull requests check the files they change (and files including a changed header); pushes to
       # main check every file.
       - name: clang-tidy
