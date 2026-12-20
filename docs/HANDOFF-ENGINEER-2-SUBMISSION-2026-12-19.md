@@ -150,3 +150,17 @@ Your owned source boundary remains unchanged:
 Required sequence remains preflight all list leases and merge them before native execution; reserve queue retention before executing; skip the native batch and post-submit CPU-write loop if preparation fails; after execute retain the lease pending; attach pending leases to the next successful same-queue fence value; retire only after completion; quarantine after failed signal/device removal. Serialize execute/signal bookkeeping per queue and retain independently for every queue. ExecuteCommandLists returns void, so it is not a completion signal.
 
 Directly indexed heap signatures are rejected on the descriptor side until a safe retention policy is available. Engineer 2 must not assume direct heap indexing is covered by the current lease.
+
+## Descriptor lease contract update — d0aa3d21cfc7ff0738981e93f038d201e3383d20
+
+Engineer 1's draft [PR #5](https://github.com/HelaFaye/SixEra/pull/5), head [`d0aa3d21cfc7ff0738981e93f038d201e3383d20`](https://github.com/HelaFaye/SixEra/commit/d0aa3d21cfc7ff0738981e93f038d201e3383d20), now returns a move-only list lease from `ListBindings::PrepareDescriptorLease()`. It preserves root-signature flags; rejects direct heap indexing and unparsed signatures; captures static descriptor generations at root-table set time; snapshots volatile descriptor ranges at pre-submit; and pins all leased slots against mutation until retirement. Exact-head [workflow #50558047728](https://github.com/HelaFaye/SixEra/actions/runs/50558047728) is running: Compatibility docs passed; compiler/test and format/tidy jobs are pending.
+
+Engineer 2's integration boundary remains:
+- Inspect each submitted list and prepare its descriptor lease before native execution.
+- Merge all prepared list leases into one batch lease before `ExecuteCommandLists`; if any preparation/merge fails, skip native execution and the post-execute CPU-write mirror loop.
+- Reserve queue-retention capacity before execution, then retain the batch lease for the submitting queue.
+- Bind the lease to a successful same-queue completion marker; do not infer completion from `ExecuteCommandLists` (it returns `void`).
+- Retire only after that queue's completion value is observed. Track every queue that may reference the version; all relevant completion points must pass.
+- If native execution may have happened but the signal fails, or device removal makes completion uncertain, quarantine the lease until teardown proves it safe to release.
+
+The common wrapper is `QueueExecuteCommandLists`; `QueueExecuteCommandListsConsole` delegates to it and must not duplicate the work. No queue/fence integration has been committed. Engineer 1 still owns `DATA_*` resource-data semantics, opaque mirror population/versioning and title-memory write observation.

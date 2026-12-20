@@ -155,3 +155,9 @@ PR #5 is at [69422f52eb9078619127de2faae47d5d862608e2](https://github.com/HelaFa
 Next descriptor tasks for Engineer 1: enforce root descriptor-range volatility/data flags; define and implement opaque mirror descriptor storage/population/versioning; detect direct title-memory writes; add parser/table/lease tests including direct-index rejection and volatility behavior; add Windows native descriptor integration evidence. Do not re-enable direct heap indexing without an explicit lifetime/retirement strategy.
 
 Engineer 2 remains responsible for inserting PrepareDescriptorLease before native ExecuteCommandLists, combining leases across command-list batches, queue-ordered fence association, completion-based retirement and quarantine on failed signal/device removal. That scheduler path is not yet implemented. PR #5 is not full descriptor parity.
+
+### Descriptor volatility and lease checkpoint — d0aa3d21cfc7ff0738981e93f038d201e3383d20
+
+PR #5 at [`d0aa3d21cfc7ff0738981e93f038d201e3383d20`](https://github.com/HelaFaye/SixEra/commit/d0aa3d21cfc7ff0738981e93f038d201e3383d20) extends root-table capture into descriptor-version validation. Root-signature 1.0/1.1/1.2 flags are retained. Static descriptor ranges capture their slot generations when `SetRootDescriptorTable` is recorded and are revalidated at pre-submit; volatile ranges use the latest valid generation at pre-submit. All submitted table ranges are pinned in one multi-heap lease so CPU writes/copy destinations are blocked until retirement. Direct heap-indexing flags remain rejected.
+
+Exact-head [workflow #50558047728](https://github.com/HelaFaye/SixEra/actions/runs/50558047728) is running (Compatibility docs passed; compiler/test and format/tidy jobs pending). The next gates are resource-data volatility semantics, opaque native mirror storage/population/versioning, direct title-memory write observation, and Engineer 2's queue/fence lease lifecycle. Do not mark descriptor parity complete.

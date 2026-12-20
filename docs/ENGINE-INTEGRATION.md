@@ -155,3 +155,16 @@ The descriptor side preserves root-signature flags, rejects directly indexed roo
 Engineer 2 owns the existing common QueueExecuteCommandLists pre-submit and QueueSignal fence path: preflight and merge before native execute, reserve retention before native execution, attach to same-queue fence values, retire after completion, and quarantine on uncertainty. No queue changes have been made yet.
 
 Remaining descriptor work: enforce range volatility semantics, populate opaque mirror descriptor bytes/versioning, observe direct title-memory writes, and add runtime integration tests. Direct heap indexing stays disabled until its lifetime policy is proven.
+
+## Descriptor semantics and queue handoff — d0aa3d21cfc7ff0738981e93f038d201e3383d20
+
+The current descriptor successor [PR #5](https://github.com/HelaFaye/SixEra/pull/5) at [`d0aa3d21cfc7ff0738981e93f038d201e3383d20`](https://github.com/HelaFaye/SixEra/commit/d0aa3d21cfc7ff0738981e93f038d201e3383d20) now preserves root-signature flags and applies descriptor-range volatility to descriptor versions:
+- Root-signature 1.0 ranges are treated with the version-1.0 volatile descriptor/data behavior.
+- Root-signature 1.1/1.2 ranges without `DESCRIPTORS_VOLATILE` capture initial descriptor generations at `SetRootDescriptorTable`; a generation change before pre-submit fails closed.
+- `DESCRIPTORS_VOLATILE` ranges may be updated before submission; the current slot versions are snapshotted when the lease is prepared.
+- Every range is pinned across execution through `ListBindings::PrepareDescriptorLease()`; active pins prevent writes and copy destinations from changing the leased version.
+- Root signatures using directly indexed descriptor heaps and unparsed non-null root signatures are rejected until those access patterns have explicit tracking.
+
+Still open: `DATA_*` resource-data volatility promises are not enforced; opaque native mirror descriptor storage/population/versioning and direct title-memory write detection are missing. Queue code is unchanged. Engineer 2 owns the common `QueueExecuteCommandLists` pre-submit path, `QueueSignal`, queue-specific completion tracking, multi-queue retirement and quarantine. The console execute wrapper delegates to the common wrapper; integrate only once.
+
+Exact-head [workflow #50558047728](https://github.com/HelaFaye/SixEra/actions/runs/50558047728) is running (Compatibility docs passed; MSVC + Core Check, Clang-CL and format/tidy pending).
