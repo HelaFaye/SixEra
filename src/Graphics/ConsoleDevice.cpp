@@ -4850,8 +4850,7 @@ ListOMSetRenderTargets(const StandIn* self, UINT count, const D3D12_CPU_DESCRIPT
 [[gsl::suppress("f.6")]] void STDMETHODCALLTYPE ListRSSetViewports(const StandIn* self, UINT count,
                                                                    const D3D12_VIEWPORT* viewports) noexcept
 {
-    if (count > D3D12_VIEWPORT_AND_SCISSORRECT_OBJECT_COUNT_PER_PIPELINE ||
-        (count != 0 && viewports == nullptr) ||
+    if (count > D3D12_VIEWPORT_AND_SCISSORRECT_OBJECT_COUNT_PER_PIPELINE || (count != 0 && viewports == nullptr) ||
         self == nullptr || self->ListRecording == nullptr)
     {
         if (auto* const list = ListInnerForImmediate(self))
@@ -4883,8 +4882,7 @@ ListOMSetRenderTargets(const StandIn* self, UINT count, const D3D12_CPU_DESCRIPT
 [[gsl::suppress("f.6")]] void STDMETHODCALLTYPE ListRSSetScissorRects(const StandIn* self, UINT count,
                                                                       const D3D12_RECT* rects) noexcept
 {
-    if (count > D3D12_VIEWPORT_AND_SCISSORRECT_OBJECT_COUNT_PER_PIPELINE ||
-        (count != 0 && rects == nullptr) ||
+    if (count > D3D12_VIEWPORT_AND_SCISSORRECT_OBJECT_COUNT_PER_PIPELINE || (count != 0 && rects == nullptr) ||
         self == nullptr || self->ListRecording == nullptr)
     {
         if (auto* const list = ListInnerForImmediate(self))
