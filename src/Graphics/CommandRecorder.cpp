@@ -271,7 +271,8 @@ bool CommandListRecording::AppendRetainedSegments(
 }
 
 CommandRecordingRetirement::Ticket::Ticket(
-    CommandRecordingRetirement& owner, std::unique_lock<std::mutex>&& lock,
+    CommandRecordingRetirement& owner,
+    std::unique_lock<std::mutex>&& lock,
     std::vector<std::shared_ptr<CommandRecorder>>&& segments) noexcept
     : m_owner(&owner)
     , m_lock(std::move(lock))
@@ -380,10 +381,12 @@ size_t CommandRecordingRetirement::RetireCompleted(uint64_t completedFenceValue)
         }
 
         const size_t previous = m_entries.size();
-        std::erase_if(m_entries, [completedFenceValue](const Entry& entry) noexcept
-        {
-            return !entry.Quarantined && entry.FenceValue != 0 && entry.FenceValue <= completedFenceValue;
-        });
+        std::erase_if(
+            m_entries,
+            [completedFenceValue](const Entry& entry) noexcept
+            {
+                return !entry.Quarantined && entry.FenceValue != 0 && entry.FenceValue <= completedFenceValue;
+            });
         return previous - m_entries.size();
     }
     catch (...)
