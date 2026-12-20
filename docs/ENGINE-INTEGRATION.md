@@ -198,3 +198,28 @@ This is not an atomic write barrier. A raw title CPU write can race after the fi
 - Coordinate with Engineer 1 on the outstanding raw title-write race and descriptor-byte mirror semantics before claiming full descriptor lifetime correctness.
 
 Exact-head [PR #5 workflow #50564569532](https://github.com/HelaFaye/SixEra/actions/runs/50564569532) completed with Clang-CL/docs success and MSVC/Core Check plus clang-tidy failure. No queue/fence code has been committed. No live-title/GPU qualification is claimed.
+
+
+## Descriptor admission versus asynchronous pre-submit — 2026-12-19
+
+The current PR #5 descriptor head is [`6a9c89ad3a22b68e8e78898298569cffb7dc68f3`](https://github.com/HelaFaye/SixEra/commit/6a9c89ad3a22b68e8e78898298569cffb7dc68f3). Its latest exact-head [workflow #50590261816](https://github.com/HelaFaye/SixEra/actions/runs/50590261816) is pending; all four jobs were queued at last inspection. The preceding failed build/lint findings and correction sequence are recorded in `docs/SIXERA-PORTING-PROGRESS.md`.
+
+### Current lease payload
+
+`DescriptorSubmissionLease` retains tracker heap/slot state, slot generations and opaque resource lifetime references. It does not create or retain immutable native descriptor bytes or a populated descriptor-mirror version. A lease must not be described as preserving the descriptor contents the GPU will read until mirror storage/population/versioning exists and is included in the retained payload.
+
+### Required scheduler handoff point
+
+The independent `SubmissionScheduler` calls `PreparedSubmission::BeforeSubmit` from its single ordered submitter after worker preparation. That callback is too late to perform the first descriptor lease acquisition: queue admission has already returned to the title, which may perform descriptor writes before the asynchronous submitter reaches the callback.
+
+For the integration boundary, require:
+- **Synchronous admission:** before `QueueExecuteCommandLists` returns, acquire/validate the descriptor lease for the complete owned batch and move it into that batch's retained state.
+- **Asynchronous preparation:** carry the already-acquired move-only lease unchanged with the batch through bounded worker preparation.
+- **Ordered pre-submit:** `BeforeSubmit` may revalidate/consume the admitted snapshot and fail closed before native execution; it must not be the first point that pins slots.
+- **GPU lifetime:** after execution, associate retention with successful same-queue fence markers; retire only when all relevant queue completions pass. Quarantine on uncertain post-execute signaling or device-removal failure.
+
+This is the required design resolution for the open Engineer 2 timing question; it is not yet an implemented queue integration or proof of agreement on a shared API. Engineer 1 owns descriptor snapshot/lease semantics, while Engineer 2 owns the queue admission/scheduler/fence path. Do not edit shared queue or command-list integration files until both workstreams have agreed on the concrete signature, ownership transfer, cancellation and error/quarantine behavior.
+
+### SixEra/OpenEra separation
+
+OpenEra's [PR #25](https://github.com/HelaFaye/OpenEra/pull/25) is documentation-only and its exact-head [workflow #50536708366](https://github.com/HelaFaye/OpenEra/actions/runs/50536708366) passed all four OpenEra CI gates. Its original `CONTRIBUTING.md` remains authoritative. The private VIctory-derived descriptor tracker and its undocumented source mappings remain SixEra-only; a direct backport is not eligible without an independent OpenEra provenance/evidence review under that original policy.
