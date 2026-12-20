@@ -280,7 +280,7 @@ public:
         }
     }
 
-    void CancelWork(PreparedSubmission& submission) noexcept
+    void CancelWork(const PreparedSubmission& submission) noexcept
     {
         if (!submission.Cancel)
         {
@@ -406,47 +406,116 @@ public:
         m_changed.notify_all();
     }
 
+    void FailWait(const std::exception_ptr& error) noexcept
+    {
+        {
+            const std::scoped_lock lock(m_mutex);
+            if (m_state != State::Failed)
+            {
+                m_state = State::Failed;
+                m_failedSequence = m_nextSubmitSequence;
+                m_cancelledFrom = m_nextSubmitSequence;
+            }
+            if (!m_failure)
+            {
+                m_failure = error;
+            }
+            m_submitting = false;
+            for (const Pending& item : m_pending)
+            {
+                ReleaseOutstandingLocked(item.Bytes);
+            }
+            m_pending.clear();
+        }
+        m_stopSource.request_stop();
+        for (auto& slot : m_ready)
+        {
+            PreparedSubmission submission;
+            {
+                const std::scoped_lock lock(m_mutex);
+                if (!slot)
+                {
+                    continue;
+                }
+                ReleaseOutstandingLocked(slot->Bytes);
+                submission = std::move(slot->Submission);
+                slot.reset();
+            }
+            CancelWork(submission);
+        }
+        m_changed.notify_all();
+    }
+
     void SubmitLoop() noexcept
     {
         const ActiveSchedulerScope active(this);
         for (;;)
         {
             Ready current;
+            std::exception_ptr waitFailure;
+            bool hasCurrent = false;
+            bool drained = false;
             {
                 std::unique_lock lock(m_mutex);
-                m_changed.wait(lock,
-                               [this]
-                               {
-                                   const bool nextReady =
-                                       std::ranges::any_of(m_ready, [this](const std::optional<Ready>& item)
-                                                           { return item && item->Number == m_nextSubmitSequence; });
-                                   return nextReady || m_state == State::Cancelling || m_state == State::Failed ||
-                                          m_state == State::Stopped ||
-                                          (m_state == State::Draining && m_outstandingBatches == 0);
-                               });
-
-                if (m_state == State::Cancelling || m_state == State::Failed || m_state == State::Stopped)
+                try
                 {
-                    return;
+                    m_changed.wait(lock,
+                                   [this]
+                                   {
+                                       const bool nextReady =
+                                           std::ranges::any_of(m_ready, [this](const std::optional<Ready>& item)
+                                                               { return item && item->Number == m_nextSubmitSequence; });
+                                       return nextReady || m_state == State::Cancelling || m_state == State::Failed ||
+                                              m_state == State::Stopped ||
+                                              (m_state == State::Draining && m_outstandingBatches == 0);
+                                   });
                 }
-                if (m_state == State::Draining && m_outstandingBatches == 0)
+                catch (...)
                 {
-                    m_state = State::Stopped;
-                    lock.unlock();
-                    m_changed.notify_all();
-                    return;
+                    waitFailure = std::current_exception();
                 }
 
-                const auto position = std::ranges::find_if(m_ready, [this](const std::optional<Ready>& item)
-                                                           { return item && item->Number == m_nextSubmitSequence; });
-                if (position == m_ready.end())
+                if (!waitFailure)
                 {
-                    continue;
+                    if (m_state == State::Cancelling || m_state == State::Failed || m_state == State::Stopped)
+                    {
+                        return;
+                    }
+                    if (m_state == State::Draining && m_outstandingBatches == 0)
+                    {
+                        m_state = State::Stopped;
+                        drained = true;
+                    }
+                    else
+                    {
+                        const auto position =
+                            std::ranges::find_if(m_ready, [this](const std::optional<Ready>& item)
+                                                 { return item && item->Number == m_nextSubmitSequence; });
+                        if (position != m_ready.end())
+                        {
+                            current = std::move(**position);
+                            position->reset();
+                            m_submitting = true;
+                            m_submittingSequence = current.Number;
+                            hasCurrent = true;
+                        }
+                    }
                 }
-                current = std::move(**position);
-                position->reset();
-                m_submitting = true;
-                m_submittingSequence = current.Number;
+            }
+
+            if (waitFailure)
+            {
+                FailWait(waitFailure);
+                return;
+            }
+            if (drained)
+            {
+                m_changed.notify_all();
+                return;
+            }
+            if (!hasCurrent)
+            {
+                continue;
             }
 
             if (current.Error)
