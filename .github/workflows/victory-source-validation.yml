@@ -94,26 +94,60 @@ jobs:
           workspaces: victory-source -> victory-source/target
 
       - name: Rust format
+        id: rustfmt
+        continue-on-error: true
         shell: pwsh
         working-directory: victory-source
         run: cargo fmt --check
 
       - name: Clippy (default features)
+        id: clippy_default
+        continue-on-error: true
         shell: pwsh
         working-directory: victory-source
         run: cargo clippy --workspace --all-targets --locked -- -D warnings
 
       - name: Clippy (all features)
+        id: clippy_all
+        continue-on-error: true
         shell: pwsh
         working-directory: victory-source
         run: cargo clippy --workspace --all-targets --all-features --locked -- -D warnings
 
       - name: Default workspace tests
+        id: test_default
+        continue-on-error: true
         shell: pwsh
         working-directory: victory-source
         run: cargo test --workspace --locked
 
       - name: Diagnostics workspace tests
+        id: test_diagnostics
+        continue-on-error: true
         shell: pwsh
         working-directory: victory-source
         run: cargo test --workspace --all-features --locked -- --test-threads=1
+
+      - name: Require all Rust validation gates
+        if: always()
+        shell: pwsh
+        env:
+          RUSTFMT_RESULT: ${{ steps.rustfmt.outcome }}
+          CLIPPY_DEFAULT_RESULT: ${{ steps.clippy_default.outcome }}
+          CLIPPY_ALL_RESULT: ${{ steps.clippy_all.outcome }}
+          TEST_DEFAULT_RESULT: ${{ steps.test_default.outcome }}
+          TEST_DIAGNOSTICS_RESULT: ${{ steps.test_diagnostics.outcome }}
+        run: |
+          $results = [ordered]@{
+            'cargo fmt --check' = $env:RUSTFMT_RESULT
+            'clippy (default features)' = $env:CLIPPY_DEFAULT_RESULT
+            'clippy (all features)' = $env:CLIPPY_ALL_RESULT
+            'default workspace tests' = $env:TEST_DEFAULT_RESULT
+            'diagnostics workspace tests' = $env:TEST_DIAGNOSTICS_RESULT
+          }
+          $results.GetEnumerator() | ForEach-Object { Write-Host "$($_.Key): $($_.Value)" }
+          $failures = @($results.GetEnumerator() | Where-Object { $_.Value -ne 'success' })
+          if ($failures.Count -gt 0) {
+            $names = ($failures | ForEach-Object { $_.Key }) -join ', '
+            throw "Rust validation gates failed or did not run: $names"
+          }
