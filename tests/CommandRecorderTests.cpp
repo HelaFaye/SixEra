@@ -408,7 +408,6 @@ TEST_CASE("Queue retirement quarantines all entries when the D3D12 device is rem
     CHECK(retirement.QuarantinedCount() == 1);
 }
 
-
 TEST_CASE("Independent queue fences retain a shared descriptor snapshot until every queue completes",
           "[graphics][recording][retirement][multi-queue]")
 {
