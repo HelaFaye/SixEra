@@ -1133,7 +1133,7 @@ struct RecordedViewports final
 {
     RecordedViewports(std::array<D3D12_VIEWPORT, D3D12_VIEWPORT_AND_SCISSORRECT_OBJECT_COUNT_PER_PIPELINE> views,
                       UINT count)
-        : Views(std::move(views))
+        : Views(views)
         , Count(count)
     {
     }
@@ -1151,7 +1151,7 @@ struct RecordedScissorRects final
 {
     RecordedScissorRects(std::array<D3D12_RECT, D3D12_VIEWPORT_AND_SCISSORRECT_OBJECT_COUNT_PER_PIPELINE> rects,
                          UINT count)
-        : Rects(std::move(rects))
+        : Rects(rects)
         , Count(count)
     {
     }
@@ -1168,7 +1168,7 @@ struct RecordedScissorRects final
 struct RecordedBlendFactor final
 {
     explicit RecordedBlendFactor(std::array<FLOAT, 4> factor)
-        : Factor(std::move(factor))
+        : Factor(factor)
     {
     }
 

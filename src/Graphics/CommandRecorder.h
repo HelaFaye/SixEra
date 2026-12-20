@@ -188,6 +188,7 @@ public:
     CommandListRecording& operator=(const CommandListRecording&) = delete;
     CommandListRecording(CommandListRecording&&) = delete;
     CommandListRecording& operator=(CommandListRecording&&) = delete;
+    ~CommandListRecording() = default;
 
     template <typename Callable>
     [[nodiscard]] CommandRecorder::RecordResult Record(Callable&& callable, size_t additionalOwnedBytes = 0) noexcept
