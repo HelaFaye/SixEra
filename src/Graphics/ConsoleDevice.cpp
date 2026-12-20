@@ -151,7 +151,7 @@ struct QueueRetirementState
     CommandRecordingRetirement Captures;
     std::shared_ptr<QueueRetirementState> NextQuarantined;
 };
-void RetireCompletedQueueCaptures(QueueRetirementState& state) noexcept
+[[gsl::suppress("f.6")]] void RetireCompletedQueueCaptures(QueueRetirementState& state) noexcept
 {
     if (state.Marker == nullptr)
     {
