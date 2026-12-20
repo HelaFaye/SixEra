@@ -62,3 +62,29 @@ The first native integration is implemented on `feat/native-list-recording-stage
 - Recorder, flush, replay, or retention failures fail the list closed. The wrappers do not silently drop a recorded setter and continue with later native commands.
 
 This is synchronous replay for order/capture validation, **not asynchronous GPU submission**. The bounded submission scheduler in PR #7 is not yet connected to `QueueExecuteCommandLists`; native queue ordering, fence-based retirement across all queues, descriptor lease integration, and device-removal quarantine remain Stage 3/4 work. The retained recorder segments currently follow the title's list/allocator reset lifetime and must not be treated as a substitute for explicit multi-queue fence tracking.
+
+
+## Stage 3 — provisional per-queue capture retirement
+
+Status: separate SixEra branch `feat/queue-fence-retirement-stage3-20261220`, based on PR #9's verified Stage 2B head `b7f8b5e616c033c28c3beffe456264f5fa420219`. This is an in-progress adapter, not a completed asynchronous submission path.
+
+The current increment adds a per-queue retirement domain for the `CommandRecorder` segments held by closed lists:
+
+1. Before native execution, collect shared references to every retained recorder segment from each closed list in the batch and reserve a retirement entry.
+2. Execute the unwrapped native lists on the selected queue.
+3. Mark the ticket submitted immediately after `ExecuteCommandLists` returns. Since that API returns `void`, an exception or later failure cannot be treated as proof that execution did not occur.
+4. Signal an internal monotonically increasing fence on that same queue and bind the ticket to its value.
+5. Release the ticket's captures only after that fence value is observed complete. A signal failure, device-removal sentinel or queue teardown with outstanding work quarantines the captures instead.
+6. Poll completed retirement entries on later queue Execute/Wait/Signal operations. The title's native list Reset starts a new recording epoch but is not the queue completion proof; the queue ticket owns an independent reference across that reset.
+
+Synthetic tests model list reset, fence values, pre-submit cancellation, uncertain post-submit quarantine and device removal. The Stage 3 branch has not yet run its exact-head CI, and no Windows D3D12 queue integration test has been executed.
+
+### Explicit non-goals and unclosed contracts
+
+- The retirement manager currently holds `CommandRecorder` segments only. It does not yet carry Engineer 1's `DescriptorSubmissionLease` from PR #5.
+- The current queue adapter is synchronous and does not route through PR #7's `SubmissionScheduler`. It does not yet serialize queue-local Present or implement the complete per-queue operation coordinator.
+- This does not provide cross-queue retirement for shared descriptor/resource versions. Any eventual batch lease must identify every queue that may reference the version and wait for all relevant completion points (or a documented aggregate point).
+- No resource-data `DATA_*` semantics, opaque descriptor-byte mirror, CBV mapping or raw title-memory synchronization is supplied by this Stage 3 work.
+- The branch modifies `ConsoleDevice.cpp` independently of Engineer 1's PR #5 branch. Agree on the batch-lease type, pre-submit failure behavior, queue identity, multi-queue completion, quarantine ownership and shutdown rules before combining those branches.
+
+Keep this work SixEra-only until a separate OpenEra source-admissibility and clean-room review demonstrates compliance with OpenEra's original `CONTRIBUTING.md`. No OpenEra code was changed or authorized by this branch.
