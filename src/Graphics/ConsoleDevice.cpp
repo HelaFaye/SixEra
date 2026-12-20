@@ -1127,7 +1127,6 @@ CommandRecorder::RecordResult RecordListOperation(const StandIn* self, ID3D12Gra
         { operation(*retainedList.Get()); });
 }
 
-
 // Owned value-only operations selected for asynchronous-safe call-time capture.
 // Their fixed-size values are part of the callable node's accounted storage.
 struct RecordedViewports final
@@ -1173,10 +1172,7 @@ struct RecordedBlendFactor final
     {
     }
 
-    void operator()(ID3D12GraphicsCommandList& commandList) const
-    {
-        commandList.OMSetBlendFactor(Factor.data());
-    }
+    void operator()(ID3D12GraphicsCommandList& commandList) const { commandList.OMSetBlendFactor(Factor.data()); }
 
     std::array<FLOAT, 4> Factor;
 };
@@ -1188,10 +1184,7 @@ struct RecordedStencilReference final
     {
     }
 
-    void operator()(ID3D12GraphicsCommandList& commandList) const
-    {
-        commandList.OMSetStencilRef(Reference);
-    }
+    void operator()(ID3D12GraphicsCommandList& commandList) const { commandList.OMSetStencilRef(Reference); }
 
     UINT Reference;
 };
@@ -1203,10 +1196,7 @@ struct RecordedPrimitiveTopology final
     {
     }
 
-    void operator()(ID3D12GraphicsCommandList& commandList) const
-    {
-        commandList.IASetPrimitiveTopology(Topology);
-    }
+    void operator()(ID3D12GraphicsCommandList& commandList) const { commandList.IASetPrimitiveTopology(Topology); }
 
     D3D12_PRIMITIVE_TOPOLOGY Topology;
 };
