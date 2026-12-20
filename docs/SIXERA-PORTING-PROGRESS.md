@@ -265,3 +265,42 @@ As of 2026-12-19 (America/Los_Angeles), PR #5 is at [`2768f62cd263d9ca481f3dbfe2
 Latest source changes include descriptor range-array validation through spans, preservation of the D3D12 null-size-array meaning, checked vector size construction, and separate regression expectations for ordinary copy rejection versus write-watch invalidation of a pinned descriptor. The latter must poison the heap; the ordinary rejected copy must leave the pinned heap usable.
 
 The runtime still does not decode/populate opaque desktop descriptor bytes, enforce root signature `DATA_*` resource-data promises, or retain leases against queue/fence completion. Write-watch is page-granular invalidation, not a write-protection or atomicity barrier. Unwatchable title-provided allocations fail closed. No live title/GPU test has been run.
+
+
+## Descriptor runtime update — 6a9c89ad3a22b68e8e78898298569cffb7dc68f3
+
+Current draft [PR #5](https://github.com/HelaFaye/SixEra/pull/5) is at [`6a9c89ad3a22b68e8e78898298569cffb7dc68f3`](https://github.com/HelaFaye/SixEra/commit/6a9c89ad3a22b68e8e78898298569cffb7dc68f3) on `feat/descriptor-mirror-runtime-20261219`, still stacked on PR #3. It remains draft; do not merge or mark ready.
+
+### CI correction sequence
+
+The failed exact-head [workflow #50564569532](https://github.com/HelaFaye/SixEra/actions/runs/50564569532) identified:
+- MSVC C++ Core Check C26472 for an unchecked-style arithmetic cast when assigning a validated descriptor table offset.
+- clang-tidy findings in `DescriptorSubmissionLease::Merge` and `ConsoleDevice.cpp`: rvalue-parameter consumption, explicit arithmetic grouping, qualified-auto/pointer constness, cast-based type duplication and emplacement.
+
+The correction commits on PR #5 are:
+- [`cc13b37`](https://github.com/HelaFaye/SixEra/commit/cc13b37abe3fb416ae67ba65016c57ff24cc2d11): checked descriptor offset conversion, ceil-division use, type/constness/emplacement fixes.
+- [`3cecf8a`](https://github.com/HelaFaye/SixEra/commit/3cecf8adb17b568e4f33a6f59b58d9728328aab7): consume the source lease only after destination storage has been copied and reserved; allocation failure leaves both leases unchanged.
+- [`4219730`](https://github.com/HelaFaye/SixEra/commit/42197302f675eeff86a9a69f14394a844c8ec55c), [`60fe9dd`](https://github.com/HelaFaye/SixEra/commit/60fe9ddb82b30664fe5df87921c059f9fde01d93), [`49a7132`](https://github.com/HelaFaye/SixEra/commit/49a7132a60530ff59ade605a7912a4ae93a36b4a), and [`6a9c89a`](https://github.com/HelaFaye/SixEra/commit/6a9c89ad3a22b68e8e78898298569cffb7dc68f3): require a non-null native callback/context, make native-write completion explicit, poison on a callback-reported failure or exception, and add a regression that prevents metadata publication when no native write occurs.
+
+Exact-head [workflow #50590261816](https://github.com/HelaFaye/SixEra/actions/runs/50590261816) is pending on `6a9c89ad...`; all four jobs were queued at the last inspection. The prior post-fix runs were cancelled because the branch advanced again. Do not infer a pass from the earlier run or from an intermediate commit. Update this entry only from the final exact-head result.
+
+### Descriptor lease and scheduler boundary
+
+The lease currently retains the tracked heap, slot generations and resource references. It does **not** create or retain immutable native descriptor bytes or a populated mirror version for the GPU to read. This distinction remains a blocker to claiming descriptor mirror correctness.
+
+The separate [Engineer 2 scheduler](https://github.com/HelaFaye/SixEra/blob/feat/async-submit-stage1-integration-20261219/src/Graphics/SubmissionScheduler.h) invokes `BeforeSubmit` from its ordered submitter after asynchronous worker preparation. Acquiring the first descriptor lease only in that callback is too late: the title's queue wrapper may already have returned, allowing further title-side descriptor writes before the callback runs.
+
+Required coordination contract before shared queue edits:
+1. Acquire and validate the batch's descriptor lease synchronously at queue admission, inside the queue wrapper and before it returns to the title.
+2. Move the lease with the owned batch through asynchronous preparation; do not reacquire it for the first time in `BeforeSubmit`.
+3. Use the ordered `BeforeSubmit` seam only to revalidate/consume the already-admitted snapshot and to abort before native execution if that snapshot is no longer safe.
+4. Keep the lease attached to the batch until the selected queue's fence completion is proven; on uncertain post-execute signal/device-removal failure, quarantine rather than release.
+5. Agree on the ownership and error contract between both engineers before editing shared queue/command-list files.
+
+The existing descriptor write-watch remains page-granular invalidation, not a write-protection barrier; it cannot prevent an unsynchronized raw title-memory write racing after a poll. The tracker still does not materialize the opaque descriptor mirror. No live-title or GPU qualification is claimed.
+
+### OpenEra boundary status
+
+OpenEra [PR #25](https://github.com/HelaFaye/OpenEra/pull/25) remains a documentation-only draft on `b4581efed2d709c7cf232f7f0966ca8b1525ef50`. Its exact-head [workflow #50536708366](https://github.com/HelaFaye/OpenEra/actions/runs/50536708366) passed all four required gates: MSVC + Core Check/CTest, Clang-CL/CTest, clang-format/clang-tidy and compatibility docs. Its original `CONTRIBUTING.md` remains unchanged and authoritative.
+
+No PR #5 descriptor implementation is eligible for direct OpenEra backport: the tracker primitives derive from the private VIctory source handoff, and GPL compatibility alone does not satisfy OpenEra's independent clean-room provenance rule. Keep this implementation SixEra-only unless a separate OpenEra implementation can be justified from public D3D12 documentation or eligible OpenEra observations without copying/translating undocumented mappings.
