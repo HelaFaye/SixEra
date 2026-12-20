@@ -5004,7 +5004,10 @@ ListOMSetRenderTargets(const StandIn* self, UINT count, const D3D12_CPU_DESCRIPT
     }
     const std::span<const FLOAT, 4> factors(factor, 4);
     std::array<FLOAT, 4> captured{};
-    std::ranges::copy(factors, captured.begin());
+    captured.at(0) = factors.front();
+    captured.at(1) = factors.subspan<1, 1>().front();
+    captured.at(2) = factors.subspan<2, 1>().front();
+    captured.at(3) = factors.back();
     const auto result = RecordListOperation(self, *list, RecordedBlendFactor(captured));
     if (result != CommandRecorder::RecordResult::Recorded)
     {
