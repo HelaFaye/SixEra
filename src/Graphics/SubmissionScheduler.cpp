@@ -583,6 +583,8 @@ private:
     std::exception_ptr m_cleanupFailure;
 };
 
+// Keep allocation failure observable to the caller instead of terminating during construction.
+#pragma warning(suppress : 26455)
 SubmissionScheduler::SubmissionScheduler()
     : SubmissionScheduler(Options{})
 {
