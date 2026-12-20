@@ -184,3 +184,9 @@ Limitations: write-watch detects and invalidates but does not decode/populate op
 - The common `QueueExecuteCommandLists` is the one insertion point; `QueueExecuteCommandListsConsole` delegates to it and must not duplicate the work.
 
 Write-watch is conservative invalidation, not native mirror population or a write-protection barrier; it cannot stop raw title writes after polling. Coordinate with E1 before claiming descriptor-byte mirror semantics.
+
+## Descriptor copy-span and lease regression follow-up — 2768f62cd263d9ca481f3dbfe220510fd1a774c9
+
+The next exact source head is [`2768f62cd263d9ca481f3dbfe220510fd1a774c9`](https://github.com/HelaFaye/SixEra/commit/2768f62cd263d9ca481f3dbfe220510fd1a774c9), draft PR #5. It converts `DeviceCopyDescriptors` range arrays to validated spans, preserves the null-size-array meaning of one descriptor per range, and uses checked brace initialization for vector reserve sizes. The lease/copy regression test now distinguishes an ordinary rejected copy (which must leave the pinned heap usable) from a write-watch invalidation reported against a pinned slot (which intentionally poisons the heap and is covered separately).
+
+Exact-head [workflow #50564569532](https://github.com/HelaFaye/SixEra/actions/runs/50564569532) is active: MSVC + Core Check=running; Clang-CL=running; clang-format/clang-tidy=running; Compatibility docs=queued. No result on this head is yet green. PR #5 remains draft; queue/fence attachment and descriptor-byte mirror population remain open.
