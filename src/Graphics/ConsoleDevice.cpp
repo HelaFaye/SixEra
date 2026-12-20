@@ -584,6 +584,47 @@ private:
     std::vector<DescriptorRange> m_ranges;
 };
 
+bool PollDescriptorWriteWatch(std::span<const std::optional<DescriptorLocation>> locations) noexcept
+{
+    std::vector<const DescriptorHeapTracker*> polled;
+    try
+    {
+        polled.reserve(locations.size());
+        for (const auto& location : locations)
+        {
+            if (!location || location->Heap == nullptr)
+            {
+                continue;
+            }
+
+            const DescriptorHeapTracker* const heap = location->Heap.get();
+            if (std::ranges::find(polled, heap) != polled.end())
+            {
+                continue;
+            }
+            polled.push_back(heap);
+
+            if (!DescriptorRanges::Instance().PollWriteWatch(location->Heap))
+            {
+                location->Heap->Poison();
+                return false;
+            }
+        }
+        return true;
+    }
+    catch (...)
+    {
+        for (const auto& location : locations)
+        {
+            if (location && location->Heap != nullptr)
+            {
+                location->Heap->Poison();
+            }
+        }
+        return false;
+    }
+}
+
 void TrackDescriptorWrite(D3D12_CPU_DESCRIPTOR_HANDLE handle, D3D12_DESCRIPTOR_HEAP_TYPE expectedType,
                           std::span<ID3D12Resource* const> resources, std::string_view method,
                           DescriptorNativeWrite nativeWrite, void* context) noexcept
@@ -1190,6 +1231,16 @@ std::optional<DescriptorSubmissionLease> ListBindings::PrepareDescriptorLease() 
         if (snapshotEntry != snapshots.end())
         {
             return std::nullopt;
+        }
+
+        for (const DescriptorHeapRange& range : ranges)
+        {
+            if (!DescriptorRanges::Instance().PollWriteWatch(range.Heap))
+            {
+                Record("list::PrepareDescriptorLease",
+                       "descriptor memory changed while its submission lease was being prepared");
+                return std::nullopt;
+            }
         }
         return lease;
     }
@@ -3415,6 +3466,15 @@ D3D12_SAMPLER_DESC DesktopSampler(const ConsoleSamplerDesc& console) noexcept
                 return;
             }
 
+            const std::array<std::optional<DescriptorLocation>, 2> watchedLocations{
+                sourceLocation, destinationLocation};
+            if (!PollDescriptorWriteWatch(watchedLocations))
+            {
+                destinationLocation->Heap->Poison();
+                Record("device::CopyDescriptorsSimple", "descriptor write-watch polling failed; copy rejected");
+                return;
+            }
+
             if (!destinationLocation->Heap->CopyFromWith(
                     *sourceLocation->Heap, sourceLocation->Slot, destinationLocation->Slot, count,
                     [&]
@@ -3653,6 +3713,19 @@ DeviceCopyDescriptors(const StandIn* self, UINT destinationRanges, const D3D12_C
 
         if (allTracked && !copySlots.empty())
         {
+            if (!PollDescriptorWriteWatch(sourceLocations) || !PollDescriptorWriteWatch(destinationLocations))
+            {
+                for (const auto& location : destinationLocations)
+                {
+                    if (location)
+                    {
+                        location->Heap->Poison();
+                    }
+                }
+                Record("device::CopyDescriptors", "descriptor write-watch polling failed; copy rejected");
+                return;
+            }
+
             if (!DescriptorHeapTracker::CopyBatchWith(copySlots, nativeCopy))
             {
                 for (const auto& location : destinationLocations)
