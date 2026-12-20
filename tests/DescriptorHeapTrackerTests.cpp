@@ -49,6 +49,41 @@ TEST_CASE("Descriptor heap tracker uses actual backing capacity and reserved slo
     CHECK(dirty.at(1).Valid);
 }
 
+TEST_CASE("Descriptor heap tracker requires a successful native callback before publishing writes",
+          "[graphics][descriptors]")
+{
+    auto heap = std::make_shared<DescriptorHeapTracker>(HeapInfo());
+    bool callbackInvoked = false;
+    const auto successfulWrite = [](void* context) -> bool
+    {
+        *static_cast<bool*>(context) = true;
+        return true;
+    };
+
+    CHECK_FALSE(heap->WriteWithContext(1, std::span<const DescriptorResourceRef>{}, nullptr, &callbackInvoked));
+    CHECK_FALSE(heap->WriteWithContext(1, std::span<const DescriptorResourceRef>{}, successfulWrite, nullptr));
+    CHECK_FALSE(callbackInvoked);
+    CHECK_FALSE(heap->IsPoisoned());
+
+    const auto unpublished = heap->SnapshotRange(1, 1);
+    REQUIRE(unpublished);
+    CHECK_FALSE(unpublished->front().Valid);
+    CHECK(unpublished->front().Generation == 0);
+
+    CHECK(heap->WriteWithContext(1, std::span<const DescriptorResourceRef>{}, successfulWrite, &callbackInvoked));
+    CHECK(callbackInvoked);
+    const auto published = heap->SnapshotRange(1, 1);
+    REQUIRE(published);
+    CHECK(published->front().Valid);
+    CHECK(published->front().Generation == 1);
+
+    auto rejectedHeap = std::make_shared<DescriptorHeapTracker>(HeapInfo());
+    const auto rejectedWrite = [](void*) -> bool { return false; };
+    CHECK_FALSE(rejectedHeap->WriteWithContext(1, std::span<const DescriptorResourceRef>{}, rejectedWrite, &callbackInvoked));
+    CHECK(rejectedHeap->IsPoisoned());
+    CHECK_FALSE(rejectedHeap->AcquireRange(1, 1));
+}
+
 TEST_CASE("Descriptor heap tracker resolves GPU handles only within a shader-visible heap", "[graphics][descriptors]")
 {
     constexpr uint32_t kViewHeap = 0;
