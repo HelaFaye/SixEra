@@ -3526,13 +3526,20 @@ DeviceCopyDescriptors(const StandIn* self, UINT destinationRanges, const D3D12_C
             return;
         }
 
+        const std::span<const D3D12_CPU_DESCRIPTOR_HANDLE> destinationStartSpan(destinationStarts, destinationRanges);
+        const std::span<const D3D12_CPU_DESCRIPTOR_HANDLE> sourceStartSpan(sourceStarts, sourceRanges);
+        const std::span<const UINT> destinationSizeSpan =
+            destinationSizes == nullptr ? std::span<const UINT>{} : std::span<const UINT>(destinationSizes, destinationRanges);
+        const std::span<const UINT> sourceSizeSpan =
+            sourceSizes == nullptr ? std::span<const UINT>{} : std::span<const UINT>(sourceSizes, sourceRanges);
+
         std::vector<D3D12_CPU_DESCRIPTOR_HANDLE> to;
         std::vector<D3D12_CPU_DESCRIPTOR_HANDLE> from;
         to.reserve(destinationRanges);
         from.reserve(sourceRanges);
-        for (UINT range = 0; range < destinationRanges; ++range)
+        for (const D3D12_CPU_DESCRIPTOR_HANDLE startHandle : destinationStartSpan)
         {
-            const auto desktop = DesktopHandle(destinationStarts[range], "device::CopyDescriptors");
+            const auto desktop = DesktopHandle(startHandle, "device::CopyDescriptors");
             if (!desktop)
             {
                 Record("device::CopyDescriptors", "destination range is outside the native heap");
@@ -3540,9 +3547,9 @@ DeviceCopyDescriptors(const StandIn* self, UINT destinationRanges, const D3D12_C
             }
             to.push_back(*desktop);
         }
-        for (UINT range = 0; range < sourceRanges; ++range)
+        for (const D3D12_CPU_DESCRIPTOR_HANDLE startHandle : sourceStartSpan)
         {
-            const auto desktop = DesktopHandle(sourceStarts[range], "device::CopyDescriptors");
+            const auto desktop = DesktopHandle(startHandle, "device::CopyDescriptors");
             if (!desktop)
             {
                 Record("device::CopyDescriptors", "source range is outside the native heap");
@@ -3553,9 +3560,8 @@ DeviceCopyDescriptors(const StandIn* self, UINT destinationRanges, const D3D12_C
 
         uint64_t destinationTotal = 0;
         uint64_t sourceTotal = 0;
-        for (UINT range = 0; range < destinationRanges; ++range)
+        for (const UINT count : destinationSizeSpan)
         {
-            const uint64_t count = destinationSizes == nullptr ? 1 : destinationSizes[range];
             if (count > UINT64_MAX - destinationTotal)
             {
                 Record("device::CopyDescriptors", "destination descriptor count overflow");
@@ -3563,15 +3569,22 @@ DeviceCopyDescriptors(const StandIn* self, UINT destinationRanges, const D3D12_C
             }
             destinationTotal += count;
         }
-        for (UINT range = 0; range < sourceRanges; ++range)
+        for (const UINT count : sourceSizeSpan)
         {
-            const uint64_t count = sourceSizes == nullptr ? 1 : sourceSizes[range];
             if (count > UINT64_MAX - sourceTotal)
             {
                 Record("device::CopyDescriptors", "source descriptor count overflow");
                 return;
             }
             sourceTotal += count;
+        }
+        if (destinationSizeSpan.empty())
+        {
+            destinationTotal = destinationRanges;
+        }
+        if (sourceSizeSpan.empty())
+        {
+            sourceTotal = sourceRanges;
         }
         if (destinationTotal != sourceTotal || destinationTotal > std::vector<DescriptorCopySlot>{}.max_size())
         {
@@ -3591,13 +3604,19 @@ DeviceCopyDescriptors(const StandIn* self, UINT destinationRanges, const D3D12_C
         bool allTracked = true;
         bool invalidOwnedHandle = false;
 
-        const auto expand = [&](UINT rangeCount, const D3D12_CPU_DESCRIPTOR_HANDLE* starts, const UINT* sizes,
-                                bool isDestination, std::vector<std::optional<DescriptorLocation>>& locations)
+        const auto expand = [&](std::span<const D3D12_CPU_DESCRIPTOR_HANDLE> starts,
+                                std::span<const UINT> sizes, bool isDestination,
+                                std::vector<std::optional<DescriptorLocation>>& locations)
         {
-            for (UINT range = 0; range < rangeCount; ++range)
+            auto size = sizes.begin();
+            for (const D3D12_CPU_DESCRIPTOR_HANDLE startHandle : starts)
             {
-                const uint64_t count = sizes == nullptr ? 1 : sizes[range];
-                const uint64_t start = starts[range].ptr;
+                const uint64_t count = sizes.empty() ? 1 : *size;
+                if (size != sizes.end())
+                {
+                    ++size;
+                }
+                const uint64_t start = startHandle.ptr;
                 std::shared_ptr<DescriptorHeapTracker> rangeHeap;
                 std::optional<uint32_t> firstSlot;
                 for (uint64_t offset = 0; offset < count; ++offset)
@@ -3647,8 +3666,8 @@ DeviceCopyDescriptors(const StandIn* self, UINT destinationRanges, const D3D12_C
             }
         };
 
-        expand(sourceRanges, sourceStarts, sourceSizes, false, sourceLocations);
-        expand(destinationRanges, destinationStarts, destinationSizes, true, destinationLocations);
+        expand(sourceStartSpan, sourceSizeSpan, false, sourceLocations);
+        expand(destinationStartSpan, destinationSizeSpan, true, destinationLocations);
 
         if (invalidOwnedHandle)
         {
