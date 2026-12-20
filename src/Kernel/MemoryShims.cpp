@@ -652,8 +652,7 @@ UINT WINAPI XMemGetWriteWatchShim(DWORD flags, PVOID base, SIZE_T size, PVOID* a
 
 UINT ResetWriteWatchAndNotify(PVOID base, SIZE_T size)
 {
-    if (base == nullptr || size == 0 ||
-        size / 0x1000 > std::numeric_limits<ULONG_PTR>::max() - 2)
+    if (base == nullptr || size == 0 || size / 0x1000 > std::numeric_limits<ULONG_PTR>::max() - 2)
     {
         return ERROR_INVALID_PARAMETER;
     }
