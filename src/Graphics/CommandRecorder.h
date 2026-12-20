@@ -230,7 +230,8 @@ public:
     // Appends shared references to every replayed segment. A closed list must
     // be snapshotted before queue execution so a later list Reset cannot release
     // its captures while the GPU is still consuming them.
-    [[nodiscard]] bool AppendRetainedSegments(std::vector<std::shared_ptr<CommandRecorder>>& destination) const noexcept;
+    [[nodiscard]] bool AppendRetainedSegments(
+        std::vector<std::shared_ptr<CommandRecorder>>& destination) const noexcept;
 
 private:
     [[nodiscard]] bool RetainAndReplayActive() noexcept;
@@ -284,8 +285,7 @@ public:
 
     // Reserves one retirement entry before native queue execution. On failure,
     // no ticket is returned and the caller must not submit the batch.
-    [[nodiscard]] std::optional<Ticket> Prepare(
-        std::vector<std::shared_ptr<CommandRecorder>> segments) noexcept;
+    [[nodiscard]] std::optional<Ticket> Prepare(std::vector<std::shared_ptr<CommandRecorder>> segments) noexcept;
 
     // Releases entries whose same-queue marker completed. UINT64_MAX is the
     // D3D12 device-removed sentinel and quarantines every outstanding entry.
