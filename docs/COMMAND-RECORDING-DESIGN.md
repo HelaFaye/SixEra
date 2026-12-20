@@ -13,19 +13,21 @@ The first Stage 2 increment adds a bounded, per-list ordered command recorder:
 - `Seal()` makes the stream immutable. Only a sealed stream may replay, and replay invokes operations in original call order.
 - The sealed recorder owns its captures until it is destroyed. When native queue integration is added, the queue's in-flight retirement record must retain the stream through the relevant GPU fence completion. This deliberately keeps the recording budget charged while the stream remains retained.
 
-The `additionalOwnedBytes` argument passed to `Record` must include the capacity of dynamically owned captures (for example, vector capacity times element size), not only their logical length. The size of each callable node is included automatically. This contract makes the bound explicit rather than pretending C++ can infer allocations hidden inside arbitrary closures.
+The `additionalOwnedBytes` argument passed to `Record` must include the capacity of dynamically owned captures (for example, vector capacity times element size), not only their logical length. Inline fixed-size arrays and scalar captures are included in the callable-node size automatically. This is a logical payload budget; it does not include allocator bookkeeping or caller-unreported allocations. This contract makes the bound explicit rather than pretending C++ can infer allocations hidden inside arbitrary closures.
+
+The device-shared budget is not a queue reservation. A list stand-in is created before the title chooses the queue that will eventually execute it. Each device therefore owns one shared recording budget for all of its lists; later queue submission admission applies per-queue batch and byte limits when the closed list reaches ExecuteCommandLists.
 
 ## Integration boundary
 
 This increment is only the tested recording primitive; it does not yet replace any `ConsoleDevice.cpp` list shim, replay a D3D12 operation, or connect to `SubmissionScheduler`. Keep PR #7's Stage 1 scope unchanged.
 
 The next integration increment must:
-1. Attach one recorder to each list stand-in with a queue-shared recording budget.
-2. Convert every command-list vtable method in the selected recording surface to append an owned operation. Do not selectively defer a subset while other calls execute immediately: that would reorder D3D12 calls. Methods not yet recorded must remain on a documented synchronous path until the complete ordering boundary is established.
+1. Attach one recording session to each list stand-in, using a device-shared budget because list creation precedes queue selection. Keep per-queue outstanding-batch/byte admission in the later queue submission stage.
+2. Use a tested record/flush boundary. A method that remains synchronous must flush and replay all earlier recorded operations before touching the native list. Convert only self-contained value operations first; extend the captured surface only when the operation's input ownership, side effects and binding bookkeeping are defined. Never let a recorded operation cross an immediate call without a flush.
 3. Copy arrays and pointer-backed structures at call time. Replace resource/heap/pipeline pointers in asynchronous captures with retained COM references, not raw pointer copies. Deep-copy nested arrays and optional structures such as resource barriers, texture-copy locations/boxes, viewport/scissor arrays, root constants, vertex/index views, and clear rectangles.
 4. Preserve the existing call-time bookkeeping for pipeline bindings, root arguments, target formats, translated GPU addresses, display-resource state, CPU writes and scratch-resource ownership. Move any operation whose semantics depend on the host list to replay only after its required state snapshot is captured.
 5. Make list close/seal and replay/host-list close a single auditable state machine; failed allocation or budget exhaustion must reject the stream, never silently drop a command.
-6. Test command order, deep-copy-after-source-mutation, COM lifetime, list close/reset, replay failures, shared-budget backpressure, and queue submission order using synthetic host interfaces before enabling native D3D12 replay.
+6. Test command order around synchronous flushes, deep-copy-after-source-mutation, retained COM/object lifetime, list close/reset, replay failures, shared device-budget backpressure, and queue submission order using synthetic host interfaces before enabling native D3D12 replay.
 
 ## D3D12 allocator and fence constraints
 
@@ -39,3 +41,24 @@ References:
 ## Evidence boundary
 
 Stage 2 recorder unit tests validate ordered ownership and admission accounting only. They do not establish D3D12 replay correctness, GPU lifetime safety, compatibility with VIctory or GTA VI, hardware qualification, or performance.
+
+## Stage 2B first native integration slice
+
+The first shim integration should record only self-contained setters with value semantics: IA primitive topology, OM blend factor, OM stencil reference, viewport arrays, and scissor rectangles. Each operation captures values at call time (arrays copied into fixed-size owned storage). The existing CPU-side pipeline target-topology bookkeeping remains at call time.
+
+Every other list-vtable handler must obtain the native list through a helper that flushes and replays the pending recorder segment first. This creates an explicit synchronous barrier for resource barriers, copies, clears, root binding changes, pipeline changes, draw/dispatch, query operations, vendor memory operations and console-specific sync hints. No recorded setter may overtake or be overtaken by one of these immediate handlers. ListClose finishes/replays the final segment before native Close. ListReset begins a new recording epoch only after the native allocator/list reset succeeds; the previous segment captures are held until the caller's fence/allocator reset boundary. If recording, flush, replay, or retention allocation fails, the list fails closed rather than silently dropping operations.
+
+This first slice deliberately does not claim asynchronous GPU submission. It proves call-order preservation, call-time value capture, and recorder retention inside the existing list shim. Once the complete list operation surface has explicit capture and side-effect contracts, Stage 3 can route closed/replayed lists through the bounded per-queue scheduler. Descriptor-table/draw capture still requires Engineer 1's descriptor lease contract and immutable per-submit descriptor contents.
+
+
+## Stage 2B — first native list-shim integration slice
+
+The first native integration is implemented on `feat/native-list-recording-stage2b-20261220`:
+
+- Each device stand-in owns one shared `CommandRecordingBudget` with an initial 64 MiB logical capture limit. List creation shares that budget with the new `CommandListRecording`. This is device-scoped, not queue-scoped: command-list creation precedes the selection of the queue that will execute it. The budget cap is conservative and not performance-tuned.
+- The recorder-backed methods are `IASetPrimitiveTopology`, `OMSetBlendFactor`, `OMSetStencilRef`, `RSSetViewports`, and `RSSetScissorRects`. Scalar values and fixed-size arrays are captured by value; the list COM interface is retained by each command operation. Pipeline target-topology metadata remains updated at call time.
+- Every other list method that accesses the native `ID3D12GraphicsCommandList` obtains it through `ListInnerForImmediate`. That helper flushes/replays the pending segment first, making the synchronous method an explicit ordering barrier. Console-only no-op hint slots remain no-ops.
+- `ListClose` finishes and replays the final segment before calling native `Close`. `ListReset` resets the native list first and only then calls `ResetAfterFence` to release prior captures and begin a fresh recording epoch. `ResetAfterFence` refuses to discard a still-recording segment.
+- Recorder, flush, replay, or retention failures fail the list closed. The wrappers do not silently drop a recorded setter and continue with later native commands.
+
+This is synchronous replay for order/capture validation, **not asynchronous GPU submission**. The bounded submission scheduler in PR #7 is not yet connected to `QueueExecuteCommandLists`; native queue ordering, fence-based retirement across all queues, descriptor lease integration, and device-removal quarantine remain Stage 3/4 work. The retained recorder segments currently follow the title's list/allocator reset lifetime and must not be treated as a substitute for explicit multi-queue fence tracking.
