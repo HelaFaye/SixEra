@@ -166,7 +166,7 @@ void PreserveQueueRetirement(std::shared_ptr<QueueRetirementState> state) noexce
     {
         state->NextQuarantined = current;
     } while (!g_QuarantinedQueueRetirements.compare_exchange_weak(
-        current, state, std::memory_order_release, std::memory_order_acquire));
+                 current, state, std::memory_order_release, std::memory_order_acquire));
 }
 
 // Console descriptor heaps live in the title's memory: the runtime asks the title's allocation routines
@@ -501,7 +501,8 @@ struct StandIn
         {
             if (QueueRetirement->Marker != nullptr)
             {
-                QueueRetirement->Captures.RetireCompleted(QueueRetirement->Marker->GetCompletedValue());
+                static_cast<void>(QueueRetirement->Captures.RetireCompleted(
+                    QueueRetirement->Marker->GetCompletedValue()));
             }
             if (QueueRetirement->Captures.BatchCount() != 0)
             {
@@ -4098,7 +4099,8 @@ ListSetComputeRootDescriptorTable(const StandIn* self, UINT index, D3D12_GPU_DES
     const HRESULT result = queue->Wait(Unwrap<ID3D12Fence>(fence), value);
     if (self->QueueRetirement != nullptr)
     {
-        self->QueueRetirement->Captures.RetireCompleted(self->QueueRetirement->Marker->GetCompletedValue());
+        static_cast<void>(self->QueueRetirement->Captures.RetireCompleted(
+            self->QueueRetirement->Marker->GetCompletedValue()));
     }
     return result;
 }
@@ -5278,7 +5280,8 @@ bool EnsureQueueRetirement(StandIn& self, ID3D12CommandQueue& queue) noexcept
         const std::scoped_lock submissionLock(self->QueueSubmissionMutex);
         if (self->QueueRetirement != nullptr)
         {
-            self->QueueRetirement->Captures.RetireCompleted(self->QueueRetirement->Marker->GetCompletedValue());
+            static_cast<void>(self->QueueRetirement->Captures.RetireCompleted(
+                self->QueueRetirement->Marker->GetCompletedValue()));
         }
         std::vector<ID3D12CommandList*> desktop;
         std::vector<std::shared_ptr<CommandRecorder>> captures;
@@ -5301,8 +5304,7 @@ bool EnsureQueueRetirement(StandIn& self, ID3D12CommandQueue& queue) noexcept
             if (listStandIn->Type == Kind::List && listStandIn->ListRecording != nullptr &&
                 !listStandIn->ListRecording->AppendRetainedSegments(captures))
             {
-                Record("queue::ExecuteCommandLists",
-                       "a command list is not closed or its capture snapshot could not be allocated; submission rejected");
+                Record("queue::ExecuteCommandLists", "closed-list capture snapshot unavailable; submission rejected");
                 return;
             }
         }
@@ -5313,24 +5315,25 @@ bool EnsureQueueRetirement(StandIn& self, ID3D12CommandQueue& queue) noexcept
         {
             if (!EnsureQueueRetirement(*self, *queue))
             {
-                Record("queue::ExecuteCommandLists", "capture batch rejected because retirement could not be initialized");
+                Record("queue::ExecuteCommandLists", "capture-retirement initialization failed");
                 return;
             }
 
             QueueRetirementState& retirement = *self->QueueRetirement;
-            retirement.Captures.RetireCompleted(retirement.Marker->GetCompletedValue());
+            static_cast<void>(retirement.Captures.RetireCompleted(retirement.Marker->GetCompletedValue()));
             if (retirement.NextFenceValue == UINT64_MAX)
             {
                 Record("queue::ExecuteCommandLists", "internal retirement fence value exhausted; submission rejected");
                 return;
             }
 
-            ticket = retirement.Captures.Prepare(std::move(captures));
-            if (!ticket)
+            auto prepared = retirement.Captures.Prepare(std::move(captures));
+            if (!prepared)
             {
-                Record("queue::ExecuteCommandLists", "capture-retirement storage could not be reserved; submission rejected");
+                Record("queue::ExecuteCommandLists", "capture-retirement reservation failed; submission rejected");
                 return;
             }
+            ticket.emplace(std::move(*prepared));
             fenceValue = retirement.NextFenceValue++;
         }
 
@@ -5354,8 +5357,8 @@ bool EnsureQueueRetirement(StandIn& self, ID3D12CommandQueue& queue) noexcept
             if (SUCCEEDED(markerResult))
             {
                 ticket->Commit(fenceValue);
-                self->QueueRetirement->Captures.RetireCompleted(
-                    self->QueueRetirement->Marker->GetCompletedValue());
+                static_cast<void>(self->QueueRetirement->Captures.RetireCompleted(
+                    self->QueueRetirement->Marker->GetCompletedValue()));
             }
             else
             {
