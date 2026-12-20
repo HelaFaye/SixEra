@@ -1132,7 +1132,7 @@ CommandRecorder::RecordResult RecordListOperation(const StandIn* self, ID3D12Gra
 struct RecordedViewports final
 {
     RecordedViewports(std::array<D3D12_VIEWPORT, D3D12_VIEWPORT_AND_SCISSORRECT_OBJECT_COUNT_PER_PIPELINE> views,
-                      UINT count)
+                      UINT count) noexcept
         : Views(views)
         , Count(count)
     {
@@ -1150,7 +1150,7 @@ struct RecordedViewports final
 struct RecordedScissorRects final
 {
     RecordedScissorRects(std::array<D3D12_RECT, D3D12_VIEWPORT_AND_SCISSORRECT_OBJECT_COUNT_PER_PIPELINE> rects,
-                         UINT count)
+                         UINT count) noexcept
         : Rects(rects)
         , Count(count)
     {
@@ -1167,7 +1167,7 @@ struct RecordedScissorRects final
 
 struct RecordedBlendFactor final
 {
-    explicit RecordedBlendFactor(std::array<FLOAT, 4> factor)
+    explicit RecordedBlendFactor(std::array<FLOAT, 4> factor) noexcept
         : Factor(factor)
     {
     }
@@ -1179,7 +1179,7 @@ struct RecordedBlendFactor final
 
 struct RecordedStencilReference final
 {
-    explicit RecordedStencilReference(UINT reference)
+    explicit RecordedStencilReference(UINT reference) noexcept
         : Reference(reference)
     {
     }
@@ -1191,7 +1191,7 @@ struct RecordedStencilReference final
 
 struct RecordedPrimitiveTopology final
 {
-    explicit RecordedPrimitiveTopology(D3D12_PRIMITIVE_TOPOLOGY topology)
+    explicit RecordedPrimitiveTopology(D3D12_PRIMITIVE_TOPOLOGY topology) noexcept
         : Topology(topology)
     {
     }
