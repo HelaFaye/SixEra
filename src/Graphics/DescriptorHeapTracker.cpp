@@ -408,7 +408,7 @@ bool DescriptorHeapTracker::CopyFromOperation(const DescriptorHeapTracker& sourc
 
         for (uint32_t offset = 0; offset < count; ++offset)
         {
-            if (m_slots.at(destinationStart + offset).ActiveLeases != 0)
+            if (m_slots.at(static_cast<size_t>(destinationStart) + offset).ActiveLeases != 0)
             {
                 return false;
             }
