@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cassert>
+#include <exception>
 #include <limits>
 #include <stdexcept>
 
@@ -331,9 +332,17 @@ void CommandRecordingRetirement::Ticket::Finish(bool quarantined, uint64_t fence
             .Segments = std::move(m_segments),
         };
         static_assert(std::is_nothrow_move_constructible_v<Entry>);
-        // Prepare reserved one entry while holding this same lock. No allocation
-        // is possible after native execution has occurred.
-        m_owner->m_entries.push_back(std::move(entry));
+        // Prepare reserved one entry while holding this same lock. Growth is not expected
+        // after native execution; if the invariant is violated, stop rather than unwind and
+        // release captures that may still be GPU-visible.
+        try
+        {
+            m_owner->m_entries.push_back(std::move(entry));
+        }
+        catch (...)
+        {
+            std::terminate();
+        }
     }
 
     m_owner = nullptr;
