@@ -4593,8 +4593,7 @@ constexpr D3D12_RESOURCE_STATES DesktopState(D3D12_RESOURCE_STATES state) noexce
     {
         return E_NOTIMPL;
     }
-    if (self->ListRecording != nullptr &&
-        self->ListRecording->CurrentState() == CommandListRecording::State::Recording)
+    if (self->ListRecording != nullptr && self->ListRecording->CurrentState() == CommandListRecording::State::Recording)
     {
         return E_FAIL;
     }
@@ -4852,8 +4851,8 @@ ListOMSetRenderTargets(const StandIn* self, UINT count, const D3D12_CPU_DESCRIPT
                                                                    const D3D12_VIEWPORT* viewports) noexcept
 {
     if (count > D3D12_VIEWPORT_AND_SCISSORRECT_OBJECT_COUNT_PER_PIPELINE ||
-        (count != 0 && viewports == nullptr) || self == nullptr ||
-        self->ListRecording == nullptr)
+        (count != 0 && viewports == nullptr) ||
+        self == nullptr || self->ListRecording == nullptr)
     {
         if (auto* const list = ListInnerForImmediate(self))
         {
@@ -4885,8 +4884,8 @@ ListOMSetRenderTargets(const StandIn* self, UINT count, const D3D12_CPU_DESCRIPT
                                                                       const D3D12_RECT* rects) noexcept
 {
     if (count > D3D12_VIEWPORT_AND_SCISSORRECT_OBJECT_COUNT_PER_PIPELINE ||
-        (count != 0 && rects == nullptr) || self == nullptr ||
-        self->ListRecording == nullptr)
+        (count != 0 && rects == nullptr) ||
+        self == nullptr || self->ListRecording == nullptr)
     {
         if (auto* const list = ListInnerForImmediate(self))
         {
