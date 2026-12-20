@@ -210,6 +210,11 @@ struct DescriptorLocation
     return static_cast<uint32_t>(count);
 }
 
+uint64_t CeilDivide(uint64_t value, uint64_t divisor) noexcept
+{
+    return value / divisor + static_cast<uint64_t>(value % divisor != 0);
+}
+
 struct DesktopDescriptor
 {
     uint64_t Handle = 0;
@@ -387,8 +392,7 @@ public:
                 const uint64_t relativeStart = dirtyStart - range.Title;
                 const uint64_t relativeEnd = dirtyEnd - range.Title;
                 const uint64_t first = relativeStart / range.Increment;
-                const uint64_t end = relativeEnd / range.Increment +
-                                     static_cast<uint64_t>(relativeEnd % range.Increment != 0);
+                const uint64_t end = CeilDivide(relativeEnd, range.Increment);
                 const uint64_t capacity = range.State->Size();
                 if (first >= capacity)
                 {

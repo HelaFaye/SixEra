@@ -650,31 +650,34 @@ UINT WINAPI XMemGetWriteWatchShim(DWORD flags, PVOID base, SIZE_T size, PVOID* a
                            });
 }
 
+UINT ResetWriteWatchAndNotify(PVOID base, SIZE_T size)
+{
+    if (base == nullptr || size == 0 ||
+        size / 0x1000 > std::numeric_limits<ULONG_PTR>::max() - 2)
+    {
+        return ERROR_INVALID_PARAMETER;
+    }
+
+    const ULONG_PTR capacity = (size / 0x1000) + 2;
+    std::vector<PVOID> pages(capacity);
+    ULONG_PTR found = capacity;
+    ULONG pageBytes = 0;
+    const UINT result = GetWriteWatch(WRITE_WATCH_FLAG_RESET, base, size, pages.data(), &found, &pageBytes);
+    if (result == ERROR_SUCCESS)
+    {
+        const auto observer = Hooks().ObserveWriteWatch.load(std::memory_order_acquire);
+        if (observer != nullptr && found != 0 && pageBytes != 0)
+        {
+            observer(base, size, pages.data(), found, pageBytes);
+        }
+    }
+    return result;
+}
+
 UINT WINAPI XMemResetWriteWatchShim(PVOID base, SIZE_T size) noexcept
 {
     return GuardShim<UINT>("XMemResetWriteWatch", ERROR_INVALID_PARAMETER, ERROR_NOT_ENOUGH_MEMORY,
-                           [=]() -> UINT
-                           {
-                               if (base == nullptr || size == 0 || size / 0x1000 > std::numeric_limits<ULONG_PTR>::max() - 2)
-                               {
-                                   return ERROR_INVALID_PARAMETER;
-                               }
-                               const ULONG_PTR capacity = (size / 0x1000) + 2;
-                               std::vector<PVOID> pages(capacity);
-                               ULONG_PTR found = capacity;
-                               ULONG pageBytes = 0;
-                               const UINT result =
-                                   GetWriteWatch(WRITE_WATCH_FLAG_RESET, base, size, pages.data(), &found, &pageBytes);
-                               if (result == ERROR_SUCCESS)
-                               {
-                                   const auto observer = Hooks().ObserveWriteWatch.load(std::memory_order_acquire);
-                                   if (observer != nullptr && found != 0 && pageBytes != 0)
-                                   {
-                                       observer(base, size, pages.data(), found, pageBytes);
-                                   }
-                               }
-                               return result;
-                           });
+                           [=] { return ResetWriteWatchAndNotify(base, size); });
 }
 // ---- The general allocator -------------------------------------------------------------------
 
