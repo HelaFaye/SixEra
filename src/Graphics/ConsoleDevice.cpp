@@ -151,6 +151,15 @@ struct QueueRetirementState
     CommandRecordingRetirement Captures;
     std::shared_ptr<QueueRetirementState> NextQuarantined;
 };
+void RetireCompletedQueueCaptures(QueueRetirementState& state) noexcept
+{
+    if (state.Marker == nullptr)
+    {
+        return;
+    }
+    const size_t retiredCount = state.Captures.RetireCompleted(state.Marker->GetCompletedValue());
+    static_cast<void>(retiredCount);
+}
 
 std::atomic<std::shared_ptr<QueueRetirementState>> g_QuarantinedQueueRetirements;
 
@@ -162,11 +171,19 @@ void PreserveQueueRetirement(std::shared_ptr<QueueRetirementState> state) noexce
     }
     state->Captures.QuarantineAll();
     auto current = g_QuarantinedQueueRetirements.load(std::memory_order_acquire);
-    do
+    for (;;)
     {
         state->NextQuarantined = current;
-    } while (!g_QuarantinedQueueRetirements.compare_exchange_weak(
-                 current, state, std::memory_order_release, std::memory_order_acquire));
+        const bool exchanged = g_QuarantinedQueueRetirements.compare_exchange_weak(
+            current,
+            state,
+            std::memory_order_release,
+            std::memory_order_acquire);
+        if (exchanged)
+        {
+            break;
+        }
+    }
 }
 
 // Console descriptor heaps live in the title's memory: the runtime asks the title's allocation routines
@@ -499,11 +516,7 @@ struct StandIn
     {
         if (Type == Kind::Queue && QueueRetirement != nullptr)
         {
-            if (QueueRetirement->Marker != nullptr)
-            {
-                static_cast<void>(QueueRetirement->Captures.RetireCompleted(
-                    QueueRetirement->Marker->GetCompletedValue()));
-            }
+            RetireCompletedQueueCaptures(*QueueRetirement);
             if (QueueRetirement->Captures.BatchCount() != 0)
             {
                 // A queue may disappear while work is still in flight or after a
@@ -4099,8 +4112,7 @@ ListSetComputeRootDescriptorTable(const StandIn* self, UINT index, D3D12_GPU_DES
     const HRESULT result = queue->Wait(Unwrap<ID3D12Fence>(fence), value);
     if (self->QueueRetirement != nullptr)
     {
-        static_cast<void>(self->QueueRetirement->Captures.RetireCompleted(
-            self->QueueRetirement->Marker->GetCompletedValue()));
+        RetireCompletedQueueCaptures(*self->QueueRetirement);
     }
     return result;
 }
@@ -5280,8 +5292,7 @@ bool EnsureQueueRetirement(StandIn& self, ID3D12CommandQueue& queue) noexcept
         const std::scoped_lock submissionLock(self->QueueSubmissionMutex);
         if (self->QueueRetirement != nullptr)
         {
-            static_cast<void>(self->QueueRetirement->Captures.RetireCompleted(
-                self->QueueRetirement->Marker->GetCompletedValue()));
+            RetireCompletedQueueCaptures(*self->QueueRetirement);
         }
         std::vector<ID3D12CommandList*> desktop;
         std::vector<std::shared_ptr<CommandRecorder>> captures;
@@ -5320,7 +5331,7 @@ bool EnsureQueueRetirement(StandIn& self, ID3D12CommandQueue& queue) noexcept
             }
 
             QueueRetirementState& retirement = *self->QueueRetirement;
-            static_cast<void>(retirement.Captures.RetireCompleted(retirement.Marker->GetCompletedValue()));
+            RetireCompletedQueueCaptures(retirement);
             if (retirement.NextFenceValue == UINT64_MAX)
             {
                 Record("queue::ExecuteCommandLists", "internal retirement fence value exhausted; submission rejected");
@@ -5348,7 +5359,7 @@ bool EnsureQueueRetirement(StandIn& self, ID3D12CommandQueue& queue) noexcept
 
         if (self->QueueRetirement != nullptr)
         {
-            self->QueueRetirement->Captures.RetireCompleted(self->QueueRetirement->Marker->GetCompletedValue());
+            RetireCompletedQueueCaptures(*self->QueueRetirement);
         }
 
         if (ticket)
@@ -5357,8 +5368,7 @@ bool EnsureQueueRetirement(StandIn& self, ID3D12CommandQueue& queue) noexcept
             if (SUCCEEDED(markerResult))
             {
                 ticket->Commit(fenceValue);
-                static_cast<void>(self->QueueRetirement->Captures.RetireCompleted(
-                    self->QueueRetirement->Marker->GetCompletedValue()));
+                RetireCompletedQueueCaptures(*self->QueueRetirement);
             }
             else
             {
