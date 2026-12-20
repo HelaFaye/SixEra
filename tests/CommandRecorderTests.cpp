@@ -408,3 +408,78 @@ TEST_CASE("Queue retirement quarantines all entries when the D3D12 device is rem
     CHECK(retirement.RetireCompleted(9) == 0);
     CHECK(retirement.QuarantinedCount() == 1);
 }
+
+
+TEST_CASE("Independent queue fences retain a shared descriptor snapshot until every queue completes",
+          "[graphics][recording][retirement][multi-queue]")
+{
+    struct DescriptorSnapshot
+    {
+        explicit DescriptorSnapshot(int* destroyed)
+            : Destroyed(destroyed)
+        {
+        }
+        ~DescriptorSnapshot() { ++(*Destroyed); }
+
+        int* Destroyed;
+    };
+
+    int destroyed = 0;
+    std::weak_ptr<DescriptorSnapshot> weak;
+    auto snapshot = std::make_shared<DescriptorSnapshot>(&destroyed);
+    weak = snapshot;
+
+    auto makeQueueCapture = [&](const std::shared_ptr<DescriptorSnapshot>& leaseOwner)
+    {
+        auto budget = std::make_shared<CommandRecordingBudget>(4096);
+        auto recorder = std::make_shared<CommandRecorder>(budget);
+        REQUIRE(recorder->Record([leaseOwner] { CHECK(leaseOwner != nullptr); }, 0) ==
+                CommandRecorder::RecordResult::Recorded);
+        REQUIRE(recorder->Seal());
+        recorder->Replay();
+        return recorder;
+    };
+
+    auto queueARecorder = makeQueueCapture(snapshot);
+    auto queueBRecorder = makeQueueCapture(snapshot);
+
+    std::vector<std::shared_ptr<CommandRecorder>> queueASegments{queueARecorder};
+    std::vector<std::shared_ptr<CommandRecorder>> queueBSegments{queueBRecorder};
+    CommandRecordingRetirement queueA;
+    CommandRecordingRetirement queueB;
+
+    auto queueATicket = queueA.Prepare(std::move(queueASegments));
+    auto queueBTicket = queueB.Prepare(std::move(queueBSegments));
+    REQUIRE(queueATicket);
+    REQUIRE(queueBTicket);
+
+    queueATicket->MarkSubmitted();
+    queueATicket->Commit(8);
+    queueBTicket->MarkSubmitted();
+    queueBTicket->Commit(2);
+
+    queueATicket.reset();
+    queueBTicket.reset();
+    queueARecorder.reset();
+    queueBRecorder.reset();
+    snapshot.reset();
+
+    REQUIRE_FALSE(weak.expired());
+    CHECK(queueA.InFlightCount() == 1);
+    CHECK(queueB.InFlightCount() == 1);
+
+    // Queue A's fence value belongs only to queue A. Retiring it cannot release
+    // the descriptor snapshot still retained by queue B's independent batch.
+    CHECK(queueA.RetireCompleted(8) == 1);
+    CHECK(queueA.BatchCount() == 0);
+    CHECK(queueB.BatchCount() == 1);
+    CHECK_FALSE(weak.expired());
+    CHECK(destroyed == 0);
+
+    CHECK(queueB.RetireCompleted(1) == 0);
+    CHECK_FALSE(weak.expired());
+    CHECK(queueB.RetireCompleted(2) == 1);
+    CHECK(queueB.BatchCount() == 0);
+    CHECK(weak.expired());
+    CHECK(destroyed == 1);
+}
