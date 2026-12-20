@@ -21,23 +21,20 @@ TEST_CASE("Command recorder seals and replays owned commands in call order", "[g
 
     struct RecordCopied
     {
-        RecordCopied(std::vector<uint32_t>* replayed, std::vector<uint32_t> values)
+        RecordCopied(std::vector<uint32_t>* replayed, const std::array<uint32_t, 3>& values)
             : Replayed(replayed)
-            , Values(std::move(values))
+            , Values(values)
         {
         }
 
         void operator()() const { Replayed->push_back(Values.at(1)); }
 
         std::vector<uint32_t>* Replayed;
-        std::vector<uint32_t> Values;
+        std::array<uint32_t, 3> Values;
     };
 
     std::array<uint32_t, 3> source{7, 11, 13};
-    std::vector<uint32_t> copied(source.begin(), source.end());
-    const size_t copiedBytes = copied.capacity() * sizeof(uint32_t);
-    CHECK(recorder.Record(RecordCopied(&replayed, std::move(copied)), copiedBytes) ==
-          CommandRecorder::RecordResult::Recorded);
+    CHECK(recorder.Record(RecordCopied(&replayed, source), 0) == CommandRecorder::RecordResult::Recorded);
 
     source.fill(99);
     CHECK(recorder.Record([&replayed] { replayed.push_back(3); }, 0) == CommandRecorder::RecordResult::Recorded);

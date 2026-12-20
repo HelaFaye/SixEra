@@ -84,15 +84,15 @@ public:
             return RecordResult::Failed;
         }
 
-        constexpr size_t CommandBytes = sizeof(CommandModel<StoredCallable>);
-        constexpr size_t MaxSize = std::numeric_limits<size_t>::max();
-        if (additionalOwnedBytes > MaxSize - CommandBytes)
+        constexpr size_t commandBytes = sizeof(CommandModel<StoredCallable>);
+        constexpr size_t maxSize = std::numeric_limits<size_t>::max();
+        if (additionalOwnedBytes > maxSize - commandBytes)
         {
             m_state = State::Failed;
             return RecordResult::BudgetExceeded;
         }
-        const size_t reservation = CommandBytes + additionalOwnedBytes;
-        if (reservation > MaxSize - m_accountedBytes || m_commandCount == MaxSize)
+        const size_t reservation = commandBytes + additionalOwnedBytes;
+        if (reservation > maxSize - m_accountedBytes || m_commandCount == maxSize)
         {
             m_state = State::Failed;
             return RecordResult::BudgetExceeded;
