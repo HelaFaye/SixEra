@@ -22,10 +22,7 @@ TEST_CASE("Command recorder seals and replays owned commands in call order", "[g
     std::array<uint32_t, 3> source{7, 11, 13};
     std::vector<uint32_t> copied(source.begin(), source.end());
     const size_t copiedBytes = copied.capacity() * sizeof(uint32_t);
-    const auto recordCopied = [&replayed, values = std::move(copied)]
-    {
-        replayed.push_back(static_cast<int>(values.at(1)));
-    };
+    const auto recordCopied = [&replayed, values = std::move(copied)] { replayed.push_back(static_cast<int>(values.at(1))); };
     CHECK(recorder.Record(std::move(recordCopied), copiedBytes) == CommandRecorder::RecordResult::Recorded);
 
     source.fill(99);
@@ -98,10 +95,7 @@ TEST_CASE("Command recorder retains captured owners until stream release", "[gra
         auto budget = std::make_shared<CommandRecordingBudget>(1024);
         CommandRecorder recorder(budget);
         bool replayRetainedOwner = false;
-        const auto retainOwner = [owner = std::move(owner), &replayRetainedOwner]
-        {
-            replayRetainedOwner = owner != nullptr;
-        };
+        const auto retainOwner = [owner = std::move(owner), &replayRetainedOwner] { replayRetainedOwner = owner != nullptr; };
         REQUIRE(recorder.Record(std::move(retainOwner), 0) == CommandRecorder::RecordResult::Recorded);
         REQUIRE(recorder.Seal());
         CHECK(weak.lock() != nullptr);
