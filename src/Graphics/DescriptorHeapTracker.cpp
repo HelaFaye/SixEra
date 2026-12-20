@@ -214,7 +214,8 @@ bool DescriptorHeapTracker::WriteWithContext(uint32_t slot, std::span<const Desc
                                              DescriptorNativeWrite nativeWrite, void* context) noexcept
 {
     if (slot >= Size() || nativeWrite == nullptr || context == nullptr ||
-        m_closed.load(std::memory_order_acquire) || m_poisoned.load(std::memory_order_acquire))
+        m_closed.load(std::memory_order_acquire) ||
+        m_poisoned.load(std::memory_order_acquire))
     {
         return false;
     }
