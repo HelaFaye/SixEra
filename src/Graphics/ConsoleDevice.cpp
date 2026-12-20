@@ -198,6 +198,15 @@ struct DescriptorLocation
     return static_cast<uint32_t>(slot);
 }
 
+[[gsl::suppress("type.1")]] std::optional<uint32_t> CheckedDescriptorCount(uint64_t count) noexcept
+{
+    if (count > UINT32_MAX)
+    {
+        return std::nullopt;
+    }
+    return static_cast<uint32_t>(count);
+}
+
 struct DesktopDescriptor
 {
     uint64_t Handle = 0;
@@ -1679,13 +1688,19 @@ std::optional<BoundDescriptorTable> ResolveDescriptorTable(const RootParameterLa
             }
 
             const uint64_t count = range.NumDescriptors == UINT_MAX ? capacity - first : range.NumDescriptors;
-            if (count == 0 || count > capacity - first || first > UINT32_MAX || count > UINT32_MAX)
+            if (count == 0 || count > capacity - first)
+            {
+                return std::nullopt;
+            }
+            const auto firstSlot = CheckedDescriptorSlot(first, heap->Size());
+            const auto descriptorCount = CheckedDescriptorCount(count);
+            if (!firstSlot || !descriptorCount)
             {
                 return std::nullopt;
             }
             DescriptorTableSlotRange slotRange{};
-            slotRange.FirstSlot = static_cast<uint32_t>(first);
-            slotRange.Count = static_cast<uint32_t>(count);
+            slotRange.FirstSlot = *firstSlot;
+            slotRange.Count = *descriptorCount;
             slotRange.Flags = range.Flags;
             if ((range.Flags & D3D12_DESCRIPTOR_RANGE_FLAG_DESCRIPTORS_VOLATILE) == 0)
             {
