@@ -27,14 +27,14 @@ public:
     enum class WaitResult
     {
         Submitted, // The CPU-side submit callback returned successfully; not a GPU fence completion.
-        Failed, // Preparation, pre-submit synchronization or submission failed for this sequence.
+        Failed,    // Preparation, pre-submit synchronization or submission failed for this sequence.
         Cancelled, // Accepted work was cancelled before the submitter claimed it.
         UnknownTicket,
     };
 
     enum class ShutdownMode
     {
-        Drain, // Submit every accepted operation in sequence order.
+        Drain,         // Submit every accepted operation in sequence order.
         CancelPending, // Cancel queued/prepared work; an operation already in the submit callback may finish.
     };
 

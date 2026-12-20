@@ -71,8 +71,7 @@ struct SubmissionScheduler::Impl
     explicit Impl(Options options)
         : m_options(options)
     {
-        if (m_options.WorkerCount == 0 || m_options.MaxOutstandingBatches == 0 ||
-            m_options.MaxOutstandingBytes == 0)
+        if (m_options.WorkerCount == 0 || m_options.MaxOutstandingBatches == 0 || m_options.MaxOutstandingBytes == 0)
         {
             throw std::invalid_argument("submission scheduler limits must be non-zero");
         }
@@ -133,7 +132,8 @@ struct SubmissionScheduler::Impl
         }
 
         std::unique_lock lock(m_mutex);
-        m_changed.wait(lock, [this, retainedBytes]
+        m_changed.wait(lock,
+                       [this, retainedBytes]
                        {
                            return m_state != State::Running ||
                                   (m_outstandingBatches < m_options.MaxOutstandingBatches &&
@@ -167,13 +167,13 @@ struct SubmissionScheduler::Impl
             return WaitResult::UnknownTicket;
         }
 
-        m_changed.wait(lock, [this, sequence]
-                       {
-                           return sequence < m_nextSubmitSequence ||
-                                  (m_state == State::Failed && sequence >= m_failedSequence) ||
-                                  ((m_state == State::Cancelling || m_state == State::Stopped) &&
-                                   sequence >= m_cancelledFrom);
-                       });
+        m_changed.wait(
+            lock,
+            [this, sequence]
+            {
+                return sequence < m_nextSubmitSequence || (m_state == State::Failed && sequence >= m_failedSequence) ||
+                       ((m_state == State::Cancelling || m_state == State::Stopped) && sequence >= m_cancelledFrom);
+            });
 
         if (sequence < m_nextSubmitSequence)
         {
@@ -202,8 +202,7 @@ struct SubmissionScheduler::Impl
             {
                 m_state = State::Draining;
             }
-            else if (mode == ShutdownMode::CancelPending &&
-                     (m_state == State::Running || m_state == State::Draining))
+            else if (mode == ShutdownMode::CancelPending && (m_state == State::Running || m_state == State::Draining))
             {
                 m_state = State::Cancelling;
                 // A sequence already claimed by the submitter is allowed to
@@ -254,10 +253,7 @@ struct SubmissionScheduler::Impl
         return m_failure ? m_failure : m_cleanupFailure;
     }
 
-    bool IsOwnThread() const noexcept
-    {
-        return t_runningScheduler == this;
-    }
+    bool IsOwnThread() const noexcept { return t_runningScheduler == this; }
 
     void ReleaseOutstandingLocked(size_t bytes)
     {
@@ -346,9 +342,9 @@ struct SubmissionScheduler::Impl
                 }
                 else
                 {
-                    const auto position = std::lower_bound(
-                        m_ready.begin(), m_ready.end(), ready.Number,
-                        [](const Ready& existing, Sequence number) { return existing.Number < number; });
+                    const auto position = std::lower_bound(m_ready.begin(), m_ready.end(), ready.Number,
+                                                           [](const Ready& existing, Sequence number)
+                                                           { return existing.Number < number; });
                     m_ready.insert(position, std::move(ready));
                 }
             }
@@ -401,11 +397,12 @@ struct SubmissionScheduler::Impl
             Ready current;
             {
                 std::unique_lock lock(m_mutex);
-                m_changed.wait(lock, [this]
+                m_changed.wait(lock,
+                               [this]
                                {
-                                   const bool nextReady = std::ranges::any_of(
-                                       m_ready, [this](const Ready& item)
-                                       { return item.Number == m_nextSubmitSequence; });
+                                   const bool nextReady =
+                                       std::ranges::any_of(m_ready, [this](const Ready& item)
+                                                           { return item.Number == m_nextSubmitSequence; });
                                    return nextReady || m_state == State::Cancelling || m_state == State::Failed ||
                                           m_state == State::Stopped ||
                                           (m_state == State::Draining && m_outstandingBatches == 0);
@@ -524,8 +521,7 @@ SubmissionScheduler::~SubmissionScheduler() noexcept
     }
 }
 
-std::optional<SubmissionScheduler::Sequence> SubmissionScheduler::Enqueue(size_t retainedBytes,
-                                                                          PrepareFunction prepare)
+std::optional<SubmissionScheduler::Sequence> SubmissionScheduler::Enqueue(size_t retainedBytes, PrepareFunction prepare)
 {
     return m_impl->Enqueue(retainedBytes, std::move(prepare));
 }
