@@ -288,3 +288,19 @@ Next planned work is Stage 2 per-list owned operation recording/replay with poin
 - Added synthetic tests for FIFO replay, call-time array-copy behavior, shared-budget exhaustion/release, captured-object lifetime, fail-closed behavior, and empty streams. The design is recorded in `docs/COMMAND-RECORDING-DESIGN.md`.
 - Stage 2A is a recorder primitive only. It is not attached to `ListStandIn`/ `ListCommands`, does not change a `ConsoleDevice.cpp` shim, does not replay D3D12 commands, and is not connected to `SubmissionScheduler`. Do not describe it as native asynchronous recording.
 - Next Stage 2B: attach a recorder to each list with a queue-shared budget, map the command-list vtable methods to owned captures and replay, and preserve all current bookkeeping. Do not defer only a subset of methods while others execute immediately, because that would reorder commands. Stage 2B must explicitly handle allocator association and reset constraints; Stage 3 will connect replay preparation to queue scheduling and fence retirement.
+
+
+## Engineer 2 — current Stage 3 queue-retirement checkpoint (2026-12-20)
+
+The current queue work is isolated on `feat/queue-fence-retirement-stage3-20261220`, branched from PR #9's verified Stage 2B head `b7f8b5e616c033c28c3beffe456264f5fa420219`. The latest code head recorded here is `137aa3e175e0596a9701c255de94fee0eb900103`. No PR has been opened and no exact-head CI run exists for this branch.
+
+The provisional adapter snapshots each closed list's retained `CommandRecorder` segments before native queue execution, reserves retirement storage before submission, marks the ticket submitted immediately after `ExecuteCommandLists`, then signals a per-queue internal fence. Captures are released only after that fence value completes; uncertain post-submit paths are quarantined. Synthetic tests were added for reset/fence lifetime, pre-submit cancellation, failed-signal quarantine and device removal. These tests have not yet run in CI.
+
+### Ownership boundary — still mandatory
+
+- Engineer 1 owns descriptor tracking, root-table resolution, descriptor/resource snapshot semantics and the move-only `DescriptorSubmissionLease` API.
+- Engineer 2 owns queue selection/submission, queue-local fence points, retention/retirement and failure quarantine.
+- The current Stage 3 branch retains `CommandRecorder` segments only. It does not consume or retain PR #5's descriptor lease and is not yet a unified batch-retirement implementation.
+- PR #5 and Stage 3 both modify `src/Graphics/ConsoleDevice.cpp` on separate branches. Before combining them, agree on a single move-only batch-lease abstraction, the pre-submit validation/error path, queue identity, multi-queue completion semantics, device-removal quarantine and shutdown ownership. Until then, preserve the branches separately.
+- PR #7's scheduler is not connected to this queue adapter; queue-local Present ordering and complete cross-queue coordination remain open.
+- No OpenEra files are changed. Any later OpenEra contribution needs a separate review against the original OpenEra `CONTRIBUTING.md`; neither this branch nor the VIctory-derived Stage 2 recorder is blanket-approved for backport.
