@@ -182,7 +182,7 @@ public:
         Failed,
     };
 
-    explicit CommandListRecording(std::shared_ptr<CommandRecordingBudget> budget);
+    explicit CommandListRecording(std::shared_ptr<CommandRecordingBudget> budget) noexcept;
 
     CommandListRecording(const CommandListRecording&) = delete;
     CommandListRecording& operator=(const CommandListRecording&) = delete;

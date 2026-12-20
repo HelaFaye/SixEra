@@ -118,7 +118,7 @@ size_t CommandRecorder::AccountedBytes() const noexcept
     return m_accountedBytes;
 }
 
-CommandListRecording::CommandListRecording(std::shared_ptr<CommandRecordingBudget> budget)
+CommandListRecording::CommandListRecording(std::shared_ptr<CommandRecordingBudget> budget) noexcept
     : m_budget(std::move(budget))
 {
     if (m_budget == nullptr || !CreateActiveRecorder())
