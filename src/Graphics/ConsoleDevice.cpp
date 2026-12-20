@@ -656,9 +656,9 @@ void TrackDescriptorWrite(D3D12_CPU_DESCRIPTOR_HANDLE handle, D3D12_DESCRIPTOR_H
 
         try
         {
-            if (nativeWrite != nullptr)
+            if (nativeWrite == nullptr || context == nullptr || !nativeWrite(context))
             {
-                nativeWrite(context);
+                Record(method, "untracked native descriptor write could not be executed");
             }
         }
         catch (...)
