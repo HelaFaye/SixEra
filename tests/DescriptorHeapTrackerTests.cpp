@@ -80,8 +80,7 @@ TEST_CASE("Descriptor heap tracker requires a successful native callback before 
 
     auto rejectedHeap = std::make_shared<DescriptorHeapTracker>(HeapInfo());
     const auto rejectedWrite = [](void*) -> bool { return false; };
-    CHECK_FALSE(rejectedHeap->WriteWithContext(1, noResources, rejectedWrite,
-                                                &callbackInvoked));
+    CHECK_FALSE(rejectedHeap->WriteWithContext(1, noResources, rejectedWrite, &callbackInvoked));
     CHECK(rejectedHeap->IsPoisoned());
     CHECK_FALSE(rejectedHeap->AcquireRange(1, 1));
 }
