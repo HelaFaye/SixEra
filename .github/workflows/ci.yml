@@ -93,6 +93,31 @@ jobs:
           $files = git ls-files 'src/*.h' 'src/*.cpp' 'tests/*.h' 'tests/*.cpp'
           clang-format --dry-run --Werror $files
 
+      - name: Package temporary scheduler format preview
+        if: failure()
+        shell: pwsh
+        run: |
+          $files = @(
+            'src/Graphics/SubmissionScheduler.h',
+            'src/Graphics/SubmissionScheduler.cpp',
+            'tests/SubmissionSchedulerTests.cpp'
+          )
+          clang-format -i $files
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          New-Item -ItemType Directory -Force -Path 'format-preview/src/Graphics' | Out-Null
+          New-Item -ItemType Directory -Force -Path 'format-preview/tests' | Out-Null
+          Copy-Item $files[0] 'format-preview/src/Graphics/SubmissionScheduler.h'
+          Copy-Item $files[1] 'format-preview/src/Graphics/SubmissionScheduler.cpp'
+          Copy-Item $files[2] 'format-preview/tests/SubmissionSchedulerTests.cpp'
+
+      - name: Upload temporary scheduler format preview
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: scheduler-format-preview
+          path: format-preview/
+          if-no-files-found: error
+
       # Pull requests check the files they change (and files including a changed header); pushes to
       # main check every file.
       - name: clang-tidy
