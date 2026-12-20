@@ -272,3 +272,138 @@ TEST_CASE("List recording cannot reset away unflushed commands", "[graphics][rec
     CHECK(recording.ResetAfterFence());
     CHECK(order == std::vector<int>{1});
 }
+
+
+TEST_CASE("Queue retirement preserves recorded captures across list reset until its fence completes",
+          "[graphics][recording][retirement]")
+{
+    struct Lifetime
+    {
+        explicit Lifetime(int* destroyed)
+            : Destroyed(destroyed)
+        {
+        }
+        ~Lifetime() { ++(*Destroyed); }
+
+        int* Destroyed;
+    };
+
+    int destroyed = 0;
+    std::weak_ptr<Lifetime> weak;
+    auto budget = std::make_shared<CommandRecordingBudget>(4096);
+    CommandListRecording recording(budget);
+    {
+        auto owner = std::make_shared<Lifetime>(&destroyed);
+        weak = owner;
+        REQUIRE(recording.Record([owner = std::move(owner)] {}, 0) == CommandRecorder::RecordResult::Recorded);
+    }
+
+    REQUIRE(recording.Finish());
+    std::vector<std::shared_ptr<CommandRecorder>> segments;
+    REQUIRE(recording.AppendRetainedSegments(segments));
+    REQUIRE(segments.size() == 1);
+
+    CommandRecordingRetirement retirement;
+    auto ticket = retirement.Prepare(std::move(segments));
+    REQUIRE(ticket);
+    ticket->MarkSubmitted();
+
+    // This is the title's legal Reset after ExecuteCommandLists returned. The
+    // queue-side ticket, not the list, now owns the in-flight capture.
+    REQUIRE(recording.ResetAfterFence());
+    CHECK_FALSE(weak.expired());
+    CHECK(destroyed == 0);
+
+    ticket->Commit(17);
+    ticket.reset();
+    CHECK(retirement.InFlightCount() == 1);
+    CHECK(retirement.RetireCompleted(16) == 0);
+    CHECK_FALSE(weak.expired());
+    CHECK(retirement.RetireCompleted(17) == 1);
+    CHECK(weak.expired());
+    CHECK(destroyed == 1);
+    CHECK(retirement.BatchCount() == 0);
+}
+
+TEST_CASE("Queue retirement cancels pre-submit tickets but quarantines possibly submitted tickets",
+          "[graphics][recording][retirement]")
+{
+    struct Lifetime
+    {
+        explicit Lifetime(int* destroyed)
+            : Destroyed(destroyed)
+        {
+        }
+        ~Lifetime() { ++(*Destroyed); }
+
+        int* Destroyed;
+    };
+
+    auto budget = std::make_shared<CommandRecordingBudget>(4096);
+    auto makeSegments = [&](std::weak_ptr<Lifetime>& weak, int& destroyed)
+    {
+        auto recorder = std::make_shared<CommandRecorder>(budget);
+        auto owner = std::make_shared<Lifetime>(&destroyed);
+        weak = owner;
+        REQUIRE(recorder->Record([owner = std::move(owner)] {}, 0) == CommandRecorder::RecordResult::Recorded);
+        REQUIRE(recorder->Seal());
+        recorder->Replay();
+        std::vector<std::shared_ptr<CommandRecorder>> segments;
+        segments.push_back(std::move(recorder));
+        return segments;
+    };
+
+    CommandRecordingRetirement retirement;
+    {
+        int destroyed = 0;
+        std::weak_ptr<Lifetime> weak;
+        auto segments = makeSegments(weak, destroyed);
+        auto ticket = retirement.Prepare(std::move(segments));
+        REQUIRE(ticket);
+        ticket.reset(); // No ExecuteCommandLists call occurred: cancellation may release captures.
+        CHECK(weak.expired());
+        CHECK(destroyed == 1);
+        CHECK(retirement.BatchCount() == 0);
+    }
+
+    {
+        int destroyed = 0;
+        std::weak_ptr<Lifetime> weak;
+        auto segments = makeSegments(weak, destroyed);
+        auto ticket = retirement.Prepare(std::move(segments));
+        REQUIRE(ticket);
+        ticket->MarkSubmitted();
+        ticket.reset(); // Lost/failed signal: destructor must fail closed and quarantine.
+        CHECK_FALSE(weak.expired());
+        CHECK(destroyed == 0);
+        CHECK(retirement.InFlightCount() == 0);
+        CHECK(retirement.QuarantinedCount() == 1);
+        CHECK(retirement.RetireCompleted(1000) == 0);
+        CHECK_FALSE(weak.expired());
+    }
+}
+
+TEST_CASE("Queue retirement quarantines all entries when the D3D12 device is removed",
+          "[graphics][recording][retirement]")
+{
+    auto budget = std::make_shared<CommandRecordingBudget>(4096);
+    auto recorder = std::make_shared<CommandRecorder>(budget);
+    REQUIRE(recorder->Record([] {}, 0) == CommandRecorder::RecordResult::Recorded);
+    REQUIRE(recorder->Seal());
+    recorder->Replay();
+
+    std::vector<std::shared_ptr<CommandRecorder>> segments{recorder};
+    CommandRecordingRetirement retirement;
+    auto ticket = retirement.Prepare(std::move(segments));
+    REQUIRE(ticket);
+    ticket->MarkSubmitted();
+    ticket->Commit(9);
+    recorder.reset();
+
+    CHECK(retirement.RetireCompleted(std::numeric_limits<uint64_t>::max()) == 0);
+    CHECK(retirement.InFlightCount() == 0);
+    CHECK(retirement.QuarantinedCount() == 1);
+    CHECK(retirement.BatchCount() == 1);
+    CHECK(retirement.RetireCompleted(9) == 0);
+    CHECK(retirement.QuarantinedCount() == 1);
+}
