@@ -5002,7 +5002,8 @@ ListOMSetRenderTargets(const StandIn* self, UINT count, const D3D12_CPU_DESCRIPT
     {
         return;
     }
-    const std::array<FLOAT, 4> captured{factor[0], factor[1], factor[2], factor[3]};
+    const std::span<const FLOAT, 4> factors(factor, 4);
+    const std::array<FLOAT, 4> captured{factors[0], factors[1], factors[2], factors[3]};
     const auto result = RecordListOperation(self, *list, RecordedBlendFactor(captured));
     if (result != CommandRecorder::RecordResult::Recorded)
     {
