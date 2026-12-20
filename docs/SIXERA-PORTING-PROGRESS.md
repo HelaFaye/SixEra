@@ -243,3 +243,16 @@ The Belobug PR #9 Actions jobs are failing before exposing any steps or logs. To
 Belobug PR #9 remains draft. Its latest docs-only head is `b44fefd98c97b6106859ba6e0940248aa2680b31`; PR metadata reports one changed file, while the VIctory code remains based on pinned commit `8f27949d74de1da2caf8aa597fdcd328b85ea906`. The latest Belobug run `50548849812` completed with Clippy, Default tests, Diagnostics tests and aggregate `check` failed. The three substantive jobs each have empty step arrays and completed within about three seconds; the aggregate then failed. Log downloads for the older failed run `50535652005` return `BlobNotFound`. This is evidence of a runner/workflow admission or infrastructure failure, not a compiler diagnostic. The exact root cause remains unverified; do not classify it as a source regression or make speculative source edits.
 
 Next: configure `VICTORY_SOURCE_READ_TOKEN` in SixEra repository Actions secrets, run the dedicated workflow, record the exact commit/toolchain/first failure for each gate, and keep source PR #9 draft until the required source checks pass.
+
+
+### Alternate source-CI first run — 2026-12-19
+
+SixEra's dedicated public-runner workflow was triggered by PR #6 and completed as [run #50557904510](https://github.com/HelaFaye/SixEra/actions/runs/50557904510) on initial workflow branch head `f081f430b37f127e0b7c72c996b8583b65102136`.
+
+- Job setup succeeded, including checkout of SixEra metadata and resolution of the exact submodule gitlink SHA.
+- The first failing step is now known precisely: **Require the private-source read credential**. `VICTORY_SOURCE_READ_TOKEN` was empty/unavailable to the workflow.
+- Private source checkout, toolchain setup, format, Clippy and test steps were skipped. This is not a Rust source failure.
+- The duplicate source job briefly added to the existing `ci.yml` was removed; source validation remains in the dedicated workflow only.
+- PR #6 is still draft. Configure the one-repository read-only source token secret in SixEra, then rerun failed job(s) for run #50557904510 or dispatch the workflow on the branch. Only a run that reaches the source checkout and toolchain/test steps can validate VIctory.
+
+This is the first actionable diagnosis of the alternate workflow's blocker. It does not resolve the original Belobug runner-admission failures; it bypasses them.
