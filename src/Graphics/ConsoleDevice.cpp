@@ -5276,6 +5276,10 @@ bool EnsureQueueRetirement(StandIn& self, ID3D12CommandQueue& queue) noexcept
         // Serialize native queue operations with title Signal/Wait calls and the
         // internal marker so every ticket is associated with the queue it used.
         const std::scoped_lock submissionLock(self->QueueSubmissionMutex);
+        if (self->QueueRetirement != nullptr)
+        {
+            self->QueueRetirement->Captures.RetireCompleted(self->QueueRetirement->Marker->GetCompletedValue());
+        }
         std::vector<ID3D12CommandList*> desktop;
         std::vector<std::shared_ptr<CommandRecorder>> captures;
         ComPtr<ID3D12Resource> pendingShown = self->Shown;
@@ -5331,11 +5335,21 @@ bool EnsureQueueRetirement(StandIn& self, ID3D12CommandQueue& queue) noexcept
         }
 
         queue->ExecuteCommandLists(count, desktop.data());
-        self->Shown = std::move(pendingShown);
-
+        // Mark immediately: any later failure must retain captures because the
+        // native queue has no HRESULT and may already be executing this batch.
         if (ticket)
         {
             ticket->MarkSubmitted();
+        }
+        self->Shown = std::move(pendingShown);
+
+        if (self->QueueRetirement != nullptr)
+        {
+            self->QueueRetirement->Captures.RetireCompleted(self->QueueRetirement->Marker->GetCompletedValue());
+        }
+
+        if (ticket)
+        {
             const HRESULT markerResult = queue->Signal(self->QueueRetirement->Marker.Get(), fenceValue);
             if (SUCCEEDED(markerResult))
             {
