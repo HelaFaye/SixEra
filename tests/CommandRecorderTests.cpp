@@ -1,4 +1,5 @@
 #include <array>
+#include <cstdint>
 #include <memory>
 #include <stdexcept>
 #include <utility>
@@ -34,7 +35,8 @@ TEST_CASE("Command recorder seals and replays owned commands in call order", "[g
     CHECK(recorder.Record([&replayed] { replayed.push_back(4); }, 0) == CommandRecorder::RecordResult::NotRecording);
 
     recorder.Replay();
-    CHECK(replayed == std::vector<int>{1, 11, 3});
+    const std::vector<int> expected{1, 11, 3};
+    CHECK(replayed == expected);
     CHECK(budget->UsedBytes() == recorder.AccountedBytes());
 }
 
