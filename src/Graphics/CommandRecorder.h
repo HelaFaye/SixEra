@@ -220,9 +220,9 @@ public:
     // Seals and replays the final segment before native ID3D12GraphicsCommandList::Close.
     [[nodiscard]] bool Finish() noexcept;
 
-    // The caller must have observed completion of all queues using this list
-    // and successfully reset the native allocator/list before releasing captures.
-    [[nodiscard]] bool ResetAfterFence() noexcept;
+    // Called after the native command list Reset succeeds. The queue owns independent
+    // segment references until each submission's same-queue fence marker completes.
+    [[nodiscard]] bool ResetAfterNativeReset() noexcept;
 
     [[nodiscard]] State CurrentState() const noexcept;
     [[nodiscard]] size_t RetainedSegmentCount() const noexcept;
