@@ -53,6 +53,7 @@ TEST_CASE("Descriptor heap tracker requires a successful native callback before 
           "[graphics][descriptors]")
 {
     auto heap = std::make_shared<DescriptorHeapTracker>(HeapInfo());
+    const auto noResources = std::span<const DescriptorResourceRef>{};
     bool callbackInvoked = false;
     const auto successfulWrite = [](void* context) -> bool
     {
@@ -60,8 +61,8 @@ TEST_CASE("Descriptor heap tracker requires a successful native callback before 
         return true;
     };
 
-    CHECK_FALSE(heap->WriteWithContext(1, std::span<const DescriptorResourceRef>{}, nullptr, &callbackInvoked));
-    CHECK_FALSE(heap->WriteWithContext(1, std::span<const DescriptorResourceRef>{}, successfulWrite, nullptr));
+    CHECK_FALSE(heap->WriteWithContext(1, noResources, nullptr, &callbackInvoked));
+    CHECK_FALSE(heap->WriteWithContext(1, noResources, successfulWrite, nullptr));
     CHECK_FALSE(callbackInvoked);
     CHECK_FALSE(heap->IsPoisoned());
 
@@ -70,7 +71,7 @@ TEST_CASE("Descriptor heap tracker requires a successful native callback before 
     CHECK_FALSE(unpublished->front().Valid);
     CHECK(unpublished->front().Generation == 0);
 
-    CHECK(heap->WriteWithContext(1, std::span<const DescriptorResourceRef>{}, successfulWrite, &callbackInvoked));
+    CHECK(heap->WriteWithContext(1, noResources, successfulWrite, &callbackInvoked));
     CHECK(callbackInvoked);
     const auto published = heap->SnapshotRange(1, 1);
     REQUIRE(published);
@@ -79,7 +80,7 @@ TEST_CASE("Descriptor heap tracker requires a successful native callback before 
 
     auto rejectedHeap = std::make_shared<DescriptorHeapTracker>(HeapInfo());
     const auto rejectedWrite = [](void*) -> bool { return false; };
-    CHECK_FALSE(rejectedHeap->WriteWithContext(1, std::span<const DescriptorResourceRef>{}, rejectedWrite,
+    CHECK_FALSE(rejectedHeap->WriteWithContext(1, noResources, rejectedWrite,
                                                 &callbackInvoked));
     CHECK(rejectedHeap->IsPoisoned());
     CHECK_FALSE(rejectedHeap->AcquireRange(1, 1));
