@@ -1,6 +1,8 @@
 #include "CommandRecorder.h"
 
+#include <algorithm>
 #include <cassert>
+#include <limits>
 #include <stdexcept>
 
 namespace OpenEra::Graphics
@@ -246,5 +248,199 @@ CommandListRecording::State CommandListRecording::CurrentState() const noexcept
 size_t CommandListRecording::RetainedSegmentCount() const noexcept
 {
     return m_retained.size();
+}
+
+bool CommandListRecording::AppendRetainedSegments(
+    std::vector<std::shared_ptr<CommandRecorder>>& destination) const noexcept
+{
+    if (m_state != State::Finished || m_retained.size() > destination.max_size() - destination.size())
+    {
+        return false;
+    }
+
+    try
+    {
+        destination.reserve(destination.size() + m_retained.size());
+        destination.insert(destination.end(), m_retained.begin(), m_retained.end());
+        return true;
+    }
+    catch (...)
+    {
+        return false;
+    }
+}
+
+CommandRecordingRetirement::Ticket::Ticket(CommandRecordingRetirement& owner,
+                                           std::unique_lock<std::mutex>&& lock,
+                                           std::vector<std::shared_ptr<CommandRecorder>>&& segments) noexcept
+    : m_owner(&owner)
+    , m_lock(std::move(lock))
+    , m_segments(std::move(segments))
+{
+}
+
+CommandRecordingRetirement::Ticket::Ticket(Ticket&& other) noexcept
+    : m_owner(std::exchange(other.m_owner, nullptr))
+    , m_lock(std::move(other.m_lock))
+    , m_segments(std::move(other.m_segments))
+    , m_submitted(std::exchange(other.m_submitted, false))
+{
+}
+
+CommandRecordingRetirement::Ticket::~Ticket() noexcept
+{
+    // Once native execution may have occurred, abandoning the ticket must not
+    // release captures without a proven completion point.
+    Finish(true, 0);
+}
+
+void CommandRecordingRetirement::Ticket::MarkSubmitted() noexcept
+{
+    if (m_owner != nullptr && m_lock.owns_lock())
+    {
+        m_submitted = true;
+    }
+}
+
+void CommandRecordingRetirement::Ticket::Commit(uint64_t fenceValue) noexcept
+{
+    if (!m_submitted || fenceValue == 0)
+    {
+        Quarantine();
+        return;
+    }
+    Finish(false, fenceValue);
+}
+
+void CommandRecordingRetirement::Ticket::Quarantine() noexcept
+{
+    Finish(true, 0);
+}
+
+void CommandRecordingRetirement::Ticket::Finish(bool quarantined, uint64_t fenceValue) noexcept
+{
+    if (m_owner == nullptr)
+    {
+        return;
+    }
+
+    if (m_submitted && m_lock.owns_lock())
+    {
+        Entry entry{.FenceValue = fenceValue,
+                    .Quarantined = quarantined,
+                    .Segments = std::move(m_segments)};
+        static_assert(std::is_nothrow_move_constructible_v<Entry>);
+        // Prepare reserved one entry while holding this same lock. No allocation
+        // is possible after native execution has occurred.
+        m_owner->m_entries.push_back(std::move(entry));
+    }
+
+    m_owner = nullptr;
+    m_segments.clear();
+    if (m_lock.owns_lock())
+    {
+        m_lock.unlock();
+    }
+}
+
+std::optional<CommandRecordingRetirement::Ticket> CommandRecordingRetirement::Prepare(
+    std::vector<std::shared_ptr<CommandRecorder>> segments) noexcept
+{
+    try
+    {
+        std::unique_lock lock(m_mutex);
+        if (m_entries.size() == m_entries.max_size())
+        {
+            return std::nullopt;
+        }
+        m_entries.reserve(m_entries.size() + 1);
+        Ticket ticket(*this, std::move(lock), std::move(segments));
+        return std::optional<Ticket>(std::move(ticket));
+    }
+    catch (...)
+    {
+        return std::nullopt;
+    }
+}
+
+size_t CommandRecordingRetirement::RetireCompleted(uint64_t completedFenceValue) noexcept
+{
+    try
+    {
+        const std::scoped_lock lock(m_mutex);
+        if (completedFenceValue == std::numeric_limits<uint64_t>::max())
+        {
+            for (Entry& entry : m_entries)
+            {
+                entry.Quarantined = true;
+            }
+            return 0;
+        }
+
+        const size_t previous = m_entries.size();
+        std::erase_if(m_entries, [completedFenceValue](const Entry& entry) noexcept
+                      { return !entry.Quarantined && entry.FenceValue != 0 && entry.FenceValue <= completedFenceValue; });
+        return previous - m_entries.size();
+    }
+    catch (...)
+    {
+        return 0;
+    }
+}
+
+void CommandRecordingRetirement::QuarantineAll() noexcept
+{
+    try
+    {
+        const std::scoped_lock lock(m_mutex);
+        for (Entry& entry : m_entries)
+        {
+            entry.Quarantined = true;
+        }
+    }
+    catch (...)
+    {
+    }
+}
+
+size_t CommandRecordingRetirement::InFlightCount() const noexcept
+{
+    try
+    {
+        const std::scoped_lock lock(m_mutex);
+        return static_cast<size_t>(std::ranges::count_if(
+            m_entries, [](const Entry& entry) noexcept { return !entry.Quarantined; }));
+    }
+    catch (...)
+    {
+        return 0;
+    }
+}
+
+size_t CommandRecordingRetirement::QuarantinedCount() const noexcept
+{
+    try
+    {
+        const std::scoped_lock lock(m_mutex);
+        return static_cast<size_t>(std::ranges::count_if(
+            m_entries, [](const Entry& entry) noexcept { return entry.Quarantined; }));
+    }
+    catch (...)
+    {
+        return 0;
+    }
+}
+
+size_t CommandRecordingRetirement::BatchCount() const noexcept
+{
+    try
+    {
+        const std::scoped_lock lock(m_mutex);
+        return m_entries.size();
+    }
+    catch (...)
+    {
+        return 0;
+    }
 }
 } // namespace OpenEra::Graphics
