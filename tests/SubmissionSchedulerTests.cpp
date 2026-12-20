@@ -237,11 +237,9 @@ TEST_CASE("Submission scheduler enforces the retained-byte limit independently",
     const bool submitEntered = submitStartedFuture.wait_for(2s) == std::future_status::ready;
     std::promise<std::optional<SubmissionScheduler::Sequence>> secondTicket;
     auto secondTicketFuture = secondTicket.get_future();
-    std::thread producer(
-        [&] {
-            secondTicket.set_value(
-                scheduler.Enqueue(1, [](const std::stop_token&) { return EmptySubmission(); }));
-        });
+    std::thread producer([&] {
+        secondTicket.set_value(scheduler.Enqueue(1, [](const std::stop_token&) { return EmptySubmission(); }));
+    });
 
     const bool producerWasBlocked = secondTicketFuture.wait_for(50ms) == std::future_status::timeout;
     releaseSubmit.set_value();
