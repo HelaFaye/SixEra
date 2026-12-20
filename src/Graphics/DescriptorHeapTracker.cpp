@@ -240,7 +240,57 @@ bool DescriptorHeapTracker::WriteWithContext(uint32_t slot, std::span<const Desc
 
 bool DescriptorHeapTracker::Invalidate(uint32_t slot) noexcept
 {
-    return ApplyWrite(slot, false, {}, [] {});
+    return InvalidateRange(slot, 1);
+}
+
+bool DescriptorHeapTracker::InvalidateRange(uint32_t start, uint32_t count) noexcept
+{
+    if (start > Size() || count > Size() - start || m_closed.load(std::memory_order_acquire) ||
+        m_poisoned.load(std::memory_order_acquire))
+    {
+        return false;
+    }
+    if (count == 0)
+    {
+        return true;
+    }
+
+    try
+    {
+        const std::unique_lock access(m_access);
+        if (m_closed.load(std::memory_order_acquire) || m_poisoned.load(std::memory_order_acquire))
+        {
+            return false;
+        }
+
+        for (uint32_t offset = 0; offset < count; ++offset)
+        {
+            if (m_slots.at(static_cast<size_t>(start) + offset).ActiveLeases != 0)
+            {
+                // A CPU write-watch notification means the title changed the backing memory
+                // while a submitted batch still pins the old slot version. The heap can no
+                // longer be trusted, so preserve the lease but reject all future submissions.
+                Poison();
+                return false;
+            }
+        }
+
+        for (uint32_t offset = 0; offset < count; ++offset)
+        {
+            std::vector<DescriptorResourceRef> noResources;
+            if (!Publish(start + offset, false, std::move(noResources)))
+            {
+                Poison();
+                return false;
+            }
+        }
+        return true;
+    }
+    catch (...)
+    {
+        Poison();
+        return false;
+    }
 }
 
 bool DescriptorHeapTracker::ApplyWrite(uint32_t slot, bool valid, std::span<const DescriptorResourceRef> resources,

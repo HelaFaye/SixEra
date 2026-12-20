@@ -195,6 +195,45 @@ TEST_CASE("Descriptor heap tracker retains dirty marks across concurrent writers
     }
 }
 
+TEST_CASE("Descriptor heap tracker invalidates write-watched ranges and rejects pinned mutations",
+          "[graphics][descriptors]")
+{
+    auto heap = std::make_shared<DescriptorHeapTracker>(HeapInfo());
+    REQUIRE(heap->Write(2));
+    REQUIRE(heap->Write(3));
+    const auto before = heap->SnapshotRange(2, 2);
+    REQUIRE(before);
+    REQUIRE(before->size() == 2);
+
+    REQUIRE(heap->InvalidateRange(2, 2));
+    const auto after = heap->SnapshotRange(2, 2);
+    REQUIRE(after);
+    REQUIRE(after->size() == 2);
+    CHECK_FALSE(after->at(0).Valid);
+    CHECK_FALSE(after->at(1).Valid);
+    CHECK(after->at(0).Generation > before->at(0).Generation);
+    CHECK(after->at(1).Generation > before->at(1).Generation);
+    CHECK_FALSE(heap->AcquireRange(2, 2));
+
+    CHECK(heap->InvalidateRange(heap->Size(), 0));
+    CHECK_FALSE(heap->InvalidateRange(heap->Size(), 1));
+}
+
+TEST_CASE("Descriptor heap tracker poisons a heap when write-watch observes a pinned slot",
+          "[graphics][descriptors]")
+{
+    auto heap = std::make_shared<DescriptorHeapTracker>(HeapInfo());
+    REQUIRE(heap->Write(2));
+    const std::array<uint32_t, 1> slots{2};
+    auto lease = heap->Acquire(slots);
+    REQUIRE(lease);
+
+    CHECK_FALSE(heap->InvalidateRange(2, 1));
+    CHECK(heap->IsPoisoned());
+    CHECK_FALSE(heap->Acquire(slots));
+    lease.reset();
+}
+
 TEST_CASE("Descriptor heap tracker acquires table ranges as a fail-closed submission lease", "[graphics][descriptors]")
 {
     auto heap = std::make_shared<DescriptorHeapTracker>(HeapInfo());

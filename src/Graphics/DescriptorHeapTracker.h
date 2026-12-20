@@ -134,6 +134,7 @@ public:
     }
 
     [[nodiscard]] bool Invalidate(uint32_t slot) noexcept;
+    [[nodiscard]] bool InvalidateRange(uint32_t start, uint32_t count) noexcept;
 
     // Copies tracker metadata for one valid, non-overlapping CPU descriptor range.
     // The native D3D12 copy is performed inside the same ordered transaction.
