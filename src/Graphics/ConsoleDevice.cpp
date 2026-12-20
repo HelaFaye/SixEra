@@ -5440,7 +5440,7 @@ bool EnsureQueueRetirement(StandIn& self, ID3D12CommandQueue& queue) noexcept
     }
     if (self->QueueRetirement != nullptr)
     {
-        self->QueueRetirement->Captures.RetireCompleted(self->QueueRetirement->Marker->GetCompletedValue());
+        RetireCompletedQueueCaptures(*self->QueueRetirement);
     }
     return result;
 }
