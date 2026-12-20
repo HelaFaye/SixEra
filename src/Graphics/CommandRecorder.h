@@ -7,6 +7,7 @@
 
 #include <atomic>
 #include <cstddef>
+#include <limits>
 #include <memory>
 #include <type_traits>
 #include <utility>
@@ -43,6 +44,8 @@ public:
     {
         Recording,
         Sealed,
+        Replaying,
+        Replayed,
         Failed,
     };
 
@@ -81,12 +84,18 @@ public:
         }
 
         constexpr size_t commandBytes = sizeof(CommandModel<StoredCallable>);
-        if (additionalOwnedBytes > static_cast<size_t>(-1) - commandBytes)
+        constexpr size_t maxBytes = std::numeric_limits<size_t>::max();
+        if (additionalOwnedBytes > maxBytes - commandBytes)
         {
             m_state = State::Failed;
             return RecordResult::BudgetExceeded;
         }
         const size_t reservation = commandBytes + additionalOwnedBytes;
+        if (reservation > maxBytes - m_accountedBytes || m_commandCount == maxBytes)
+        {
+            m_state = State::Failed;
+            return RecordResult::BudgetExceeded;
+        }
         if (!m_budget->TryReserve(reservation))
         {
             m_state = State::Failed;
@@ -123,8 +132,9 @@ public:
     // Irreversible: after sealing, the stream is immutable and replayable.
     [[nodiscard]] bool Seal() noexcept;
 
-    // Invokes commands in original call order. The caller owns synchronization
-    // and must not replay until the producer has sealed the stream.
+    // Invokes commands once in original call order. A thrown operation fails
+    // the stream closed; it is never safe to retry a partially replayed list.
+    // The caller owns synchronization and seals before replay.
     void Replay();
 
     [[nodiscard]] State CurrentState() const noexcept;

@@ -22,7 +22,8 @@ TEST_CASE("Command recorder seals and replays owned commands in call order", "[g
     std::array<uint32_t, 3> source{7, 11, 13};
     std::vector<uint32_t> copied(source.begin(), source.end());
     const size_t copiedBytes = copied.capacity() * sizeof(uint32_t);
-    const auto recordCopied = [&replayed, values = std::move(copied)] {
+    const auto recordCopied = [&replayed, values = std::move(copied)]
+    {
         replayed.push_back(static_cast<int>(values.at(1)));
     };
     CHECK(recorder.Record(std::move(recordCopied), copiedBytes) == CommandRecorder::RecordResult::Recorded);
@@ -38,6 +39,8 @@ TEST_CASE("Command recorder seals and replays owned commands in call order", "[g
     recorder.Replay();
     const std::vector<int> expected{1, 11, 3};
     CHECK(replayed == expected);
+    CHECK(recorder.CurrentState() == CommandRecorder::State::Replayed);
+    CHECK_THROWS_AS(recorder.Replay(), std::logic_error);
     CHECK(budget->UsedBytes() == recorder.AccountedBytes());
 }
 
@@ -77,7 +80,11 @@ TEST_CASE("Command recorder retains captured owners until stream release", "[gra
 {
     struct Lifetime
     {
-        explicit Lifetime(int& destroyed) : Destroyed(destroyed) {}
+        explicit Lifetime(int& destroyed)
+            : Destroyed(destroyed)
+        {
+        }
+
         ~Lifetime() { ++Destroyed; }
 
         int& Destroyed;
@@ -91,7 +98,8 @@ TEST_CASE("Command recorder retains captured owners until stream release", "[gra
         auto budget = std::make_shared<CommandRecordingBudget>(1024);
         CommandRecorder recorder(budget);
         bool replayRetainedOwner = false;
-        const auto retainOwner = [owner = std::move(owner), &replayRetainedOwner] {
+        const auto retainOwner = [owner = std::move(owner), &replayRetainedOwner]
+        {
             replayRetainedOwner = owner != nullptr;
         };
         REQUIRE(recorder.Record(std::move(retainOwner), 0) == CommandRecorder::RecordResult::Recorded);
@@ -126,4 +134,23 @@ TEST_CASE("Command recorder supports an empty sealed stream", "[graphics][record
     CHECK_NOTHROW(recorder.Replay());
     CHECK(recorder.CommandCount() == 0);
     CHECK(budget->UsedBytes() == 0);
+}
+
+TEST_CASE("Command recorder fails closed after partial replay", "[graphics][recording]")
+{
+    auto budget = std::make_shared<CommandRecordingBudget>(1024);
+    CommandRecorder recorder(budget);
+    std::vector<int> replayed;
+
+    REQUIRE(recorder.Record([&replayed] { replayed.push_back(1); }, 0) == CommandRecorder::RecordResult::Recorded);
+    REQUIRE(recorder.Record([] { throw std::runtime_error("synthetic replay failure"); }, 0) ==
+            CommandRecorder::RecordResult::Recorded);
+    REQUIRE(recorder.Record([&replayed] { replayed.push_back(3); }, 0) == CommandRecorder::RecordResult::Recorded);
+    REQUIRE(recorder.Seal());
+
+    CHECK_THROWS_AS(recorder.Replay(), std::runtime_error);
+    const std::vector<int> expected{1};
+    CHECK(replayed == expected);
+    CHECK(recorder.CurrentState() == CommandRecorder::State::Failed);
+    CHECK_THROWS_AS(recorder.Replay(), std::logic_error);
 }

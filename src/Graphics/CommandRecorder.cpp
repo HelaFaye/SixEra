@@ -85,10 +85,22 @@ void CommandRecorder::Replay()
         throw std::logic_error("A command recorder must be sealed before replay.");
     }
 
-    for (Command* command = m_head.get(); command != nullptr; command = command->Next.get())
+    m_state = State::Replaying;
+    try
     {
-        command->Invoke();
+        for (Command* command = m_head.get(); command != nullptr; command = command->Next.get())
+        {
+            command->Invoke();
+        }
     }
+    catch (...)
+    {
+        // Replaying native list operations is not transactional. A partial
+        // replay must never be repeated against the same host list.
+        m_state = State::Failed;
+        throw;
+    }
+    m_state = State::Replayed;
 }
 
 CommandRecorder::State CommandRecorder::CurrentState() const noexcept
