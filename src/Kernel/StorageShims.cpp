@@ -4,8 +4,8 @@
 #include <array>
 #include <atomic>
 #include <bit>
-#include <condition_variable>
 #include <chrono>
+#include <condition_variable>
 #include <cstdint>
 #include <cstring>
 #include <deque>
@@ -81,7 +81,7 @@ struct StandIn
     std::string_view Name;
     std::atomic<uint32_t> References{1};
     HANDLE File = INVALID_HANDLE_VALUE; // A file's handle, open for reading.
-    std::string FilePath; // Title-relative, never a host absolute path.
+    std::string FilePath;                     // Title-relative, never a host absolute path.
     // Status arrays: each entry's result, E_PENDING until the requests before it are done.
     std::vector<std::atomic<int32_t>> Statuses;
     // Queues: their requests and the thread running them.
@@ -247,8 +247,8 @@ std::string_view RequestFailure(uint64_t options) noexcept
         std::memcpy(out.data(), source, out.size());
         const auto elapsed = std::chrono::steady_clock::now() - started;
         const auto duration = std::chrono::duration_cast<std::chrono::nanoseconds>(elapsed).count();
-        AccessStats::Instance().RecordMemoryRead(
-            source, out.size(), static_cast<uint64_t>(std::max<int64_t>(duration, 0)));
+        AccessStats::Instance().RecordMemoryRead(source, out.size(),
+                                                 static_cast<uint64_t>(std::max<int64_t>(duration, 0)));
         return 0;
     }
     const auto* const file = std::bit_cast<const StandIn*>(request.Source);
@@ -259,8 +259,8 @@ std::string_view RequestFailure(uint64_t options) noexcept
         {
             const auto elapsed = std::chrono::steady_clock::now() - started;
             const auto duration = std::chrono::duration_cast<std::chrono::nanoseconds>(elapsed).count();
-            AccessStats::Instance().RecordFileRead(
-                file->FilePath, request.Offset, done, static_cast<uint64_t>(std::max<int64_t>(duration, 0)));
+            AccessStats::Instance().RecordFileRead(file->FilePath, request.Offset, done,
+                                                   static_cast<uint64_t>(std::max<int64_t>(duration, 0)));
         }
     };
     while (done < out.size())
@@ -325,14 +325,14 @@ std::string_view RequestFailure(uint64_t options) noexcept
             if ((request.Options & kMemorySource) != 0)
             {
                 AccessStats::Instance().CopyMemoryOrigin(
-                    std::bit_cast<const void*>(request.Source), output.data(), request.SourceSize,
-                    request.SourceSize, true);
+                    std::bit_cast<const void*>(request.Source), output.data(), request.SourceSize, request.SourceSize,
+                    true);
             }
             else
             {
                 const auto* const file = std::bit_cast<const StandIn*>(request.Source);
-                AccessStats::Instance().RegisterFileBackedMemory(
-                    output.data(), output.size(), file->FilePath, request.Offset, request.SourceSize, true);
+                AccessStats::Instance().RegisterFileBackedMemory(output.data(), output.size(), file->FilePath,
+                                                                  request.Offset, request.SourceSize, true);
             }
         }
         return result;
