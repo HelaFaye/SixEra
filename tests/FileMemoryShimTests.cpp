@@ -12,6 +12,7 @@
 #include <Windows.h>
 #include <catch2/catch_test_macros.hpp>
 
+#include "Kernel/AccessStats.h"
 #include "Kernel/MemoryShims.h"
 #include "Kernel/ShimModule.h"
 #include "Kernel/TitleFileSystem.h"
@@ -34,6 +35,7 @@ using FindCloseFunction = BOOL WINAPI(HANDLE);
 using CreateDirectoryFunction = BOOL WINAPI(LPCWSTR, LPSECURITY_ATTRIBUTES);
 using DeleteFileFunction = BOOL WINAPI(LPCWSTR);
 using VirtualAllocFunction = LPVOID WINAPI(LPVOID, SIZE_T, DWORD, DWORD);
+using VirtualFreeFunction = BOOL WINAPI(LPVOID, SIZE_T, DWORD);
 
 class FileFixture
 {
@@ -261,4 +263,51 @@ TEST_CASE("VirtualAlloc succeeds for large pages and undocumented flags", "[memo
     REQUIRE(VirtualQuery(odd, &info, sizeof(info)) == sizeof(info));
     CHECK(info.Protect == PAGE_READWRITE);
     CHECK(VirtualFree(odd, 0, MEM_RELEASE));
+}
+
+TEST_CASE("VirtualFree MEM_RELEASE invalidates provenance at interior tracked destinations", "[memory][access-stats]")
+{
+    ShimRegistry shims;
+    REQUIRE(OpenEra::Loader::RegisterLoaderShims(shims));
+    const auto resolved = shims.Resolve("kernel32.dll", "VirtualFree");
+    REQUIRE(resolved.has_value());
+    auto* const virtualFree = FromShimProc<VirtualFreeFunction>(resolved->Export->Proc);
+
+    auto& stats = OpenEra::Kernel::AccessStats::Instance();
+    struct StatsGuard
+    {
+        OpenEra::Kernel::AccessStats& Stats;
+        ~StatsGuard()
+        {
+            Stats.SetEnabled(false);
+            Stats.Reset();
+        }
+    } statsGuard{stats};
+    stats.Reset();
+    stats.SetEnabled(true);
+
+    struct VirtualRegion
+    {
+        LPVOID Base;
+        ~VirtualRegion()
+        {
+            if (Base != nullptr)
+            {
+                ::VirtualFree(Base, 0, MEM_RELEASE);
+            }
+        }
+    } region{::VirtualAlloc(nullptr, 0x10000, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE)};
+    REQUIRE(region.Base != nullptr);
+
+    void* const interior = static_cast<unsigned char*>(region.Base) + 0x4000;
+    stats.RegisterFileBackedMemory(interior, 0x2000, "synthetic/fixture.rpf", 0x4000, 0x2000, true);
+    REQUIRE(virtualFree(region.Base, 0, MEM_RELEASE) != FALSE);
+    region.Base = nullptr;
+
+    // The pointer value remains safe to observe; RecordMemoryRead does not dereference it.
+    stats.RecordMemoryRead(interior, 0x1000, 1);
+    const auto snapshot = stats.Snapshot();
+    CHECK(snapshot.UnattributedMemoryRequests == 1);
+    REQUIRE(snapshot.Ranges.size() == 1);
+    CHECK(snapshot.Ranges.front().Precision == OpenEra::Kernel::AccessPrecision::AddressOnly);
 }
