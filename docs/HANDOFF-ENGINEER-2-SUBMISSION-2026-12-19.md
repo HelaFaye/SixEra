@@ -288,3 +288,89 @@ Next planned work is Stage 2 per-list owned operation recording/replay with poin
 - Added synthetic tests for FIFO replay, call-time array-copy behavior, shared-budget exhaustion/release, captured-object lifetime, fail-closed behavior, and empty streams. The design is recorded in `docs/COMMAND-RECORDING-DESIGN.md`.
 - Stage 2A is a recorder primitive only. It is not attached to `ListStandIn`/ `ListCommands`, does not change a `ConsoleDevice.cpp` shim, does not replay D3D12 commands, and is not connected to `SubmissionScheduler`. Do not describe it as native asynchronous recording.
 - Next Stage 2B: attach a recorder to each list with a queue-shared budget, map the command-list vtable methods to owned captures and replay, and preserve all current bookkeeping. Do not defer only a subset of methods while others execute immediately, because that would reorder commands. Stage 2B must explicitly handle allocator association and reset constraints; Stage 3 will connect replay preparation to queue scheduling and fence retirement.
+
+
+## Engineer 2 — current Stage 3 queue-retirement checkpoint (2026-12-20)
+
+The current queue work is isolated on `feat/queue-fence-retirement-stage3-20261220`, branched from PR #9's verified Stage 2B head `b7f8b5e616c033c28c3beffe456264f5fa420219`. The latest code head recorded here is `137aa3e175e0596a9701c255de94fee0eb900103`. No PR has been opened and no exact-head CI run exists for this branch.
+
+The provisional adapter snapshots each closed list's retained `CommandRecorder` segments before native queue execution, reserves retirement storage before submission, marks the ticket submitted immediately after `ExecuteCommandLists`, then signals a per-queue internal fence. Captures are released only after that fence value completes; uncertain post-submit paths are quarantined. Synthetic tests were added for reset/fence lifetime, pre-submit cancellation, failed-signal quarantine and device removal. These tests have not yet run in CI.
+
+### Ownership boundary — still mandatory
+
+- Engineer 1 owns descriptor tracking, root-table resolution, descriptor/resource snapshot semantics and the move-only `DescriptorSubmissionLease` API.
+- Engineer 2 owns queue selection/submission, queue-local fence points, retention/retirement and failure quarantine.
+- The current Stage 3 branch retains `CommandRecorder` segments only. It does not consume or retain PR #5's descriptor lease and is not yet a unified batch-retirement implementation.
+- PR #5 and Stage 3 both modify `src/Graphics/ConsoleDevice.cpp` on separate branches. Before combining them, agree on a single move-only batch-lease abstraction, the pre-submit validation/error path, queue identity, multi-queue completion semantics, device-removal quarantine and shutdown ownership. Until then, preserve the branches separately.
+- PR #7's scheduler is not connected to this queue adapter; queue-local Present ordering and complete cross-queue coordination remain open.
+- No OpenEra files are changed. Any later OpenEra contribution needs a separate review against the original OpenEra `CONTRIBUTING.md`; neither this branch nor the VIctory-derived Stage 2 recorder is blanket-approved for backport.
+
+
+## Shared submission-batch contract proposal — 2026-12-20
+
+A proposed Engineer 1 / Engineer 2 boundary is recorded in [docs/SUBMISSION-BATCH-LIFETIME-CONTRACT.md](SUBMISSION-BATCH-LIFETIME-CONTRACT.md). This is not yet approved by either owner and does not authorize edits to Engineer 1's descriptor implementation.
+
+The key rule is to acquire each descriptor lease synchronously at queue admission, before scheduler preparation; combine all per-list leases and recorder captures atomically; revalidate the admitted snapshot at the ordered pre-submit seam; and retain the complete batch against each relevant queue's own fence completion. If the same descriptor/resource version is referenced by multiple queues, each queue must retain independently. Any uncertain post-execute path must quarantine ownership beyond queue teardown.
+
+A synthetic multi-queue regression has been added to `tests/CommandRecorderTests.cpp`. It proves only that two independent `CommandRecordingRetirement` instances retain a shared modeled owner until both independent fence values complete. It does not instantiate or validate PR #5's real `DescriptorSubmissionLease`.
+
+### Current verification and blockers
+
+- PR #5 exact-head run [#50593040412](https://github.com/HelaFaye/SixEra/actions/runs/50593040412): MSVC + Core Check/CTest, Clang-CL/CTest and compatibility docs passed; clang-format passed; clang-tidy failed `bugprone-exception-escape` in Engineer 1's `DescriptorSubmissionLease::Merge(DescriptorSubmissionLease&&) noexcept`, because vector growth may throw. Engineer 1 owns the repair; Engineer 2 must not edit that implementation file.
+- Stage 3 proposal/test branch head at the time of this update is `793ad46436601ec2680504d20335e04bdc64e4f2`; no exact-head CI run exists yet. Run all four CI jobs on the exact head before opening a PR or making runtime claims.
+- PR #7 scheduler remains a separately tested primitive, not yet wired into the native queue coordinator. Stage 3 still lacks actual descriptor-lease integration, Execute/Wait/Signal/Present unified sequencing, Windows D3D12 runtime validation and GTA VI title validation.
+
+
+## Current parallel submission/descriptor checkpoint — 2026-12-21
+
+This checkpoint supersedes the earlier PR #5 failing-CI and Stage 3 no-CI notes above.
+
+### Exact-head component CI
+
+- PR #7 scheduler: `c97b3c926ffa138079fb0e2acd55fb67cbc0c73e`, [run #50569614307](https://github.com/HelaFaye/SixEra/actions/runs/50569614307), all four jobs passed.
+- PR #8 recorder foundation: `83c28156b19b5fb6c81fe5d10f7b1d6543015f5f`, [run #50573052399](https://github.com/HelaFaye/SixEra/actions/runs/50573052399), all four jobs passed.
+- PR #9 native list recording: `b7f8b5e616c033c28c3beffe456264f5fa420219`, [run #50592155702](https://github.com/HelaFaye/SixEra/actions/runs/50592155702), all four jobs passed.
+- PR #10 Stage 3 queue retirement: `5239df20e002dd7868e19b0c66d9b079f466a401`, [run #50645125869](https://github.com/HelaFaye/SixEra/actions/runs/50645125869), all four jobs passed.
+- Engineer 1 PR #5 descriptor lease: `561c7ff996442c37143977c787a02530fd010fd6`, [run #50845026937](https://github.com/HelaFaye/SixEra/actions/runs/50845026937), all four jobs passed.
+
+All five PRs remain draft/open. These are separate exact-head host/synthetic CI results, not a combined descriptor-to-queue runtime.
+
+### Actual integration gap
+
+- PR #10's `QueueExecuteCommandLists` path retains only `CommandRecorder` segments in `CommandRecordingRetirement`. It prepares a retirement ticket before native execution, marks the ticket submitted immediately after ExecuteCommandLists, and commits to a same-queue internal fence or quarantines on uncertain signaling. The synthetic tests cover recorder retention and modeled multi-queue shared-owner references.
+- PR #5's `ListBindings::PrepareDescriptorLease()` collects descriptor-table ranges, checks expected generations, polls write-watch around `DescriptorHeapTracker::AcquireRanges()`, and returns an actual move-only `DescriptorSubmissionLease`. The helper currently is not called by the queue wrapper.
+- The current lease API has `Merge`, `Slots` and RAII release, but no public `ValidateForSubmit()` operation. It must be extended or wrapped by an agreed contract so the same admitted lease is validated after async preparation, not replaced by a newer acquisition.
+- The PR #5 and PR #10 diffs both modify `src/Graphics/ConsoleDevice.cpp`. This is the only shared file in those branch diffs and requires deliberate joint reconciliation; do not merge one branch over the other.
+- PR #10 is not currently wired to PR #7's `SubmissionScheduler`. Stage 1 scheduler, Stage 2 recording and Stage 3 queue-retirement are still separate native integration increments.
+
+### Engineer 2 next actions
+
+1. Keep the batch-lifetime contract marked proposed until Engineer 1 approves the concrete lease type, pre-submit validation result, raw-write failure behavior and ownership split.
+2. Add the actual move-only descriptor lease to the queue retirement entry alongside recorder segments, with all-lists-or-none admission and strong merge/allocation failure semantics.
+3. Acquire synchronously at queue admission before returning to the title or scheduling worker preparation; preserve the same lease through the ordered pre-submit seam.
+4. Integrate the queue scheduler/adapter so Execute, Wait, Signal and Present share one per-queue order domain. Retire every queue's lease reference only on that queue's completed fence; quarantine after possibly executed batches with uncertain completion.
+5. Jointly resolve `ConsoleDevice.cpp`, add the contract acceptance matrix (including atomic multi-list admission and same-lease invalidation during preparation), and run all four CI gates on one combined exact head.
+
+No Windows D3D12 runtime, GPU, live-title, GTA VI, Orange Pi/MI50 or performance qualification is claimed. No OpenEra backport is implied.
+## Descriptor validation API now available — 2026-12-21
+
+Engineer 1 has added the missing same-lease validation seam on PR #5:
+- Descriptor branch head including the handoff update: `4f75b27bfea59c222b3d790ce3f7c8edb4bbf0aa`.
+- `DescriptorSubmissionLease::SlotPin` retains the admitted slot generation; `ValidateForSubmit()` checks heap state, slot generation, validity and active-pin accounting under canonical shared-lock order.
+- `DescriptorSubmissionLease::Heaps()` exposes the exact retained tracker set.
+- `ValidateDescriptorSubmissionLease(const DescriptorSubmissionLease&)` is declared in `ConsoleDevice.h` and implemented in `ConsoleDevice.cpp`. It polls write-watch for each heap retained by that lease, then validates that same lease. It returns false on any unobservable/changed heap, closed/poisoned tracker, generation mismatch or invalid pin.
+- Focused tests cover invalidation while pinned, heap closure, multiple heaps and merged duplicate pins.
+- PR #5 exact-current-head [run #50852851923](https://github.com/HelaFaye/SixEra/actions/runs/50852851923) is queued at `4f75b27...`; code implementation is at `8c61ad9...`. Do not treat the earlier cancelled runs as evidence.
+
+### Concrete E2 integration instructions
+
+1. In the shared queue wrapper, before native execution and before any async preparation can begin, collect `PrepareDescriptorLease()` from every closed list with a bound layout. Treat acquisition failure as whole-batch rejection.
+2. Merge the per-list leases into one move-only batch lease before `ExecuteCommandLists`. Keep the existing all-lists-or-none and allocation-failure guarantees.
+3. In the ordered pre-submit callback, call `ValidateDescriptorSubmissionLease(batch.Lease)` on the exact lease admitted earlier. Do not call `PrepareDescriptorLease()` again or replace it with a new snapshot.
+4. Reserve descriptor-retirement storage before native execution. Transfer the actual lease together with recorder captures into the same queue-local ticket/owner before any operation can throw after native execution.
+5. On successful internal same-queue signal, retain the lease until that queue's fence reaches the recorded value. On failed signal/device removal/uncertain completion, quarantine the owner, including the descriptor lease, beyond queue-wrapper destruction.
+6. Extend the two-queue test to use actual `DescriptorSubmissionLease` instances: completion on queue A must not release queue B's active pin; only completion of both independent fence points releases the corresponding leases.
+
+The API does not make write-watch a write-protection barrier. A raw title CPU write can still race after a poll; this limitation and its failure policy must remain explicit. Native descriptor-byte mirror population and root-signature `DATA_*` enforcement are still separate blockers.
+
+PR #10's queue code has not yet been changed to use this API. The proposed batch-lifetime contract is still awaiting explicit joint approval; no shared `ConsoleDevice.cpp` integration is made by this handoff-only update.

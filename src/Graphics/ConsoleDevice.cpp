@@ -142,6 +142,56 @@ struct ListCommands
     std::vector<CpuWrite> CpuWrites;
 };
 
+// One internal same-queue fence protects command-recording captures after a
+// title resets or releases its command-list stand-in.
+struct QueueRetirementState
+{
+    ComPtr<ID3D12Fence> Marker;
+    uint64_t NextFenceValue = 1;
+    CommandRecordingRetirement Captures;
+    std::shared_ptr<QueueRetirementState> NextQuarantined;
+};
+[[gsl::suppress("f.6")]] void RetireCompletedQueueCaptures(QueueRetirementState& state) noexcept
+{
+    if (state.Marker == nullptr)
+    {
+        return;
+    }
+    const size_t retiredCount = state.Captures.RetireCompleted(state.Marker->GetCompletedValue());
+    static_cast<void>(retiredCount);
+}
+
+struct QueueRetirementQuarantineRegistry
+{
+    std::atomic<std::shared_ptr<QueueRetirementState>> Head;
+};
+
+QueueRetirementQuarantineRegistry& QuarantineRegistry() noexcept
+{
+    static QueueRetirementQuarantineRegistry registry;
+    return registry;
+}
+
+void PreserveQueueRetirement(const std::shared_ptr<QueueRetirementState>& state) noexcept
+{
+    if (state == nullptr)
+    {
+        return;
+    }
+    state->Captures.QuarantineAll();
+    auto current = QuarantineRegistry().Head.load(std::memory_order_acquire);
+    constexpr auto kSuccessOrder = std::memory_order_acq_rel;
+    constexpr auto kFailureOrder = std::memory_order_acquire;
+    for (;;)
+    {
+        state->NextQuarantined = current;
+        if (QuarantineRegistry().Head.compare_exchange_weak(current, state, kSuccessOrder, kFailureOrder))
+        {
+            break;
+        }
+    }
+}
+
 // Console descriptor heaps live in the title's memory: the runtime asks the title's allocation routines
 // for them (XALLOC object type 4 in bits 0-13, allocator 128 in bits 16-23: a retail title's routines
 // look up the callbacks it registered for that allocator), and a title can hand back an address it
@@ -418,8 +468,11 @@ struct StandIn
     ComPtr<IUnknown> Inner;
     // Devices: shared budget for all their command-list capture streams.
     std::shared_ptr<CommandRecordingBudget> RecordingBudget;
-    // Lists: ordered capture/flush boundary; retained segments survive until list reset after fence completion.
+    // Lists: ordered capture/flush boundary; queue tickets retain submitted segments through fence completion.
     std::unique_ptr<CommandListRecording> ListRecording;
+    // Queues: serialized Execute/Signal/Wait calls and the internal capture-retirement fence.
+    mutable std::mutex QueueSubmissionMutex;
+    std::shared_ptr<QueueRetirementState> QueueRetirement;
     // Resources: created with D3D12_HEAP_FLAG_ALLOW_DISPLAY (a console back buffer).
     bool Display = false;
     // Lists: the display resource last transitioned for presenting. Queues: the one from the
@@ -467,6 +520,16 @@ struct StandIn
     StandIn& operator=(StandIn&&) = delete;
     ~StandIn()
     {
+        if (Type == Kind::Queue && QueueRetirement != nullptr)
+        {
+            RetireCompletedQueueCaptures(*QueueRetirement);
+            if (QueueRetirement->Captures.BatchCount() != 0)
+            {
+                // A queue may disappear while work is still in flight or after a
+                // failed marker. Keep those captures alive for process lifetime.
+                PreserveQueueRetirement(QueueRetirement);
+            }
+        }
         if (ViewTable)
         {
             UnifiedMemory::Instance().Shaders().RemoveViewTable(*ViewTable);
@@ -4042,8 +4105,22 @@ ListSetComputeRootDescriptorTable(const StandIn* self, UINT index, D3D12_GPU_DES
 // queue slot 17: Wait (desktop 15). Observed as (fence stand-in, 1) in the GPU wait check.
 [[gsl::suppress("f.6")]] HRESULT STDMETHODCALLTYPE QueueWait(const StandIn* self, void* fence, UINT64 value) noexcept
 {
+    if (self == nullptr)
+    {
+        return E_POINTER;
+    }
+    const std::scoped_lock submissionLock(self->QueueSubmissionMutex);
     auto* const queue = InnerAs<ID3D12CommandQueue>(self);
-    return queue == nullptr ? E_NOTIMPL : queue->Wait(Unwrap<ID3D12Fence>(fence), value);
+    if (queue == nullptr)
+    {
+        return E_NOTIMPL;
+    }
+    const HRESULT result = queue->Wait(Unwrap<ID3D12Fence>(fence), value);
+    if (self->QueueRetirement != nullptr)
+    {
+        RetireCompletedQueueCaptures(*self->QueueRetirement);
+    }
+    return result;
 }
 
 // queue slot 19: GetClockCalibration (desktop 17). Observed as (&gpu, &cpu) in the clock check.
@@ -4690,7 +4767,7 @@ constexpr D3D12_RESOURCE_STATES DesktopState(D3D12_RESOURCE_STATES state) noexce
     ResetBindings(self, allocator, pipeline);
     const HRESULT result =
         list->Reset(Unwrap<ID3D12CommandAllocator>(allocator), Unwrap<ID3D12PipelineState>(pipeline));
-    if (SUCCEEDED(result) && self->ListRecording != nullptr && !self->ListRecording->ResetAfterFence())
+    if (SUCCEEDED(result) && self->ListRecording != nullptr && !self->ListRecording->ResetAfterNativeReset())
     {
         return E_OUTOFMEMORY;
     }
@@ -5170,29 +5247,141 @@ D3D12_PRIMITIVE_TOPOLOGY_TYPE TopologyType(D3D12_PRIMITIVE_TOPOLOGY topology) no
     return device == nullptr ? E_NOTIMPL : device->CheckFeatureSupport(feature, data, size);
 }
 
-// queue slot 10: ExecuteCommandLists (desktop slot). Observed as (1, &list stand-in). A list that moved
-// a display resource to a presentable state makes it the one the next present shows.
+bool EnsureQueueRetirement(StandIn& self, ID3D12CommandQueue& queue) noexcept
+{
+    if (self.QueueRetirement != nullptr)
+    {
+        return true;
+    }
+
+    try
+    {
+        ComPtr<ID3D12Device> device;
+        if (FAILED(queue.GetDevice(IID_PPV_ARGS(&device))) || device == nullptr)
+        {
+            Record("queue::recording", "could not acquire the queue's device for its retirement fence");
+            return false;
+        }
+
+        auto retirement = std::make_shared<QueueRetirementState>();
+        if (FAILED(device->CreateFence(0, D3D12_FENCE_FLAG_NONE, IID_PPV_ARGS(&retirement->Marker))) ||
+            retirement->Marker == nullptr)
+        {
+            Record("queue::recording", "could not create the internal capture-retirement fence");
+            return false;
+        }
+        self.QueueRetirement = std::move(retirement);
+        return true;
+    }
+    catch (...)
+    {
+        Record("queue::recording", "could not allocate queue capture-retirement state");
+        return false;
+    }
+}
+
+// queue slot 10: ExecuteCommandLists (desktop slot). The console execute wrapper delegates here,
+// so capture retention and the internal fence marker are installed exactly once.
 [[gsl::suppress("f.6")]] void STDMETHODCALLTYPE QueueExecuteCommandLists(StandIn* self, UINT count,
                                                                          void* const* lists) noexcept
 {
     auto* const queue = InnerAs<ID3D12CommandQueue>(self);
-    if (queue == nullptr || lists == nullptr || count == 0)
+    if (self == nullptr || queue == nullptr || lists == nullptr || count == 0)
     {
         return;
     }
+
     try
     {
+        // Serialize native queue operations with title Signal/Wait calls and the
+        // internal marker so every ticket is associated with the queue it used.
+        const std::scoped_lock submissionLock(self->QueueSubmissionMutex);
+        if (self->QueueRetirement != nullptr)
+        {
+            RetireCompletedQueueCaptures(*self->QueueRetirement);
+        }
         std::vector<ID3D12CommandList*> desktop;
+        std::vector<std::shared_ptr<CommandRecorder>> captures;
+        ComPtr<ID3D12Resource> pendingShown = self->Shown;
         desktop.reserve(count);
+
         for (void* const list : std::span(lists, count))
         {
             desktop.push_back(Unwrap<ID3D12CommandList>(list));
-            if (IsStandIn(list) && static_cast<StandIn*>(list)->Shown)
+            if (!IsStandIn(list))
             {
-                self->Shown = static_cast<StandIn*>(list)->Shown;
+                continue;
+            }
+
+            const auto* const listStandIn = static_cast<const StandIn*>(list);
+            if (listStandIn->Shown != nullptr)
+            {
+                pendingShown = listStandIn->Shown;
+            }
+            if (listStandIn->Type == Kind::List && listStandIn->ListRecording != nullptr &&
+                !listStandIn->ListRecording->AppendRetainedSegments(captures))
+            {
+                Record("queue::ExecuteCommandLists", "closed-list capture snapshot unavailable; submission rejected");
+                return;
             }
         }
+
+        std::optional<CommandRecordingRetirement::Ticket> ticket;
+        uint64_t fenceValue = 0;
+        if (!captures.empty())
+        {
+            if (!EnsureQueueRetirement(*self, *queue))
+            {
+                Record("queue::ExecuteCommandLists", "capture-retirement initialization failed");
+                return;
+            }
+
+            QueueRetirementState& retirement = *self->QueueRetirement;
+            RetireCompletedQueueCaptures(retirement);
+            if (retirement.NextFenceValue == UINT64_MAX)
+            {
+                Record("queue::ExecuteCommandLists", "internal retirement fence value exhausted; submission rejected");
+                return;
+            }
+
+            auto prepared = retirement.Captures.Prepare(std::move(captures));
+            if (!prepared)
+            {
+                Record("queue::ExecuteCommandLists", "capture-retirement reservation failed; submission rejected");
+                return;
+            }
+            ticket.emplace(std::move(*prepared));
+            fenceValue = retirement.NextFenceValue++;
+        }
+
         queue->ExecuteCommandLists(count, desktop.data());
+        // Mark immediately: any later failure must retain captures because the
+        // native queue has no HRESULT and may already be executing this batch.
+        if (ticket)
+        {
+            ticket->MarkSubmitted();
+        }
+        self->Shown = std::move(pendingShown);
+
+        // The prepared ticket owns the retirement lock through Commit/Quarantine;
+        // do not poll this manager until the ticket has released that lock.
+        if (ticket)
+        {
+            const HRESULT markerResult = queue->Signal(self->QueueRetirement->Marker.Get(), fenceValue);
+            if (SUCCEEDED(markerResult))
+            {
+                ticket->Commit(fenceValue);
+                RetireCompletedQueueCaptures(*self->QueueRetirement);
+            }
+            else
+            {
+                // ExecuteCommandLists has no HRESULT: after it returns, a failed
+                // marker cannot prove that the GPU did not accept the batch.
+                ticket->Quarantine();
+                Record("queue::ExecuteCommandLists", "retirement signal failed; capture batch quarantined");
+            }
+        }
+
         // Values the lists write to memory the GPU can't address, written now, in list order.
         for (const void* const list : std::span(lists, count))
         {
@@ -5207,8 +5396,12 @@ D3D12_PRIMITIVE_TOPOLOGY_TYPE TopologyType(D3D12_PRIMITIVE_TOPOLOGY topology) no
             }
         }
     }
-    catch (...) // NOLINT(bugprone-empty-catch): nothing is executed if the list can't be built.
+    catch (...)
     {
+        // All allocating capture preparation precedes native execution. If an
+        // unexpected exception occurs after submission, the ticket destructor
+        // quarantines the batch instead of releasing potentially GPU-visible captures.
+        Record("queue::ExecuteCommandLists", "unexpected submission failure; pending captures were quarantined");
     }
 }
 
@@ -5224,6 +5417,11 @@ D3D12_PRIMITIVE_TOPOLOGY_TYPE TopologyType(D3D12_PRIMITIVE_TOPOLOGY topology) no
 // queue slot 16: Signal (desktop 14). Observed as (fence stand-in, value) after each frame.
 [[gsl::suppress("f.6")]] HRESULT STDMETHODCALLTYPE QueueSignal(const StandIn* self, void* fence, UINT64 value) noexcept
 {
+    if (self == nullptr)
+    {
+        return E_POINTER;
+    }
+    const std::scoped_lock submissionLock(self->QueueSubmissionMutex);
     auto* const queue = InnerAs<ID3D12CommandQueue>(self);
     if (queue == nullptr)
     {
@@ -5242,6 +5440,10 @@ D3D12_PRIMITIVE_TOPOLOGY_TYPE TopologyType(D3D12_PRIMITIVE_TOPOLOGY topology) no
         {
             desktop->SetEventOnCompletion(value, standIn->Mirror->Event);
         }
+    }
+    if (self->QueueRetirement != nullptr)
+    {
+        RetireCompletedQueueCaptures(*self->QueueRetirement);
     }
     return result;
 }
