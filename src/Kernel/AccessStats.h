@@ -46,8 +46,6 @@ struct AccessStatsSnapshot
 class AccessStats
 {
 public:
-    // NOLINT(bugprone-exception-escape): std::map's standard comparator and allocator have
-    // non-throwing default constructors, so member initialization cannot throw.
     explicit AccessStats(bool enabled = true) noexcept
         : m_enabled(false)
     {
