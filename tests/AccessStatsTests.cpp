@@ -29,8 +29,8 @@ TEST_CASE("Memory-source reads map back to exact file offsets when the copy is o
 {
     AccessStats stats;
     constexpr uintptr_t kBase = 0x100000;
-    stats.RegisterFileBackedMemory(
-        std::bit_cast<const void*>(kBase), 0x20000, "data/common.rpf", 0x40000, 0x20000, true);
+    const void* const base = std::bit_cast<const void*>(kBase);
+    stats.RegisterFileBackedMemory(base, 0x20000, "data/common.rpf", 0x40000, 0x20000, true);
     stats.RecordMemoryRead(std::bit_cast<const void*>(kBase + 0x1000), 0x1000, 25);
 
     const auto snapshot = stats.Snapshot();
@@ -48,8 +48,8 @@ TEST_CASE("Transformed memory origins are reported as a source span, not exact o
 {
     AccessStats stats;
     constexpr uintptr_t kBase = 0x200000;
-    stats.RegisterFileBackedMemory(
-        std::bit_cast<const void*>(kBase), 0x8000, "data/stream.rpf", 0x30000, 0x2000, false);
+    const void* const base = std::bit_cast<const void*>(kBase);
+    stats.RegisterFileBackedMemory(base, 0x8000, "data/stream.rpf", 0x30000, 0x2000, false);
     stats.RecordMemoryRead(std::bit_cast<const void*>(kBase + 0x1000), 0x1000, 5);
 
     const auto snapshot = stats.Snapshot();
@@ -63,10 +63,11 @@ TEST_CASE("Memory-origin copies preserve exactness only for equal-sized untransf
     AccessStats stats;
     constexpr uintptr_t kSource = 0x300000;
     constexpr uintptr_t kDestination = 0x400000;
-    stats.RegisterFileBackedMemory(std::bit_cast<const void*>(kSource), 0x10000, "data/a.rpf", 0x8000, 0x10000,
-                                   true);
-    stats.CopyMemoryOrigin(std::bit_cast<const void*>(kSource + 0x2000), std::bit_cast<const void*>(kDestination),
-                           0x2000, 0x2000, true);
+    const void* const source = std::bit_cast<const void*>(kSource);
+    const void* const destination = std::bit_cast<const void*>(kDestination);
+    stats.RegisterFileBackedMemory(source, 0x10000, "data/a.rpf", 0x8000, 0x10000, true);
+    const void* const copiedSource = std::bit_cast<const void*>(kSource + 0x2000);
+    stats.CopyMemoryOrigin(copiedSource, destination, 0x2000, 0x2000, true);
     stats.RecordMemoryRead(std::bit_cast<const void*>(kDestination + 0x100), 0x100, 1);
 
     const auto snapshot = stats.Snapshot();
