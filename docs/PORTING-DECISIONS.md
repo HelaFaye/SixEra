@@ -145,3 +145,8 @@ PengVIn Radicle identity rad:z2K8fticzSEZb5PF9YDFk2GHY3V3b was reviewed at revis
 ## PengVIn licensing and platform decision
 
 PengVIn's Radicle identity rad:z2K8fticzSEZb5PF9YDFk2GHY3V3b was reviewed at revision bd66bedcb0c35edd55cee7e90a3a0a9e207dce47. Its GPL-3.0-or-later workspace and stated Linux + AVX2 + AMD RDNA 2/3/4 target make it unsuitable as a direct backend for the ARM64 RK3588 + gfx906 MI50 platform. Use only architectural ideas: optional low-overhead boundary probes, separate profile storage, completeness gates before resource reclamation, and explicit host/card residency accounting. No PengVIn source/assets were copied; clone DNS resolution failed in this environment.
+
+
+## DirectStorage access-profile v1 — 2026-12-21
+
+OpenEra PR #26 and SixEra PR #13 now emit access.txt plus versioned access.json. The JSON contains all stored ranges and redacts process virtual addresses; the text report remains capped at 128 rows and can expose raw addresses. Both stay local-only by default. Current producer metadata and source fingerprints remain null where not measured. The repack.upload PR #1 establishes the interchange and policy contract only; no importer or profile-guided repack is implemented. Exact-head CI for source heads 7c9ec605 and fcd3f704 was queued at this checkpoint. Both PRs remain draft. The seven shared core/report/test files were confirmed byte-identical; the per-repository CMake producer label is intentionally different.

@@ -262,3 +262,7 @@ Target-specific feature gates:
 - Probe the exact MI50/RADV capabilities. A Vega 20/GFX906 sibling test reports native wave64 only and no mesh-shader or native fragment-barycentric extension; SixEra therefore needs wave64 support and tested mesh/barycentric fallbacks instead of RDNA-only requirements.
 - Keep texture retention, cache budgets, residency, upload/readback and PCIe traffic bounded. The MI50's 32 GiB VRAM does not replace the Orange Pi's 16 GiB system RAM.
 - CI continues to validate host semantics, synthetic fixtures and package/runtime wiring. Final GTA VI qualification requires user-owned local title files and the actual Orange Pi + MI50 hardware; no proprietary title data goes into CI.
+
+## Access telemetry output update — 2026-12-21
+
+The implementation now writes both access.txt, a top-128 human-readable report with omitted-row disclosure, and access.json, a versioned v1 profile exporting every stored range with process-address redaction and collector completeness metadata. Both reports are local-only by default. The current profile producer leaves source revision, run identity, storage details, source sizes and SHA-256 null or unknown. This does not yet add a profile importer or enable warm-up, prefetch or archive mutation.

@@ -91,3 +91,21 @@ The Radicle project rad:z2K8fticzSEZb5PF9YDFk2GHY3V3b (reviewed at revision bd66
 ## PengVIn architecture note
 
 The canonical Radicle project is [PengVIn](https://radicle.network/nodes/iris.radicle.network/rad%3Az2K8fticzSEZb5PF9YDFk2GHY3V3b), reviewed at revision bd66bedcb0c35edd55cee7e90a3a0a9e207dce47. Its workspace declares GPL-3.0-or-later and its README targets Linux, AVX2 and AMD RDNA 2/3/4. This does not directly map to RK3588 ARM64 plus MI50 gfx906. Transfer only the ideas of opt-in boundary probes, separate profile recording, fail-closed reclamation when writer/free coverage is incomplete, and explicit host/device residency accounting. No source or assets were copied; no local clone/build is claimed because the Radicle host did not resolve in the environment.
+
+
+## Versioned DirectStorage access profile — superseding checkpoint 2026-12-21
+
+Source-code checkpoint before this documentation refresh:
+- OpenEra PR #26 source head 7c9ec605a704fcce8e9480bbc053c24925f824bb; exact-head workflow #50901041611 was queued.
+- SixEra PR #13 source head fcd3f7041280bbd147194e48226d4055585d0ace; exact-head workflow #50901052178 was queued.
+- Both PRs remain draft/open and unmerged. SixEra remains stacked on integration/victory-full-port-20261219.
+
+The shared runtime and dedicated test files AccessStats.h/.cpp, StorageShims.cpp, MemoryShims.cpp, RunReport.cpp, AccessStatsTests.cpp, and RunReportTests.cpp were checked byte-identical at these source refs. The only intended build divergence is the CMake producer label, OpenEra versus SixEra. SixEra retains its own porting and handoff documentation.
+
+The run report now writes both access.txt and access.json. The text view is capped at 128 request-ranked ranges and reports shown, total, and omitted counts; address-only rows retain a raw process virtual address for local diagnosis. The JSON sidecar uses repack.upload/access-profile version 1, exports every stored range, preserves exact/source-span/address-only precision, includes range_count and dropped_event_count, marks collection incomplete when events were dropped, and redacts raw process addresses.
+
+Producer revision, timestamps, title/build/workload identity, cache state, storage-device details, source file size, and SHA-256 remain null or unknown because the collector does not measure them. Title-relative paths, offsets, access frequency and timing are still sensitive; keep both reports local by default. JSON does not make a profile safe to upload.
+
+Coverage remains DirectStorage file-source reads and explicit memory-source operations routed through the shim, with tracked memory-to-file provenance. It does not count arbitrary CPU loads/stores, shader/GPU reads, cache hits/misses, or all Win32/C-runtime file I/O. Durations are source-read/copy time inside the worker, not device service latency; one operation duration may be repeated across touched buckets. No importer, vicerpf profile command, runtime warm-up, prefetch, or automatic repack exists yet.
+
+The original OpenEra CONTRIBUTING.md was rechecked: it imposes clean-room and source-provenance restrictions but contains no AI/LLM-generated-code prohibition. The OpenEra PR uses existing OpenEra shim interfaces and public VirtualQuery documentation; no private VIctory source or proprietary game assets were used. The original file is unchanged.

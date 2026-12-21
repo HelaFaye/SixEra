@@ -339,3 +339,12 @@ SixEra PR #12 at head 3ae3aca029c393c59d7392efae1939abb160bdc2 passed all four e
 PengVIn Radicle revision bd66bedcb0c35edd55cee7e90a3a0a9e207dce47 was reviewed. Its GPL-3.0-or-later license and Linux/AVX2/RDNA2/3/4 target do not fit RK3588 ARM64 + MI50 gfx906 as a direct implementation. Transfer only opt-in boundary probes, separate profile recording, fail-closed lifetime reclamation and host/device residency accounting. No code/assets copied; local clone failed due Radicle host DNS resolution.
 
 For actual loaded-memory access counts, the proposed CPU stage is an opt-in FEX guest-memory IR pass covering scalar, pair, TSO, masked and gather/vector operations, using per-thread bounded sampling and provenance joins. The proposed GPU stage requires shader-side counters and fence-safe readback; descriptor/resource bindings alone are not access counts. Texture tiling/format mapping must be validated before reporting archive offsets. Neither stage is implemented by PR #13.
+
+
+## DirectStorage access telemetry v1 — source heads 2026-12-21
+
+OpenEra PR #26 source head 7c9ec605a704fcce8e9480bbc053c24925f824bb had exact-head workflow #50901041611 queued. SixEra PR #13 source head fcd3f7041280bbd147194e48226d4055585d0ace had exact-head workflow #50901052178 queued. Both PRs remain draft/open. SixEra remains stacked on integration/victory-full-port-20261219.
+
+Both branches write human-readable access.txt and versioned access.json. JSON exports every stored range and redacts raw process addresses; text is capped at 128 rows and may expose them. Both remain local-only by default. The exporter records dropped-event completeness and retains exact/source-span/address-only distinctions. Unknown build/run/storage/source-fingerprint metadata remains null. No importer, warm-up/prefetch, CPU/GPU profiler or profile-guided archive mutation is in this PR.
+
+The seven shared runtime/report/test files were rechecked byte-identical between the two source heads. Only the build-time producer label intentionally differs in CMake. The original OpenEra CONTRIBUTING.md remains unchanged and contains clean-room/source rules; no private VIctory implementation or proprietary game data entered this feature.
