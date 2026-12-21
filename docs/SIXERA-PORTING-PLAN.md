@@ -263,6 +263,10 @@ Target-specific feature gates:
 - Keep texture retention, cache budgets, residency, upload/readback and PCIe traffic bounded. The MI50's 32 GiB VRAM does not replace the Orange Pi's 16 GiB system RAM.
 - CI continues to validate host semantics, synthetic fixtures and package/runtime wiring. Final GTA VI qualification requires user-owned local title files and the actual Orange Pi + MI50 hardware; no proprietary title data goes into CI.
 
-## Access telemetry output update — 2026-12-21
+## Access telemetry output and finalization — 2026-12-21
 
-The implementation now writes both access.txt, a top-128 human-readable report with omitted-row disclosure, and access.json, a versioned v1 profile exporting every stored range with process-address redaction and collector completeness metadata. Both reports are local-only by default. The current profile producer leaves source revision, run identity, storage details, source sizes and SHA-256 null or unknown. This does not yet add a profile importer or enable warm-up, prefetch or archive mutation.
+The implementation writes top-128 human-readable access.txt with omitted-row disclosure and full versioned access.json with process-address redaction. Both are local-only by default. At report finish, collection is disabled under the recorder mutex before the final snapshot, so in-flight calls drain and late calls cannot mutate the saved reports. A separate run flag keeps the frozen reports eligible for output after disable.
+
+SixEra PR #13 code head 6a53d6cfa0d228358546c62fed25c886b227069c passed all four CI gates in [#50912372479](https://github.com/HelaFaye/SixEra/actions/runs/50912372479). Current PR head 29261df222bf9550df9a5f4c53d666872a750d8e adds a Windows VirtualFree(MEM_RELEASE) invalidation regression; exact-head CI [#50913663239](https://github.com/HelaFaye/SixEra/actions/runs/50913663239) is queued.
+
+A separate read-only vicerpf profile inspector exists as draft PR #6; it validates/summarizes v1 only and cannot yet map profile offsets to entries. The current producer does not measure source sizes or SHA-256, so identity verification is a hard blocker. No profile-guided layout change, warm-up or prefetch is enabled.
