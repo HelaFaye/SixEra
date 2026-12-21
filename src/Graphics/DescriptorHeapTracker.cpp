@@ -109,6 +109,72 @@ void DescriptorSubmissionLease::Reset() noexcept
     m_heaps.clear();
 }
 
+bool DescriptorSubmissionLease::ValidateForSubmit() const noexcept
+{
+    try
+    {
+        std::vector<std::shared_lock<std::shared_mutex>> locks;
+        locks.reserve(m_heaps.size());
+        for (const auto& heap : m_heaps)
+        {
+            if (heap == nullptr)
+            {
+                return false;
+            }
+            locks.emplace_back(heap->m_access, std::defer_lock);
+        }
+        for (auto& lock : locks)
+        {
+            lock.lock();
+        }
+
+        for (const auto& heap : m_heaps)
+        {
+            if (heap->IsClosed() || heap->IsPoisoned())
+            {
+                return false;
+            }
+        }
+
+        auto pin = m_pins.begin();
+        while (pin != m_pins.end())
+        {
+            const auto& heap = pin->Heap;
+            if (heap == nullptr || pin->Generation == 0 ||
+                std::ranges::none_of(m_heaps, [&heap](const auto& candidate) { return candidate.get() == heap.get(); }))
+            {
+                return false;
+            }
+
+            const uint32_t slot = pin->Slot;
+            if (slot >= heap->m_slots.size())
+            {
+                return false;
+            }
+            const auto& record = heap->m_slots.at(slot);
+            size_t requiredPins = 0;
+            while (pin != m_pins.end() && pin->Heap.get() == heap.get() && pin->Slot == slot)
+            {
+                if (pin->Generation != record.Generation)
+                {
+                    return false;
+                }
+                ++requiredPins;
+                ++pin;
+            }
+            if (!record.Valid || record.ActiveLeases < requiredPins)
+            {
+                return false;
+            }
+        }
+        return true;
+    }
+    catch (...)
+    {
+        return false;
+    }
+}
+
 bool DescriptorSubmissionLease::Merge(DescriptorSubmissionLease&& other) noexcept
 {
     if (this == &other)
@@ -116,7 +182,7 @@ bool DescriptorSubmissionLease::Merge(DescriptorSubmissionLease&& other) noexcep
         return false;
     }
 
-    std::vector<std::shared_ptr<const DescriptorHeapTracker>> combinedHeaps;
+    std::vector<std::shared_ptr<DescriptorHeapTracker>> combinedHeaps;
     std::vector<DescriptorSlotSnapshot> combinedSlots;
     std::vector<SlotPin> combinedPins;
     try
@@ -134,12 +200,15 @@ bool DescriptorSubmissionLease::Merge(DescriptorSubmissionLease&& other) noexcep
         combinedHeaps.reserve(combinedHeaps.size() + other.m_heaps.size());
         combinedSlots.reserve(combinedSlots.size() + other.m_slots.size());
         combinedPins.reserve(combinedPins.size() + other.m_pins.size());
-
-        // Copy into local storage first: allocation failure must leave both
-        // input leases and their active pin accounting unchanged.
         combinedHeaps.insert(combinedHeaps.end(), other.m_heaps.begin(), other.m_heaps.end());
         combinedSlots.insert(combinedSlots.end(), other.m_slots.begin(), other.m_slots.end());
         combinedPins.insert(combinedPins.end(), other.m_pins.begin(), other.m_pins.end());
+
+        const auto lessHeap = [](const auto& left, const auto& right) noexcept { return left.owner_before(right); };
+        const auto sameHeap = [](const auto& left, const auto& right) noexcept { return left.get() == right.get(); };
+        std::ranges::sort(combinedHeaps, lessHeap);
+        const auto uniqueHeaps = std::ranges::unique(combinedHeaps, sameHeap);
+        combinedHeaps.erase(uniqueHeaps.begin(), uniqueHeaps.end());
 
         const auto lessPin = [](const SlotPin& left, const SlotPin& right) noexcept
         {
@@ -160,16 +229,10 @@ bool DescriptorSubmissionLease::Merge(DescriptorSubmissionLease&& other) noexcep
         return false;
     }
 
-    // All potentially-throwing copies/allocations are complete. Move the
-    // source lease only now, then transfer its logical pins into this lease.
     DescriptorSubmissionLease source(std::move(other));
     m_heaps.swap(combinedHeaps);
     m_slots.swap(combinedSlots);
     m_pins.swap(combinedPins);
-
-    // The combined vectors hold copies of the source's ownership references.
-    // Clear the moved source without Reset(): pin counters represent the
-    // original acquisitions and must be released only by the merged lease.
     source.m_pins.clear();
     source.m_slots.clear();
     source.m_heaps.clear();
@@ -774,8 +837,9 @@ std::optional<DescriptorSubmissionLease> DescriptorHeapTracker::AcquireRanges(
                 {
                     return std::nullopt;
                 }
+                const uint64_t generation = snapshot->Generation;
                 lease.m_slots.push_back(std::move(*snapshot));
-                pins.push_back(DescriptorSubmissionLease::SlotPin{.Heap = range.Heap, .Slot = slot});
+                pins.push_back(DescriptorSubmissionLease::SlotPin{.Heap = range.Heap, .Slot = slot, .Generation = generation});
             }
         }
 
