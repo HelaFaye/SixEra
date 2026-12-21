@@ -196,9 +196,9 @@ void StartRunReport(const std::filesystem::path& folder, Kernel::StubRegistry& s
                     bool collectAccessStats)
 {
     FinishRunReport("ended: another report started");
+    const std::scoped_lock control(Control());
     Kernel::AccessStats::Instance().Reset();
     Kernel::AccessStats::Instance().SetEnabled(collectAccessStats);
-    const std::scoped_lock control(Control());
     auto& report = State();
     {
         const std::scoped_lock lock(report.Mutex);
