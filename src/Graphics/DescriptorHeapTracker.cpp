@@ -111,6 +111,11 @@ void DescriptorSubmissionLease::Reset() noexcept
 
 bool DescriptorSubmissionLease::ValidateForSubmit() const noexcept
 {
+    if (m_heaps.empty())
+    {
+        return m_slots.empty() && m_pins.empty();
+    }
+
     try
     {
         std::vector<std::shared_lock<std::shared_mutex>> locks;
@@ -140,8 +145,7 @@ bool DescriptorSubmissionLease::ValidateForSubmit() const noexcept
         while (pin != m_pins.end())
         {
             const auto& heap = pin->Heap;
-            if (heap == nullptr || pin->Generation == 0 ||
-                std::ranges::none_of(m_heaps, [&heap](const auto& candidate) { return candidate.get() == heap.get(); }))
+            if (heap == nullptr || pin->Generation == 0)
             {
                 return false;
             }
