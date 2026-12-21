@@ -88,6 +88,8 @@ TEST_CASE("Transformed provenance preserves the complete source extent across mu
     REQUIRE(snapshot.Ranges.size() == 1);
     CHECK(snapshot.Ranges.front().Offset == 0x3F000);
     CHECK(snapshot.Ranges.front().ExtentBytes == 0x18000);
+    CHECK(snapshot.Ranges.front().MemoryRequests == 1);
+    CHECK(snapshot.Ranges.front().MemoryBytes == 0x1000);
     CHECK(snapshot.Ranges.front().Precision == AccessPrecision::SourceSpan);
 }
 
