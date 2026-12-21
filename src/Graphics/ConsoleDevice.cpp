@@ -7362,7 +7362,7 @@ Vtable MakeVtable(Kind kind) noexcept
         table.at(18) = AsSlot(&QueueGetTimestampFrequency);
         table.at(17) = AsSlot(&QueueWait);
         table.at(19) = AsSlot(&QueueGetClockCalibration);
-        table.at(32) = &QueuePresent;
+        table.at(32) = AsSlot(&QueuePresent);
     }
     else if (kind == Kind::Fence)
     {
