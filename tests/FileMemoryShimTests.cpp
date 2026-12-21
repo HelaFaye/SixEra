@@ -4,6 +4,7 @@
 #include <bit>
 #include <cstdint>
 #include <filesystem>
+#include <memory>
 #include <optional>
 #include <set>
 #include <string>
@@ -274,35 +275,30 @@ TEST_CASE("VirtualFree MEM_RELEASE invalidates provenance at interior tracked de
     auto* const virtualFree = FromShimProc<VirtualFreeFunction>(resolved->Export->Proc);
 
     auto& stats = OpenEra::Kernel::AccessStats::Instance();
-    struct StatsGuard
+    const auto resetStats = [](OpenEra::Kernel::AccessStats* accessStats)
     {
-        OpenEra::Kernel::AccessStats& Stats;
-        ~StatsGuard()
-        {
-            Stats.SetEnabled(false);
-            Stats.Reset();
-        }
-    } statsGuard{stats};
+        accessStats->SetEnabled(false);
+        accessStats->Reset();
+    };
+    const std::unique_ptr<OpenEra::Kernel::AccessStats, decltype(resetStats)> statsGuard(&stats, resetStats);
     stats.Reset();
     stats.SetEnabled(true);
 
-    struct VirtualRegion
+    const auto freeRegion = [](void* base)
     {
-        LPVOID Base;
-        ~VirtualRegion()
+        if (base != nullptr)
         {
-            if (Base != nullptr)
-            {
-                ::VirtualFree(Base, 0, MEM_RELEASE);
-            }
+            ::VirtualFree(base, 0, MEM_RELEASE);
         }
-    } region{::VirtualAlloc(nullptr, 0x10000, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE)};
-    REQUIRE(region.Base != nullptr);
+    };
+    std::unique_ptr<void, decltype(freeRegion)> region(
+        ::VirtualAlloc(nullptr, 0x10000, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE), freeRegion);
+    REQUIRE(region != nullptr);
 
-    void* const interior = static_cast<unsigned char*>(region.Base) + 0x4000;
+    const void* const interior = static_cast<const unsigned char*>(region.get()) + 0x4000;
     stats.RegisterFileBackedMemory(interior, 0x2000, "synthetic/fixture.rpf", 0x4000, 0x2000, true);
-    REQUIRE(virtualFree(region.Base, 0, MEM_RELEASE) != FALSE);
-    region.Base = nullptr;
+    REQUIRE(virtualFree(region.get(), 0, MEM_RELEASE) != FALSE);
+    std::ignore = region.release();
 
     // The pointer value remains safe to observe; RecordMemoryRead does not dereference it.
     stats.RecordMemoryRead(interior, 0x1000, 1);
