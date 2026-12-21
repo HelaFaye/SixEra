@@ -194,3 +194,17 @@ Next sequence:
 5. Add Windows integration coverage for write-watch page mapping, first-write observation, page-to-slot invalidation and writes observed during/after lease preparation. Then qualify on a real supported title/runtime; CI alone is not compatibility evidence.
 
 Do not claim complete descriptor mirror parity, live-title compatibility, GPU qualification or a performance result. Direct heap indexing remains rejected; CBV coverage remains an evidence-driven audit item. The integration-docs PR #1 is currently `mergeable_state=dirty` against `main`; this documentation update does not resolve that separate branch conflict.
+
+
+## Orange Pi 5 Plus + MI50 target execution route — 2026-12-21
+
+The target platform is ARM64 Linux on RK3588 with a 32 GiB GFX906/Vega 20 MI50. The native SixEra implementation remains a Windows x64/D3D12 program at this stage. The current working hypothesis is to execute that Windows x64 program through an ARM64 FEX x86-64 environment plus Wine/Proton, translate D3D12 through vkd3d-proton, and forward Vulkan to the ARM64 host's RADV driver on the MI50. This is an unqualified route, not a compatibility claim.
+
+Read [PORTWATCH-UPSTREAM-REVIEW-2026-12-21.md](PORTWATCH-UPSTREAM-REVIEW-2026-12-21.md) for source commits, adaptation candidates, platform evidence and test order. VODKA is the leading donor for Linux/Proton launch and packaging behavior; FEX is the candidate x86-64/AVX2-on-ARM bridge; ProjectLeonida's GFX906/RADV tests are useful adjacent hardware evidence.
+
+Target-specific feature gates:
+
+- FEX page-size/rootfs/AVX2, Wine/Proton startup and Vulkan host forwarding must be tested on the RK3588 before runtime integration.
+- Probe the exact MI50/RADV capabilities. A Vega 20/GFX906 sibling test reports native wave64 only and no mesh-shader or native fragment-barycentric extension; SixEra therefore needs wave64 support and tested mesh/barycentric fallbacks instead of RDNA-only requirements.
+- Keep texture retention, cache budgets, residency, upload/readback and PCIe traffic bounded. The MI50's 32 GiB VRAM does not replace the Orange Pi's 16 GiB system RAM.
+- CI continues to validate host semantics, synthetic fixtures and package/runtime wiring. Final GTA VI qualification requires user-owned local title files and the actual Orange Pi + MI50 hardware; no proprietary title data goes into CI.
