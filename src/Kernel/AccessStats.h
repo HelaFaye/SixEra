@@ -1,0 +1,108 @@
+#pragma once
+
+#include <cstdint>
+#include <map>
+#include <mutex>
+#include <string>
+#include <string_view>
+#include <vector>
+
+namespace OpenEra::Kernel
+{
+enum class AccessPrecision : uint8_t
+{
+    Exact,
+    SourceSpan,
+    AddressOnly,
+};
+
+struct AccessRangeSummary
+{
+    std::string Source;
+    uint64_t Offset = 0;
+    AccessPrecision Precision = AccessPrecision::Exact;
+    uint64_t FileRequests = 0;
+    uint64_t MemoryRequests = 0;
+    uint64_t FileBytes = 0;
+    uint64_t MemoryBytes = 0;
+    uint64_t DurationNs = 0;
+};
+
+struct AccessStatsSnapshot
+{
+    uint64_t FileRequests = 0;
+    uint64_t FileBytes = 0;
+    uint64_t MemoryRequests = 0;
+    uint64_t MemoryBytes = 0;
+    uint64_t UnattributedMemoryRequests = 0;
+    std::vector<AccessRangeSummary> Ranges;
+};
+
+// Run-scoped statistics for DirectStorage file reads and explicit memory-source reads.
+// 64 KiB bins are a prioritization granularity, not a claim that every CPU/GPU load is observed.
+class AccessStats
+{
+public:
+    AccessStats() = default;
+
+    [[nodiscard]] static AccessStats& Instance() noexcept;
+    void Reset() noexcept;
+
+    void RecordFileRead(std::string_view source, uint64_t offset, uint64_t bytes, uint64_t durationNs) noexcept;
+    void RegisterFileBackedMemory(const void* base, uint64_t size, std::string_view source, uint64_t sourceOffset,
+                                  uint64_t sourceBytes, bool exact) noexcept;
+    void RecordMemoryRead(const void* address, uint64_t bytes, uint64_t durationNs) noexcept;
+    void CopyMemoryOrigin(const void* source, const void* destination, uint64_t sourceBytes,
+                          uint64_t destinationBytes, bool exact) noexcept;
+    // size == 0 removes the region whose base is exactly address.
+    void InvalidateMemory(const void* address, uint64_t size) noexcept;
+
+    [[nodiscard]] AccessStatsSnapshot Snapshot() const;
+    [[nodiscard]] std::string FormatReport() const;
+
+private:
+    struct Key
+    {
+        std::string Source;
+        uint64_t Offset = 0;
+        AccessPrecision Precision = AccessPrecision::Exact;
+
+        [[nodiscard]] bool operator<(const Key& other) const noexcept;
+    };
+
+    struct Bucket
+    {
+        uint64_t FileRequests = 0;
+        uint64_t MemoryRequests = 0;
+        uint64_t FileBytes = 0;
+        uint64_t MemoryBytes = 0;
+        uint64_t DurationNs = 0;
+    };
+
+    struct Origin
+    {
+        uintptr_t Base = 0;
+        uint64_t Size = 0;
+        std::string Source;
+        uint64_t SourceOffset = 0;
+        uint64_t SourceBytes = 0;
+        bool Exact = false;
+    };
+
+    void AddRangeLocked(std::string_view source, uint64_t offset, uint64_t spanBytes, uint64_t observedBytes,
+                        uint64_t durationNs, bool memory, AccessPrecision precision);
+
+    void RegisterMemoryLocked(uintptr_t base, uint64_t size, std::string_view source, uint64_t sourceOffset,
+                              uint64_t sourceBytes, bool exact);
+    void InvalidateMemoryLocked(uintptr_t base, uint64_t size);
+
+    mutable std::mutex m_mutex;
+    std::map<Key, Bucket> m_ranges;
+    std::map<uintptr_t, Origin> m_origins;
+    uint64_t m_fileRequests = 0;
+    uint64_t m_fileBytes = 0;
+    uint64_t m_memoryRequests = 0;
+    uint64_t m_memoryBytes = 0;
+    uint64_t m_unattributedMemoryRequests = 0;
+};
+} // namespace OpenEra::Kernel
