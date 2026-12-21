@@ -622,7 +622,8 @@ BOOL WINAPI XMemMapPhysicalPagesScatter(PVOID* addresses, ULONG_PTR count, const
                 SetLastError(ERROR_INVALID_PARAMETER);
                 return FALSE;
             }
-            const bool mapped = PhysicalMemory::Instance().MapScatter(std::span(addresses, count), std::span(pages, count));
+            const bool mapped =
+                PhysicalMemory::Instance().MapScatter(std::span(addresses, count), std::span(pages, count));
             if (mapped)
             {
                 for (const PVOID address : std::span(addresses, count))
