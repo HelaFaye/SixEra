@@ -1,8 +1,5 @@
 #include "AccessStats.h"
 
-#ifndef OPENERA_ACCESS_PROFILE_PRODUCER_NAME
-#define OPENERA_ACCESS_PROFILE_PRODUCER_NAME "OpenEra"
-#endif
 
 #include <algorithm>
 #include <bit>
@@ -13,6 +10,10 @@
 #include <span>
 #include <tuple>
 #include <utility>
+
+#ifndef OPENERA_ACCESS_PROFILE_PRODUCER_NAME
+#define OPENERA_ACCESS_PROFILE_PRODUCER_NAME "OpenEra"
+#endif
 
 namespace OpenEra::Kernel
 {
