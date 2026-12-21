@@ -39,7 +39,7 @@ TEST_CASE("Versioned access JSON includes every range beyond the human report li
     CHECK(json.find("\"range_count\": 130") != std::string::npos);
     std::size_t exactRangeCount = 0;
     std::size_t position = 0;
-    constexpr std::string_view kExactRange = "\"precision\": \"exact\"";
+    constexpr std::string_view kExactRange = R"("precision": "exact")";
     while ((position = json.find(kExactRange, position)) != std::string::npos)
     {
         ++exactRangeCount;
