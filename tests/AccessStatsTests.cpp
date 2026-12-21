@@ -8,6 +8,46 @@
 
 using namespace OpenEra::Kernel;
 
+TEST_CASE("Versioned access JSON exports all ranges and redacts raw process addresses",
+          "[kernel][access-stats]")
+{
+    AccessStats stats;
+    constexpr uintptr_t kAddress = 0x7ABCDEF012;
+    stats.RecordFileRead("synthetic/quote\"line\nbreak.rpf", 0x2000, 512, 25);
+    stats.RecordMemoryRead(std::bit_cast<const void*>(kAddress), 0x100, 5);
+
+    const std::string json = stats.FormatJsonReport();
+    CHECK(json.find("\"format\": \"repack.upload/access-profile\"") != std::string::npos);
+    CHECK(json.find("\"format_version\": 1") != std::string::npos);
+    CHECK(json.find("\"ranges_complete\": true") != std::string::npos);
+    CHECK(json.find("\"range_count\": 2") != std::string::npos);
+    CHECK(json.find(R"(synthetic/quote\"line\nbreak.rpf)") != std::string::npos);
+    CHECK(json.find("\"precision\": \"address_only\", \"offset_bytes\": null") != std::string::npos);
+    CHECK(json.find(std::to_string(kAddress)) == std::string::npos);
+}
+
+TEST_CASE("Versioned access JSON includes every range beyond the human report limit", "[kernel][access-stats]")
+{
+    AccessStats stats;
+    constexpr std::size_t kRangeCount = 130;
+    for (std::size_t index = 0; index < kRangeCount; ++index)
+    {
+        stats.RecordFileRead("synthetic/fixture.rpf", static_cast<uint64_t>(index) * 0x10000, 1, 1);
+    }
+
+    const std::string json = stats.FormatJsonReport();
+    CHECK(json.find("\"range_count\": 130") != std::string::npos);
+    std::size_t exactRangeCount = 0;
+    std::size_t position = 0;
+    constexpr std::string_view kExactRange = "\"precision\": \"exact\"";
+    while ((position = json.find(kExactRange, position)) != std::string::npos)
+    {
+        ++exactRangeCount;
+        position += kExactRange.size();
+    }
+    CHECK(exactRangeCount == kRangeCount);
+}
+
 TEST_CASE("Access statistics are opt-in and can be enabled for an individual run", "[kernel][access-stats]")
 {
     AccessStats stats(false);
