@@ -6,8 +6,8 @@
 #include <bit>
 #include <chrono>
 #include <climits>
-#include <cstddef>
 #include <cmath>
+#include <cstddef>
 #include <cstdint>
 #include <cstring>
 #include <format>
@@ -7689,8 +7689,8 @@ HRESULT ShowFrame(ID3D12CommandQueue& queue, Presentation& present, ID3D12Resour
     *sourceOwner = &shown;
     std::vector<std::shared_ptr<void>> captures;
     captures.emplace_back(std::move(sourceOwner));
-    auto prepared = present.SourceRetirement.Prepare(std::vector<std::shared_ptr<CommandRecorder>>{},
-                                                     std::move(captures));
+    auto prepared = present.SourceRetirement.Prepare(
+        std::vector<std::shared_ptr<CommandRecorder>>{}, std::move(captures));
     if (!prepared)
     {
         return E_OUTOFMEMORY;
@@ -7781,7 +7781,8 @@ HRESULT STDMETHODCALLTYPE QueuePresent(StandIn* self, UINT planeCount, const Con
 
             if (planeCount > 1)
             {
-                Record("queue::slot032 present", "additional UI/display planes are not yet composited; showing plane 0");
+                Record("queue::slot032 present",
+                       "additional UI/display planes are not yet composited; showing plane 0");
             }
 
             if (!EnsureQueueRetirement(*self, *queue))
