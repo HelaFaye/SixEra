@@ -82,7 +82,13 @@ TEST_CASE("A run report keeps its summary current and finishes once", "[app][rep
     text = ReadAll(summary);
     CHECK(text.find("Status: finished: test\r\n") != std::string::npos);
     CHECK(text.find("test.dll!Missing") != std::string::npos);
-[object Object]
+    const std::string access = ReadAll(folder.Path / "access.txt");
+    const std::string profile = ReadAll(folder.Path / "access.json");
+    CHECK(access.find("synthetic/fixture.rpf") != std::string::npos);
+    CHECK(access.find("File reads: 1 requests, 512 bytes") != std::string::npos);
+    CHECK(profile.find("\"format\": \"repack.upload/access-profile\"") != std::string::npos);
+    CHECK(profile.find("\"format_version\": 1") != std::string::npos);
+    CHECK(profile.find("synthetic/fixture.rpf") != std::string::npos);
 
     // Finishing again, or after more calls, changes nothing.
     std::ignore = stubs.RecordHit(OpenEra::Kernel::StubKind::Win32Import, "test.dll", "Later");
