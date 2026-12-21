@@ -7024,9 +7024,11 @@ bool EnsureQueueRetirement(StandIn& self, ID3D12CommandQueue& queue) noexcept
                 }
             }
 
-            const bool retainedSegmentsAvailable =
-                listStandIn->ListRecording == nullptr ||
-                listStandIn->ListRecording->AppendRetainedSegments(captures);
+            bool retainedSegmentsAvailable = true;
+            if (listStandIn->ListRecording != nullptr)
+            {
+                retainedSegmentsAvailable = listStandIn->ListRecording->AppendRetainedSegments(captures);
+            }
             if (!retainedSegmentsAvailable)
             {
                 Record("queue::ExecuteCommandLists", "closed-list capture snapshot unavailable; submission rejected");
