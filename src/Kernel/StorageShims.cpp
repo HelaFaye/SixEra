@@ -239,10 +239,11 @@ std::string_view RequestFailure(uint64_t options) noexcept
 }
 
 // Reads a request's source bytes into `out`.
-[[gsl::suppress("type.1")]] int32_t ReadSource(const Request& request, std::span<std::byte> out) noexcept
+[[gsl::suppress("type.1")]] int32_t ReadSource(const Request& request, std::span<std::byte> out,
+                   const AccessStats::OperationScope& operation) noexcept
 {
     auto& stats = AccessStats::Instance();
-    const bool collectStats = stats.IsEnabled();
+    const bool collectStats = static_cast<bool>(operation);
     const auto started = collectStats ? std::chrono::steady_clock::now() : std::chrono::steady_clock::time_point{};
     if ((request.Options & kMemorySource) != 0)
     {
@@ -252,7 +253,7 @@ std::string_view RequestFailure(uint64_t options) noexcept
         {
             const auto elapsed = std::chrono::steady_clock::now() - started;
             const auto duration = std::chrono::duration_cast<std::chrono::nanoseconds>(elapsed).count();
-            stats.RecordMemoryRead(source, out.size(), static_cast<uint64_t>(std::max<int64_t>(duration, 0)));
+            stats.RecordMemoryRead(source, out.size(), static_cast<uint64_t>(std::max<int64_t>(duration, 0)), &operation);
         }
         return 0;
     }
@@ -265,7 +266,7 @@ std::string_view RequestFailure(uint64_t options) noexcept
             const auto elapsed = std::chrono::steady_clock::now() - started;
             const auto duration = std::chrono::duration_cast<std::chrono::nanoseconds>(elapsed).count();
             stats.RecordFileRead(file->FilePath, request.Offset, done,
-                                 static_cast<uint64_t>(std::max<int64_t>(duration, 0)));
+                                 static_cast<uint64_t>(std::max<int64_t>(duration, 0)), &operation);
         }
     };
     while (done < out.size())
@@ -316,6 +317,7 @@ std::string_view RequestFailure(uint64_t options) noexcept
     {
         return kInvalid;
     }
+    auto accessOperation = AccessStats::Instance().BeginOperation();
     const std::span destination(std::bit_cast<std::byte*>(request.Destination),
                                 static_cast<size_t>(request.DestinationSize));
     if ((request.Options & kZlib) == 0)
@@ -325,21 +327,21 @@ std::string_view RequestFailure(uint64_t options) noexcept
             return kInvalid;
         }
         const auto output = destination.first(request.SourceSize);
-        const int32_t result = ReadSource(request, output);
+        const int32_t result = ReadSource(request, output, accessOperation);
         if (result == 0 && !output.empty())
         {
             if ((request.Options & kMemorySource) != 0)
             {
                 const void* const source = std::bit_cast<const void*>(request.Source);
                 AccessStats::Instance().CopyMemoryOrigin(source, output.data(), request.SourceSize, request.SourceSize,
-                                                         true);
+                                                         true, &accessOperation);
             }
             else
             {
                 const auto* const file = std::bit_cast<const StandIn*>(request.Source);
                 auto& stats = AccessStats::Instance();
                 stats.RegisterFileBackedMemory(output.data(), output.size(), file->FilePath, request.Offset,
-                                               request.SourceSize, true);
+                                               request.SourceSize, true, &accessOperation);
             }
         }
         return result;
@@ -348,7 +350,7 @@ std::string_view RequestFailure(uint64_t options) noexcept
     try
     {
         std::vector<std::byte> source(request.SourceSize);
-        if (const int32_t read = ReadSource(request, source); read < 0)
+        if (const int32_t read = ReadSource(request, source, accessOperation); read < 0)
         {
             return read;
         }
@@ -369,14 +371,14 @@ std::string_view RequestFailure(uint64_t options) noexcept
             {
                 const void* const memorySource = std::bit_cast<const void*>(request.Source);
                 AccessStats::Instance().CopyMemoryOrigin(memorySource, destination.data(), request.SourceSize,
-                                                         *inflated, false);
+                                                         *inflated, false, &accessOperation);
             }
             else
             {
                 const auto* const file = std::bit_cast<const StandIn*>(request.Source);
                 auto& stats = AccessStats::Instance();
                 stats.RegisterFileBackedMemory(destination.data(), *inflated, file->FilePath, request.Offset,
-                                               request.SourceSize, false);
+                                               request.SourceSize, false, &accessOperation);
             }
         }
         return 0;
