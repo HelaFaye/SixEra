@@ -68,6 +68,10 @@ std::string Now()
 // Writes access counters separately so paths and range details stay out of the headline summary.
 void WriteAccessLocked(const Report& report) noexcept
 {
+    if (!Kernel::AccessStats::Instance().IsEnabled())
+    {
+        return;
+    }
     try
     {
         const auto final = report.Folder / "access.txt";
@@ -188,10 +192,12 @@ std::filesystem::path CreateReportFolder(const std::filesystem::path& titleData,
     return folder;
 }
 
-void StartRunReport(const std::filesystem::path& folder, Kernel::StubRegistry& stubs, std::string header)
+void StartRunReport(const std::filesystem::path& folder, Kernel::StubRegistry& stubs, std::string header,
+                    bool collectAccessStats)
 {
     FinishRunReport("ended: another report started");
     Kernel::AccessStats::Instance().Reset();
+    Kernel::AccessStats::Instance().SetEnabled(collectAccessStats);
     const std::scoped_lock control(Control());
     auto& report = State();
     {
@@ -218,10 +224,12 @@ void FinishRunReport(std::string_view status) noexcept
             const std::scoped_lock lock(report.Mutex);
             if (!report.Running)
             {
+                Kernel::AccessStats::Instance().SetEnabled(false);
                 return;
             }
             report.Running = false;
             WriteLocked(report, status);
+            Kernel::AccessStats::Instance().SetEnabled(false);
             report.Stubs = nullptr;
         }
         SetConsoleCtrlHandler(&OnConsoleControl, FALSE);
