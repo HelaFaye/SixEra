@@ -6,6 +6,7 @@
 #include <bit>
 #include <cstdint>
 #include <format>
+#include <limits>
 #include <map>
 #include <mutex>
 #include <span>
@@ -34,6 +35,7 @@ struct GraphicsHooks
     std::atomic<decltype(GraphicsMemory::Allocate)> Allocate{nullptr};
     std::atomic<decltype(GraphicsMemory::Free)> Free{nullptr};
     std::atomic<decltype(GraphicsMemory::Commit)> Commit{nullptr};
+    std::atomic<decltype(GraphicsMemory::ObserveWriteWatch)> ObserveWriteWatch{nullptr};
 };
 
 GraphicsHooks& Hooks() noexcept
@@ -618,12 +620,17 @@ UINT WINAPI XMemGetWriteWatchShim(DWORD flags, PVOID base, SIZE_T size, PVOID* a
                                {
                                    return ERROR_INVALID_PARAMETER;
                                }
-                               ULONG_PTR found = (size / 0x1000) + 1;
+                               ULONG_PTR found = (size / 0x1000) + 2;
                                std::vector<PVOID> pages(found);
                                ULONG pageBytes = 0;
-                               if (GetWriteWatch(flags, base, size, pages.data(), &found, &pageBytes) != 0)
+                               if (GetWriteWatch(flags, base, size, pages.data(), &found, &pageBytes) != ERROR_SUCCESS)
                                {
                                    return ERROR_INVALID_PARAMETER;
+                               }
+                               if (const auto observer = Hooks().ObserveWriteWatch.load(std::memory_order_acquire);
+                                   observer != nullptr && found != 0 && pageBytes != 0)
+                               {
+                                   observer(base, size, pages.data(), found, pageBytes);
                                }
                                std::vector<PVOID> written;
                                for (const void* const page : std::span(pages).first(found))
@@ -643,9 +650,33 @@ UINT WINAPI XMemGetWriteWatchShim(DWORD flags, PVOID base, SIZE_T size, PVOID* a
                            });
 }
 
+UINT ResetWriteWatchAndNotify(PVOID base, SIZE_T size)
+{
+    if (base == nullptr || size == 0 || size / 0x1000 > std::numeric_limits<ULONG_PTR>::max() - 2)
+    {
+        return ERROR_INVALID_PARAMETER;
+    }
+
+    const ULONG_PTR capacity = (size / 0x1000) + 2;
+    std::vector<PVOID> pages(capacity);
+    ULONG_PTR found = capacity;
+    ULONG pageBytes = 0;
+    const UINT result = GetWriteWatch(WRITE_WATCH_FLAG_RESET, base, size, pages.data(), &found, &pageBytes);
+    if (result == ERROR_SUCCESS)
+    {
+        const auto observer = Hooks().ObserveWriteWatch.load(std::memory_order_acquire);
+        if (observer != nullptr && found != 0 && pageBytes != 0)
+        {
+            observer(base, size, pages.data(), found, pageBytes);
+        }
+    }
+    return result;
+}
+
 UINT WINAPI XMemResetWriteWatchShim(PVOID base, SIZE_T size) noexcept
 {
-    return ResetWriteWatch(base, size);
+    return GuardShim<UINT>("XMemResetWriteWatch", ERROR_INVALID_PARAMETER, ERROR_NOT_ENOUGH_MEMORY,
+                           [=] { return ResetWriteWatchAndNotify(base, size); });
 }
 // ---- The general allocator -------------------------------------------------------------------
 
@@ -786,6 +817,7 @@ void SetGraphicsMemory(GraphicsMemory memory) noexcept
     Hooks().Allocate.store(memory.Allocate);
     Hooks().Free.store(memory.Free);
     Hooks().Commit.store(memory.Commit);
+    Hooks().ObserveWriteWatch.store(memory.ObserveWriteWatch);
 }
 
 bool AddMemoryExports(ShimModule& kernel32)
