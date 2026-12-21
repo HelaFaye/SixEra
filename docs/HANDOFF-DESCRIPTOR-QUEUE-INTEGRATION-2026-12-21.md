@@ -54,3 +54,11 @@ The same admitted lease is revalidated immediately before native `ExecuteCommand
 The internal `QueuePresent` path also invokes native queue operations directly. It now takes the queue's submission mutex for its complete internal Execute/Present/Signal sequence, serializing it with title Execute/Wait/Signal calls. The bounded `SubmissionScheduler` remains a separately tested primitive and is not wired into this synchronous queue adapter.
 
 Exact-head combined CI on the current candidate is pending; use the latest PR #11 Actions run for the authoritative result. No Windows D3D12 runtime or live-title result is claimed.
+
+## PresentX ABI/source-retirement follow-up — 2026-12-21
+
+Branch `feat/presentx-plane-lifetime-20261221` addresses two issues left in the combined PR #11 candidate:
+1. The prior shim treated PresentX as five generic 64-bit arguments. The public Xbox GDK ABI is three arguments after `this`: plane count, pointer to 0x48-byte plane records, and optional present parameters. The new struct has static assertions for size and key offsets.
+2. The previous desktop copy did not retain the source resource independently of `StandIn::Shown`. The title could submit another Execute and replace that reference while the previous copy was still pending. A per-Presentation `CommandRecordingRetirement` now owns the selected source through its same-queue fence; failed signal/device removal quarantines it, and queue teardown keeps the Presentation alive if any capture remains in flight or quarantined.
+
+The shim now presents plane 0's single resource; if the title supplies more planes, they are logged as unsupported UI/display composition. Zero-plane blank present, source/destination rects, colorspace/scale-filter processing and alpha composition are not yet implemented. Tests cover generic source owner retirement and quarantine. Exact-head CI and Windows runtime tests are still required.

@@ -112,3 +112,18 @@ System RAM is 16 GiB while the GPU has 32 GiB VRAM; this does not mean the title
 - [Kestrel-Next card memory](https://github.com/niansi12580/kestrel-next/blob/main/crates/kn-gpu/src/cardmem.rs), [allocator leases](https://github.com/niansi12580/kestrel-next/blob/main/crates/kn-gpu/src/allocators.rs), [streamed pager](https://github.com/niansi12580/kestrel-next/blob/main/crates/kn-gpu/src/streamed.rs).
 - [Old Wolf/RX580](https://github.com/bymsec/victory-rx580), [AMD-XEN](https://github.com/GeoKuz/victory-amd-xen).
 - [PengVIn official Radicle identity](https://radicle.network/nodes/iris.radicle.network/rad%3Az2K8fticzSEZb5PF9YDFk2GHY3V3b); [backup mirror release `ca1766ea`](https://git.gtahub.st/Panzanella/PengVIn/releases/tag/unstable-20261221-ca1766ea) is only an index/fallback, not authoritative source.
+
+## Xbox PresentX ABI and plane-lifetime review — 2026-12-21
+
+The current desktop shim now uses an explicitly typed PresentX entry point rather than the previous generic five-`uint64_t` function shape. The signature is `PresentX(UINT planeCount, const D3D12XBOX_PRESENT_PLANE_PARAMETERS*, const D3D12XBOX_PRESENT_PARAMETERS*)` after `this`. The plane structure uses a 0x48-byte x64 layout; the `ppResources` pointer is at 0x10, source rectangles at 0x18, color space at 0x28, and flags at 0x40.
+
+Evidence and provenance:
+- [Microsoft Xbox-GDK-Samples, DeviceResources.cpp](https://github.com/microsoft/Xbox-GDK-Samples/blob/b1e77b6ac10f95b07296025fda171ca2ddc42dbe/Samples/xCloud/CustomResolution/DeviceResources.cpp) (MIT): constructs two planes for the scene and UI render targets and calls `PresentX(2, planeParameters, params)`.
+- [Ebiten Microsoft GDK bindings](https://github.com/hajimehoshi/ebiten/blob/7ddf20ab2c55e74254d06e33e135eae55608b5ac/internal/graphicsdriver/directx/d3d12_windows.go) (Apache-2.0): independently defines the PresentX and plane parameter layouts, including the full 0x48-byte record.
+- [Wine Scarlett PresentX parity test](https://github.com/19h/wine-scarlett/blob/24e28a7219f697c3c0c3666c2ac8c238995e4521/tools/xs-replay/xs-present-parity.c) (LGPL-2.1): uses queue slot 32 with the three-argument PresentX signature and validates one- and two-plane calls.
+
+The shim currently unwraps the first plane's single resource and presents it through the desktop swap chain. When the title provides additional planes, it logs that they are not yet composited; it does not silently treat the UI plane as part of the scene. Zero-plane blank presentation, source/destination rectangles, scaling filters, color-space conversion and UI alpha composition remain unimplemented.
+
+The asynchronous desktop copy previously relied on the queue's `Shown` member to keep the source alive. A subsequent queue Execute could replace that COM reference before the copy fence completed. The new `Presentation::SourceRetirement` owner retains the plane-0 resource against the presentation's own same-queue fence. The owner is reserved before native Execute, committed only after a successful fence signal, and quarantined after a failed signal or device-removal sentinel. Queue teardown retains the Presentation object itself if any source capture remains in flight or quarantined.
+
+Host tests cover source capture lifetime before/after the fence and the failed-signal quarantine case. The work still needs a Windows D3D12 runtime test, and the new plane ABI/resource handling is not yet title-qualified.

@@ -602,6 +602,49 @@ TEST_CASE("Queue retirement releases an admitted descriptor lease on pre-submit 
     CHECK(retirement.BatchCount() == 0);
 }
 
+TEST_CASE("Presentation source capture retires only after its same-queue fence completes",
+          "[graphics][recording][retirement][presentation]")
+{
+    auto source = std::make_shared<uint64_t>(0x12345678);
+    const std::weak_ptr<uint64_t> weakSource = source;
+    std::vector<std::shared_ptr<void>> captures;
+    captures.emplace_back(source);
+
+    CommandRecordingRetirement retirement;
+    auto ticket = retirement.Prepare(std::vector<std::shared_ptr<CommandRecorder>>{}, std::move(captures));
+    REQUIRE(ticket);
+    ticket->MarkSubmitted();
+    ticket->Commit(11);
+    ticket.reset();
+    source.reset();
+
+    CHECK_FALSE(weakSource.expired());
+    CHECK(retirement.RetireCompleted(10) == 0);
+    CHECK_FALSE(weakSource.expired());
+    CHECK(retirement.RetireCompleted(11) == 1);
+    CHECK(weakSource.expired());
+}
+
+TEST_CASE("Presentation source capture is quarantined when its fence signal fails",
+          "[graphics][recording][retirement][presentation]")
+{
+    auto source = std::make_shared<uint64_t>(0xABCDEF);
+    const std::weak_ptr<uint64_t> weakSource = source;
+    std::vector<std::shared_ptr<void>> captures;
+    captures.emplace_back(source);
+
+    CommandRecordingRetirement retirement;
+    auto ticket = retirement.Prepare(std::vector<std::shared_ptr<CommandRecorder>>{}, std::move(captures));
+    REQUIRE(ticket);
+    ticket->MarkSubmitted();
+    ticket->Quarantine();
+    ticket.reset();
+    source.reset();
+
+    CHECK_FALSE(weakSource.expired());
+    CHECK(retirement.QuarantinedCount() == 1);
+}
+
 TEST_CASE("Queue retirement quarantines a real descriptor lease after uncertain submission",
           "[graphics][recording][retirement][descriptors]")
 {
