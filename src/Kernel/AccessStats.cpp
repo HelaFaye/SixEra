@@ -191,13 +191,8 @@ AccessStats::OperationScope::~OperationScope()
 {
     if (m_owner != nullptr)
     {
-        m_owner->EndOperation();
+        m_owner->EndOperation(m_thread);
     }
-}
-
-AccessStats::OperationScope::OperationScope(OperationScope&& other) noexcept
-    : m_owner(std::exchange(other.m_owner, nullptr))
-{
 }
 
 AccessStats::OperationScope AccessStats::BeginOperation() noexcept
@@ -218,8 +213,16 @@ AccessStats::OperationScope AccessStats::BeginOperation() noexcept
             m_droppedEvents.fetch_add(1, std::memory_order_relaxed);
             return {};
         }
+        const auto thread = std::this_thread::get_id();
+        auto& threadOperations = m_activeByThread[thread];
+        if (threadOperations == std::numeric_limits<uint64_t>::max())
+        {
+            m_droppedEvents.fetch_add(1, std::memory_order_relaxed);
+            return {};
+        }
+        ++threadOperations;
         ++m_activeOperations;
-        return OperationScope(this);
+        return OperationScope(this, thread);
     }
     catch (...)
     {
@@ -230,10 +233,15 @@ AccessStats::OperationScope AccessStats::BeginOperation() noexcept
 
 bool AccessStats::CanRecord(const OperationScope* operation) const noexcept
 {
-    return operation == nullptr ? m_enabled.load(std::memory_order_relaxed) : operation->m_owner == this;
+    if (operation == nullptr)
+    {
+        return m_enabled.load(std::memory_order_relaxed);
+    }
+    return operation->m_owner == this && operation->m_thread == std::this_thread::get_id() &&
+           !m_frozen.load(std::memory_order_relaxed);
 }
 
-void AccessStats::EndOperation() noexcept
+void AccessStats::EndOperation(std::thread::id thread) noexcept
 {
     try
     {
@@ -242,6 +250,18 @@ void AccessStats::EndOperation() noexcept
             if (m_activeOperations != 0)
             {
                 --m_activeOperations;
+            }
+            const auto found = m_activeByThread.find(thread);
+            if (found != m_activeByThread.end())
+            {
+                if (found->second > 1)
+                {
+                    --found->second;
+                }
+                else
+                {
+                    m_activeByThread.erase(found);
+                }
             }
         }
         m_idle.notify_all();
@@ -263,13 +283,23 @@ void AccessStats::SetEnabled(bool enabled) noexcept
             {
                 m_storage = std::make_unique<Storage>();
             }
+            m_frozen.store(false, std::memory_order_relaxed);
             m_enabled.store(true, std::memory_order_relaxed);
             return;
         }
-        // Reject new operations, then wait for operations already inside Execute() to
-        // finish recording their reads and provenance before the final snapshot is taken.
+        // Reject new operations. A crash report can be finalized by the same worker
+        // thread that owns an operation scope; wait for other threads, but revoke that
+        // thread's unfinished scopes and mark the snapshot incomplete instead of self-waiting.
         m_enabled.store(false, std::memory_order_relaxed);
-        m_idle.wait(lock, [this] { return m_activeOperations == 0; });
+        const auto caller = std::this_thread::get_id();
+        const auto own = m_activeByThread.find(caller);
+        const uint64_t callerOperations = own == m_activeByThread.end() ? 0 : own->second;
+        m_idle.wait(lock, [this, callerOperations] { return m_activeOperations == callerOperations; });
+        if (callerOperations != 0)
+        {
+            m_droppedEvents.fetch_add(callerOperations, std::memory_order_relaxed);
+        }
+        m_frozen.store(true, std::memory_order_relaxed);
         if (m_storage)
         {
             m_storage->Origins.clear();
@@ -278,6 +308,7 @@ void AccessStats::SetEnabled(bool enabled) noexcept
     catch (...)
     {
         m_enabled.store(false, std::memory_order_relaxed);
+        m_frozen.store(true, std::memory_order_relaxed);
         m_droppedEvents.fetch_add(1, std::memory_order_relaxed);
     }
 }
