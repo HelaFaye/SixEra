@@ -357,3 +357,31 @@ This checkpoint supersedes the earlier plan that described Stage 3 queue/fence r
 - Rechecked PR #5 exact-head workflow [#50593040412](https://github.com/HelaFaye/SixEra/actions/runs/50593040412): MSVC + Core Check/CTest, Clang-CL/CTest and compatibility docs passed; clang-format passed but clang-tidy failed `bugprone-exception-escape` in Engineer 1's `DescriptorSubmissionLease::Merge(DescriptorSubmissionLease&&)`. The `noexcept` function can allocate while growing its vector. Engineer 1 owns this repair; Engineer 2 did not modify descriptor implementation files.
 - PR #7's exact-head workflow [#50569614307](https://github.com/HelaFaye/SixEra/actions/runs/50569614307) passed all four jobs. PR #8 and #9 remain green at their recorded exact heads. These are component-level CI results, not evidence of a unified queue/descriptor runtime.
 - No change to `ConsoleDevice.cpp` was made in this step. No Windows D3D12 runtime test, GPU test, GTA VI compatibility result, performance result or OpenEra backport is claimed.
+
+
+## Descriptor/queue parallel CI and integration checkpoint — 2026-12-21
+
+Exact-head component CI is now green on the current review heads:
+
+| Stage | PR | Head | Exact-head CI | Result |
+|---|---:|---|---|---|
+| Bounded scheduler | #7 | `c97b3c9` | [#50569614307](https://github.com/HelaFaye/SixEra/actions/runs/50569614307) | 4/4 passed |
+| Bounded recorder | #8 | `83c2815` | [#50573052399](https://github.com/HelaFaye/SixEra/actions/runs/50573052399) | 4/4 passed |
+| Native list recording | #9 | `b7f8b5e` | [#50592155702](https://github.com/HelaFaye/SixEra/actions/runs/50592155702) | 4/4 passed |
+| Queue capture retirement | #10 | `5239df2` | [#50645125869](https://github.com/HelaFaye/SixEra/actions/runs/50645125869) | 4/4 passed |
+| Descriptor tracking/lease | #5 | `561c7ff` | [#50845026937](https://github.com/HelaFaye/SixEra/actions/runs/50845026937) | 4/4 passed |
+
+All five PRs remain draft/open. CI validates each isolated component but does not prove a combined descriptor/queue implementation.
+
+### Integration is still a blocking engineering task
+
+- Descriptor PR #5 has `ListBindings::PrepareDescriptorLease()` in `src/Graphics/ConsoleDevice.cpp`. It builds table ranges, checks expected generations and polls write-watch around `DescriptorHeapTracker::AcquireRanges()`. The helper is not yet invoked by the native queue submission path.
+- The move-only `DescriptorSubmissionLease` supports merge, read-only slot snapshots and RAII release, but has no public pre-submit validation method for the same admitted snapshot.
+- Queue PR #10 retains `CommandRecorder` segments only. Its ticket is reserved before execution, marked as possibly submitted immediately after ExecuteCommandLists, and committed against a same-queue internal fence or quarantined if signaling is uncertain. It does not yet retain the actual descriptor lease.
+- Stage 3 remains separate from PR #7's tested `SubmissionScheduler`; the scheduler is not yet wired into the native queue adapter.
+- PR #5 and PR #10 both modify `src/Graphics/ConsoleDevice.cpp`. Their shared-file integration must be coordinated explicitly; do not merge one branch over the other.
+- The shared batch-lifetime document remains a proposal until both owners approve the concrete API, failure contract, validation semantics and queue/fence ownership.
+
+Write-watch remains page-granular detection/invalidation, not a CPU write-protection barrier. It cannot prevent a raw CPU write racing after the final poll. A real Windows write-watch allocation test, same-lease pre-submit invalidation tests, atomic multi-list admission, multi-queue lease retirement and uncertain-submission quarantine tests remain gates.
+
+No Windows D3D12 runtime, GPU, live-title, GTA VI, Orange Pi/MI50 qualification or performance result is established by these host CI runs. No OpenEra backport is proposed.
