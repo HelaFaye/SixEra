@@ -2,6 +2,10 @@
 
 SixEra writes run-scoped DirectStorage access statistics to `access.txt` alongside the existing per-run `summary.txt`, in the report folder chosen by the title-data/report subsystem.
 
+## Enable collection
+
+Collection is opt-in. Set `diagnostics.access_stats = true` in the user's `openera.toml` or the title-specific `openera.toml`. It defaults to `false`. The existing `openera config` command shows the effective value and which configuration layer supplied it. When disabled, DirectStorage hooks return before taking the telemetry mutex or updating maps; an `access.txt` report is not written. When enabled, statistics are reset at run start and disabled again after the run report is finalized.
+
 ## Current coverage
 
 - File-backed DirectStorage source reads, including title-relative file path, source offset, bytes successfully read, request count and time spent in the source-read operation.
