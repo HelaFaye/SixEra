@@ -670,8 +670,12 @@ HANDLE OpenTitleFile(const wchar_t* name)
         const auto titlePath = FileRouting::InTitle(name);
         auto* const file = OpenTitleFile(name);
         const DWORD error = GetLastError();
-        const std::string relativeName =
-            titlePath ? titlePath->Relative.generic_string() : std::string("<outside-title>");
+        std::string relativeName = "<outside-title>";
+        if (titlePath)
+        {
+            const auto relativeUtf8 = titlePath->Relative.generic_u8string();
+            relativeName.assign(reinterpret_cast<const char*>(relativeUtf8.data()), relativeUtf8.size());
+        }
         Record(std::format("factory::OpenFile {}", Guid(iid)),
                std::format("{} ({})", relativeName,
                            file == INVALID_HANDLE_VALUE ? std::format("error {}", error) : "opened"));
