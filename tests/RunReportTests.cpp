@@ -89,6 +89,12 @@ TEST_CASE("A run report keeps its summary current and finishes once", "[app][rep
     CHECK(profile.find("\"format\": \"repack.upload/access-profile\"") != std::string::npos);
     CHECK(profile.find("\"format_version\": 1") != std::string::npos);
     CHECK(profile.find("synthetic/fixture.rpf") != std::string::npos);
+    CHECK_FALSE(OpenEra::Kernel::AccessStats::Instance().IsEnabled());
+
+    // A late worker call must not change the frozen final profile.
+    OpenEra::Kernel::AccessStats::Instance().RecordFileRead("synthetic/late.rpf", 0x2000, 128, 500);
+    CHECK(ReadAll(folder.Path / "access.txt") == access);
+    CHECK(ReadAll(folder.Path / "access.json") == profile);
 
     // Finishing again, or after more calls, changes nothing.
     std::ignore = stubs.RecordHit(OpenEra::Kernel::StubKind::Win32Import, "test.dll", "Later");
