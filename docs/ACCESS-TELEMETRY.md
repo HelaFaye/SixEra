@@ -30,6 +30,12 @@ The access report is a measurement artifact, not an optimizer. A later repack.up
 
 Keep separate profiles per title build, workload/scene, storage medium, and cold/warm-cache state. Do not merge incomparable runs into one priority ranking.
 
+## Report completeness and address handling
+
+The human-readable report shows at most 128 ranges, ordered by request count. It states the number shown, the total number recorded, and how many rows were omitted. If more than 128 ranges were recorded, the report remains incomplete and must not be treated as the sole input to a profile-guided repack decision.
+
+For `address-only` rows, the `offset` is a process virtual address, not an archive-file offset. It cannot be mapped to an entry and is sensitive process metadata; keep the raw report local and do not upload or publish it. A source operation touching multiple buckets can contribute its full duration to each bucket, so row durations are not additive device-I/O times.
+
 ## Data handling
 
 No file contents are captured. Paths are title-relative where the active title file system can resolve them. Offsets, names, access frequencies and timings can still reveal proprietary asset structure.
