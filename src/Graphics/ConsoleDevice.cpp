@@ -7765,8 +7765,13 @@ HRESULT STDMETHODCALLTYPE QueuePresent(StandIn* self, UINT planeCount, const Con
                 return FromHresult(E_INVALIDARG);
             }
 
-            // Resource arrays contain the title-facing COM objects. Unwrap handles either our stand-ins or
-            // an already-native ID3D12Resource pointer.
+            // Resource arrays contain the title-facing COM objects. Check our stand-ins' kind
+            // before unwrapping, while still accepting an already-native ID3D12Resource pointer.
+            if (IsStandIn(picture.Resources[0]) &&
+                static_cast<const StandIn*>(picture.Resources[0])->Type != Kind::Resource)
+            {
+                return FromHresult(E_INVALIDARG);
+            }
             ID3D12Resource* const inner = Unwrap<ID3D12Resource>(picture.Resources[0]);
             if (inner == nullptr)
             {
