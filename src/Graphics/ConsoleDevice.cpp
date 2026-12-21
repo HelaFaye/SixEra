@@ -7687,7 +7687,7 @@ HRESULT ShowFrame(ID3D12CommandQueue& queue, Presentation& present, ID3D12Resour
 
     // Reserve and own the source before native execution; no post-Execute allocation is needed.
     auto sourceOwner = std::make_shared<ComPtr<ID3D12Resource>>();
-    *sourceOwner = shown.Get();
+    *sourceOwner = &shown;
     std::vector<std::shared_ptr<void>> captures;
     captures.emplace_back(std::move(sourceOwner));
     auto prepared = present.SourceRetirement.Prepare({}, std::move(captures));
@@ -7775,7 +7775,7 @@ HRESULT STDMETHODCALLTYPE QueuePresent(StandIn* self, UINT planeCount, const Con
                     return FromHresult(E_INVALIDARG);
                 }
             }
-            const auto* const inner = Unwrap<ID3D12Resource>(picture.Resources[0]);
+            auto* const inner = Unwrap<ID3D12Resource>(picture.Resources[0]);
             if (inner == nullptr)
             {
                 return FromHresult(E_INVALIDARG);
