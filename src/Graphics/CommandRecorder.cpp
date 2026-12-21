@@ -272,10 +272,12 @@ bool CommandListRecording::AppendRetainedSegments(
 }
 
 CommandRecordingRetirement::Ticket::Ticket(CommandRecordingRetirement& owner, std::unique_lock<std::mutex>&& lock,
-                                           std::vector<std::shared_ptr<CommandRecorder>>&& segments) noexcept
+                                           std::vector<std::shared_ptr<CommandRecorder>>&& segments,
+                                           std::vector<std::shared_ptr<void>>&& additionalCaptures) noexcept
     : m_owner(&owner)
     , m_lock(std::move(lock))
     , m_segments(std::move(segments))
+    , m_additionalCaptures(std::move(additionalCaptures))
 {
 }
 
@@ -283,6 +285,7 @@ CommandRecordingRetirement::Ticket::Ticket(Ticket&& other) noexcept
     : m_owner(std::exchange(other.m_owner, nullptr))
     , m_lock(std::move(other.m_lock))
     , m_segments(std::move(other.m_segments))
+    , m_additionalCaptures(std::move(other.m_additionalCaptures))
     , m_submitted(std::exchange(other.m_submitted, false))
 {
 }
@@ -330,6 +333,7 @@ void CommandRecordingRetirement::Ticket::Finish(bool quarantined, uint64_t fence
             .FenceValue = fenceValue,
             .Quarantined = quarantined,
             .Segments = std::move(m_segments),
+            .AdditionalCaptures = std::move(m_additionalCaptures),
         };
         static_assert(std::is_nothrow_move_constructible_v<Entry>);
         // Prepare reserved one entry while holding this same lock. Growth is not expected
@@ -347,6 +351,7 @@ void CommandRecordingRetirement::Ticket::Finish(bool quarantined, uint64_t fence
 
     m_owner = nullptr;
     m_segments.clear();
+    m_additionalCaptures.clear();
     if (m_lock.owns_lock())
     {
         std::mutex* const mutex = m_lock.release();
@@ -356,7 +361,8 @@ void CommandRecordingRetirement::Ticket::Finish(bool quarantined, uint64_t fence
 }
 
 std::optional<CommandRecordingRetirement::Ticket> CommandRecordingRetirement::Prepare(
-    std::vector<std::shared_ptr<CommandRecorder>> segments) noexcept
+    std::vector<std::shared_ptr<CommandRecorder>> segments,
+    std::vector<std::shared_ptr<void>> additionalCaptures) noexcept
 {
     try
     {
@@ -366,7 +372,7 @@ std::optional<CommandRecordingRetirement::Ticket> CommandRecordingRetirement::Pr
             return std::nullopt;
         }
         m_entries.reserve(m_entries.size() + 1);
-        Ticket ticket(*this, std::move(lock), std::move(segments));
+        Ticket ticket(*this, std::move(lock), std::move(segments), std::move(additionalCaptures));
         return {std::move(ticket)};
     }
     catch (...)

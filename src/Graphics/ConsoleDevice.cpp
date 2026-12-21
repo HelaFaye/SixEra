@@ -6981,9 +6981,12 @@ bool EnsureQueueRetirement(StandIn& self, ID3D12CommandQueue& queue) noexcept
         }
         std::vector<ID3D12CommandList*> desktop;
         std::vector<std::shared_ptr<CommandRecorder>> captures;
+        std::optional<DescriptorSubmissionLease> admittedDescriptorLease;
         ComPtr<ID3D12Resource> pendingShown = self->Shown;
         desktop.reserve(count);
 
+        // Admission is synchronous: pin each closed list's exact descriptor snapshot
+        // before returning to the title or starting any future asynchronous preparation.
         for (void* const list : std::span(lists, count))
         {
             desktop.push_back(Unwrap<ID3D12CommandList>(list));
@@ -6997,7 +7000,31 @@ bool EnsureQueueRetirement(StandIn& self, ID3D12CommandQueue& queue) noexcept
             {
                 pendingShown = listStandIn->Shown;
             }
-            if (listStandIn->Type == Kind::List && listStandIn->ListRecording != nullptr &&
+            if (listStandIn->Type != Kind::List)
+            {
+                continue;
+            }
+
+            if (listStandIn->Bindings != nullptr)
+            {
+                auto listLease = listStandIn->Bindings->PrepareDescriptorLease();
+                if (!listLease)
+                {
+                    Record("queue::ExecuteCommandLists", "descriptor lease admission failed; submission rejected");
+                    return;
+                }
+                if (!admittedDescriptorLease)
+                {
+                    admittedDescriptorLease.emplace(std::move(*listLease));
+                }
+                else if (!admittedDescriptorLease->Merge(std::move(*listLease)))
+                {
+                    Record("queue::ExecuteCommandLists", "descriptor lease batch merge failed; submission rejected");
+                    return;
+                }
+            }
+
+            if (listStandIn->ListRecording != nullptr &&
                 !listStandIn->ListRecording->AppendRetainedSegments(captures))
             {
                 Record("queue::ExecuteCommandLists", "closed-list capture snapshot unavailable; submission rejected");
@@ -7005,9 +7032,18 @@ bool EnsureQueueRetirement(StandIn& self, ID3D12CommandQueue& queue) noexcept
             }
         }
 
+        std::shared_ptr<DescriptorSubmissionLease> descriptorLeaseOwner;
+        std::vector<std::shared_ptr<void>> additionalCaptures;
+        if (admittedDescriptorLease && !admittedDescriptorLease->Empty())
+        {
+            descriptorLeaseOwner = std::make_shared<DescriptorSubmissionLease>(std::move(*admittedDescriptorLease));
+            additionalCaptures.emplace_back(descriptorLeaseOwner);
+        }
+
+        const bool hasRetainedWork = !captures.empty() || !additionalCaptures.empty();
         std::optional<CommandRecordingRetirement::Ticket> ticket;
         uint64_t fenceValue = 0;
-        if (!captures.empty())
+        if (hasRetainedWork)
         {
             if (!EnsureQueueRetirement(*self, *queue))
             {
@@ -7023,7 +7059,7 @@ bool EnsureQueueRetirement(StandIn& self, ID3D12CommandQueue& queue) noexcept
                 return;
             }
 
-            auto prepared = retirement.Captures.Prepare(std::move(captures));
+            auto prepared = retirement.Captures.Prepare(std::move(captures), std::move(additionalCaptures));
             if (!prepared)
             {
                 Record("queue::ExecuteCommandLists", "capture-retirement reservation failed; submission rejected");
@@ -7031,6 +7067,15 @@ bool EnsureQueueRetirement(StandIn& self, ID3D12CommandQueue& queue) noexcept
             }
             ticket.emplace(std::move(*prepared));
             fenceValue = retirement.NextFenceValue++;
+        }
+
+        // Revalidate the same admitted snapshot immediately before Execute. If it
+        // was invalidated during capture/retirement preparation, cancel the ticket
+        // and reject the whole batch without native execution or CPU mirror writes.
+        if (descriptorLeaseOwner && !ValidateDescriptorSubmissionLease(*descriptorLeaseOwner))
+        {
+            Record("queue::ExecuteCommandLists", "admitted descriptor snapshot changed before native execution");
+            return;
         }
 
         queue->ExecuteCommandLists(count, desktop.data());

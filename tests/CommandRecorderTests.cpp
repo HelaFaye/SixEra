@@ -9,6 +9,7 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include "Graphics/CommandRecorder.h"
+#include "Graphics/DescriptorHeapTracker.h"
 
 using namespace OpenEra::Graphics;
 
@@ -416,6 +417,141 @@ TEST_CASE("Queue retirement quarantines all entries when the D3D12 device is rem
     CHECK(retirement.BatchCount() == 1);
     CHECK(retirement.RetireCompleted(9) == 0);
     CHECK(retirement.QuarantinedCount() == 1);
+}
+
+TEST_CASE("Queue retirement retains real descriptor leases through independent queue fences",
+          "[graphics][recording][retirement][descriptors][multi-queue]")
+{
+    auto heap = std::make_shared<DescriptorHeapTracker>(DescriptorHeapInfo{
+        .Id = 0,
+        .LifetimeGeneration = 1,
+        .Type = 0,
+        .Flags = 0,
+        .Increment = 32,
+        .LogicalCapacity = 8,
+        .NativeCapacity = 8,
+        .ReservedCapacity = 0,
+        .CpuStart = 0x1000,
+        .GpuStart = 0x2000,
+    });
+    REQUIRE(heap->Write(1));
+
+    auto leaseA = heap->AcquireRange(1, 1);
+    auto leaseB = heap->AcquireRange(1, 1);
+    REQUIRE(leaseA);
+    REQUIRE(leaseB);
+
+    auto leaseOwnerA = std::make_shared<DescriptorSubmissionLease>(std::move(*leaseA));
+    auto leaseOwnerB = std::make_shared<DescriptorSubmissionLease>(std::move(*leaseB));
+    std::weak_ptr<DescriptorSubmissionLease> weakA = leaseOwnerA;
+    std::weak_ptr<DescriptorSubmissionLease> weakB = leaseOwnerB;
+
+    std::vector<std::shared_ptr<void>> capturesA;
+    std::vector<std::shared_ptr<void>> capturesB;
+    capturesA.emplace_back(leaseOwnerA);
+    capturesB.emplace_back(leaseOwnerB);
+
+    CommandRecordingRetirement queueA;
+    CommandRecordingRetirement queueB;
+    auto ticketA = queueA.Prepare({}, std::move(capturesA));
+    auto ticketB = queueB.Prepare({}, std::move(capturesB));
+    REQUIRE(ticketA);
+    REQUIRE(ticketB);
+
+    ticketA->MarkSubmitted();
+    ticketA->Commit(8);
+    ticketB->MarkSubmitted();
+    ticketB->Commit(2);
+    ticketA.reset();
+    ticketB.reset();
+    leaseOwnerA.reset();
+    leaseOwnerB.reset();
+
+    CHECK_FALSE(weakA.expired());
+    CHECK_FALSE(weakB.expired());
+    CHECK_FALSE(heap->Write(1));
+
+    // Queue A's completion can release only A's admitted lease. Queue B's
+    // independent pin remains active until B's own fence value is complete.
+    CHECK(queueA.RetireCompleted(8) == 1);
+    CHECK(weakA.expired());
+    CHECK_FALSE(weakB.expired());
+    CHECK_FALSE(heap->Write(1));
+
+    CHECK(queueB.RetireCompleted(1) == 0);
+    CHECK_FALSE(weakB.expired());
+    CHECK(queueB.RetireCompleted(2) == 1);
+    CHECK(weakB.expired());
+    CHECK(heap->Write(1));
+}
+
+TEST_CASE("Queue retirement releases an admitted descriptor lease on pre-submit cancellation",
+          "[graphics][recording][retirement][descriptors]")
+{
+    auto heap = std::make_shared<DescriptorHeapTracker>(DescriptorHeapInfo{
+        .Id = 0,
+        .LifetimeGeneration = 1,
+        .Type = 0,
+        .Flags = 0,
+        .Increment = 32,
+        .LogicalCapacity = 8,
+        .NativeCapacity = 8,
+        .ReservedCapacity = 0,
+        .CpuStart = 0x3000,
+        .GpuStart = 0x4000,
+    });
+    REQUIRE(heap->Write(2));
+    auto lease = heap->AcquireRange(2, 1);
+    REQUIRE(lease);
+    auto owner = std::make_shared<DescriptorSubmissionLease>(std::move(*lease));
+    std::weak_ptr<DescriptorSubmissionLease> weak = owner;
+    std::vector<std::shared_ptr<void>> captures;
+    captures.emplace_back(owner);
+
+    CommandRecordingRetirement retirement;
+    auto ticket = retirement.Prepare({}, std::move(captures));
+    REQUIRE(ticket);
+    ticket.reset(); // Native Execute was never reached; abandoning the ticket cancels admission.
+    owner.reset();
+
+    CHECK(weak.expired());
+    CHECK(heap->Write(2));
+    CHECK(retirement.BatchCount() == 0);
+}
+
+TEST_CASE("Queue retirement quarantines a real descriptor lease after uncertain submission",
+          "[graphics][recording][retirement][descriptors]")
+{
+    auto heap = std::make_shared<DescriptorHeapTracker>(DescriptorHeapInfo{
+        .Id = 0,
+        .LifetimeGeneration = 1,
+        .Type = 0,
+        .Flags = 0,
+        .Increment = 32,
+        .LogicalCapacity = 8,
+        .NativeCapacity = 8,
+        .ReservedCapacity = 0,
+        .CpuStart = 0x5000,
+        .GpuStart = 0x6000,
+    });
+    REQUIRE(heap->Write(3));
+    auto lease = heap->AcquireRange(3, 1);
+    REQUIRE(lease);
+    auto owner = std::make_shared<DescriptorSubmissionLease>(std::move(*lease));
+    std::weak_ptr<DescriptorSubmissionLease> weak = owner;
+    std::vector<std::shared_ptr<void>> captures;
+    captures.emplace_back(owner);
+
+    CommandRecordingRetirement retirement;
+    auto ticket = retirement.Prepare({}, std::move(captures));
+    REQUIRE(ticket);
+    ticket->MarkSubmitted();
+    ticket.reset(); // A missing completion marker must quarantine the descriptor lease.
+    owner.reset();
+
+    CHECK_FALSE(weak.expired());
+    CHECK(retirement.QuarantinedCount() == 1);
+    CHECK_FALSE(heap->Write(3));
 }
 
 TEST_CASE("Independent queue fences retain a shared descriptor snapshot until every queue completes",

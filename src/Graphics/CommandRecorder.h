@@ -270,12 +270,15 @@ public:
     private:
         friend class CommandRecordingRetirement;
         Ticket(CommandRecordingRetirement& owner, std::unique_lock<std::mutex>&& lock,
-               std::vector<std::shared_ptr<CommandRecorder>>&& segments) noexcept;
+               std::vector<std::shared_ptr<CommandRecorder>>&& segments,
+               std::vector<std::shared_ptr<void>>&& additionalCaptures) noexcept;
         void Finish(bool quarantined, uint64_t fenceValue) noexcept;
 
         CommandRecordingRetirement* m_owner = nullptr;
         std::unique_lock<std::mutex> m_lock;
         std::vector<std::shared_ptr<CommandRecorder>> m_segments;
+        // Type-erased lifetime owners (for example, a move-only descriptor lease wrapped in shared ownership).
+        std::vector<std::shared_ptr<void>> m_additionalCaptures;
         bool m_submitted = false;
     };
 
@@ -288,7 +291,9 @@ public:
 
     // Reserves one retirement entry before native queue execution. On failure,
     // no ticket is returned and the caller must not submit the batch.
-    [[nodiscard]] std::optional<Ticket> Prepare(std::vector<std::shared_ptr<CommandRecorder>> segments) noexcept;
+    [[nodiscard]] std::optional<Ticket> Prepare(
+        std::vector<std::shared_ptr<CommandRecorder>> segments,
+        std::vector<std::shared_ptr<void>> additionalCaptures = {}) noexcept;
 
     // Releases entries whose same-queue marker completed. UINT64_MAX is the
     // D3D12 device-removed sentinel and quarantines every outstanding entry.
@@ -305,6 +310,7 @@ private:
         uint64_t FenceValue = 0;
         bool Quarantined = false;
         std::vector<std::shared_ptr<CommandRecorder>> Segments;
+        std::vector<std::shared_ptr<void>> AdditionalCaptures;
     };
 
     mutable std::mutex m_mutex;
