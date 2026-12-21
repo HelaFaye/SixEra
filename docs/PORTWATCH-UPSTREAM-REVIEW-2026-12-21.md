@@ -127,3 +127,32 @@ The shim currently unwraps the first plane's single resource and presents it thr
 The asynchronous desktop copy previously relied on the queue's `Shown` member to keep the source alive. A subsequent queue Execute could replace that COM reference before the copy fence completed. The new `Presentation::SourceRetirement` owner retains the plane-0 resource against the presentation's own same-queue fence. The owner is reserved before native Execute, committed only after a successful fence signal, and quarantined after a failed signal or device-removal sentinel. Queue teardown retains the Presentation object itself if any source capture remains in flight or quarantined.
 
 Host tests cover source capture lifetime before/after the fence and the failed-signal quarantine case. The work still needs a Windows D3D12 runtime test, and the new plane ABI/resource handling is not yet title-qualified.
+
+
+## PengVIn Radicle inspiration review — 2026-12-21
+
+### Identity, provenance and compatibility
+
+- Canonical Radicle identity: [PengVIn, rad:z2K8fticzSEZb5PF9YDFk2GHY3V3b](https://radicle.network/nodes/iris.radicle.network/rad%3Az2K8fticzSEZb5PF9YDFk2GHY3V3b).
+- The node page exposed commit `bd66bedcb0c35edd55cee7e90a3a0a9e207dce47` and a Rust workspace with `Cargo.toml`, `LICENSE`, and `THIRD-PARTY.md`. The workspace manifest declares `GPL-3.0-or-later`.
+- The README's stated target is Linux with an AVX2-capable CPU and AMD RDNA 2/3/4 (mostly optimized for RDNA4); it says Windows is unsupported and NVIDIA support is future work. This is not the RK3588 + MI50 target: RK3588 is ARM64 without native AVX2, and MI50 is gfx906/Vega 20, pre-RDNA. PengVIn's GPU backend cannot be assumed to work on this hardware.
+- The requested direct clone URL was attempted from the engineering environment, but DNS resolution for `iris.radicle.network` failed. No local `PengVIn` checkout was created. Source review used the official Radicle project page and its raw source view; this is not a local build or independent source-object verification.
+- No PengVIn source, binaries, game data, shaders, font or image assets were copied into SixEra or OpenEra.
+
+### Architecture and ideas worth adapting independently
+
+1. **Separate platform and GPU layers.** The workspace splits core/PE/loader/HLE/game logic, Linux/Win32 platform services, a D3D12X-facing GPU layer, Vulkan host backend, shader/formats crates, and GUI/apps. SixEra should preserve explicit API/driver boundaries and keep target-specific behavior behind backend seams; do not reproduce the Rust crate layout or import its implementation.
+2. **Opt-in boundary profiling.** `pengvin-probe` is feature-gated and describes import, D3D12X, Vulkan and library boundaries, with span/mark/gauge/tally/wait categories. `pengvin-profile` owns a run-recording format and reader. For SixEra, the useful concept is optional low-overhead counters and tracepoints at title→shim, queue/fence, shader, Vulkan and presentation boundaries, with a stable run report; build on the existing `PerformanceStats` / `RunReport` rather than porting profiler code.
+3. **Fail closed when observation coverage is incomplete.** PengVIn's slot-map code only enables slot-based reclamation when both resource frees and all table-writer sources are observed; missing either disables that reclamation rule. This is directly relevant as a review invariant for SixEra's descriptor leases: never reclaim a descriptor/resource solely from partial telemetry. Our tracker should continue requiring complete writer/free coverage, generation validation and same-queue fence retirement, with uncertain state quarantined.
+4. **Explicit texture residency and cache accounting.** Its streamed-texture layer separates device-local card allocations from host-spilled retained content, consults Vulkan heap budgets/headroom, exposes footprint/trim operations and stages work through a dedicated worker. The design idea is useful for a future SixEra texture/mip cache, but every budget, eviction threshold and concurrency rule must be independently measured on GFX906 with the 16 GiB host / 32 GiB MI50 and PCIe Gen3 x4 constraints. Do not copy RDNA4 budgets or timing assumptions.
+5. **Report actual state, not requested state.** PengVIn's frame-generation status distinguishes an active/served effect from a requested or refused feature. Apply this reporting discipline to SixEra's optional GPU paths: report runtime-confirmed enablement separately from configuration intent.
+
+### Licensing and reuse boundary
+
+PengVIn is GPL-3.0-or-later at workspace level and has a mixed third-party inventory. `THIRD-PARTY.md` identifies, among other sources, MIT, CC BY 4.0 and GPL-derived components, plus attribution requirements for some upstream material. It also explicitly notes unclear licensing for Pricedown-derived glyph images. A repository-level GPL declaration does not clear every embedded dataset or asset for independent reuse. Treat all of PengVIn as reference material only for this review; no source or asset copying is authorized by this engineering assessment. Any future reuse requires file-level provenance, dependency/license review and explicit project-boundary review. OpenEra remains governed by its original `CONTRIBUTING.md`; this review does not make any VIctory- or title-specific work eligible for OpenEra.
+
+### Follow-up priority
+
+- First: keep the present descriptor-lease and per-queue retirement path fail-closed, then add explicit memory accounting for retained descriptor snapshots.
+- Next: design a SixEra-owned opt-in boundary profiler that records queue/fence waits, descriptor generations, resource lifetime and texture residency without making instrumentation a release-build default.
+- Later: build a target-specific streamed texture/mip residency manager only after Vulkan/Mesa/RADV GFX906 capability and memory-pressure measurements exist.
