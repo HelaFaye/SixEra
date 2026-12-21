@@ -94,7 +94,7 @@ private:
 
     void RegisterMemoryLocked(uintptr_t base, uint64_t size, std::string_view source, uint64_t sourceOffset,
                               uint64_t sourceBytes, bool exact);
-    void InvalidateMemoryLocked(uintptr_t base, uint64_t size);
+    void InvalidateMemoryLocked(uintptr_t base, uint64_t size) noexcept;
 
     mutable std::mutex m_mutex;
     std::map<Key, Bucket> m_ranges;
