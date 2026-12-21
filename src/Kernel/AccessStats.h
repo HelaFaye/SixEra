@@ -2,6 +2,7 @@
 
 #include <atomic>
 #include <cstdint>
+#include <condition_variable>
 #include <map>
 #include <memory>
 #include <mutex>
@@ -47,6 +48,29 @@ struct AccessStatsSnapshot
 class AccessStats
 {
 public:
+    class OperationScope
+    {
+    public:
+        OperationScope() noexcept = default;
+        ~OperationScope();
+
+        OperationScope(const OperationScope&) = delete;
+        OperationScope& operator=(const OperationScope&) = delete;
+        OperationScope(OperationScope&& other) noexcept;
+        OperationScope& operator=(OperationScope&&) = delete;
+
+        [[nodiscard]] explicit operator bool() const noexcept { return m_owner != nullptr; }
+
+    private:
+        friend class AccessStats;
+        explicit OperationScope(AccessStats* owner) noexcept
+            : m_owner(owner)
+        {
+        }
+
+        AccessStats* m_owner = nullptr;
+    };
+
     explicit AccessStats(bool enabled = true) noexcept
         : m_enabled(false)
     {
@@ -60,13 +84,16 @@ public:
     void Reset() noexcept;
     void SetEnabled(bool enabled) noexcept;
     [[nodiscard]] bool IsEnabled() const noexcept;
+    [[nodiscard]] OperationScope BeginOperation() noexcept;
 
-    void RecordFileRead(std::string_view source, uint64_t offset, uint64_t bytes, uint64_t durationNs) noexcept;
+    void RecordFileRead(std::string_view source, uint64_t offset, uint64_t bytes, uint64_t durationNs,
+                        const OperationScope* operation = nullptr) noexcept;
     void RegisterFileBackedMemory(const void* base, uint64_t size, std::string_view source, uint64_t sourceOffset,
-                                  uint64_t sourceBytes, bool exact) noexcept;
-    void RecordMemoryRead(const void* address, uint64_t bytes, uint64_t durationNs) noexcept;
+                                  uint64_t sourceBytes, bool exact, const OperationScope* operation = nullptr) noexcept;
+    void RecordMemoryRead(const void* address, uint64_t bytes, uint64_t durationNs,
+                          const OperationScope* operation = nullptr) noexcept;
     void CopyMemoryOrigin(const void* source, const void* destination, uint64_t sourceBytes, uint64_t destinationBytes,
-                          bool exact) noexcept;
+                          bool exact, const OperationScope* operation = nullptr) noexcept;
     // size == 0 removes the region whose base is exactly address.
     void InvalidateMemory(const void* address, uint64_t size) noexcept;
 
@@ -116,9 +143,13 @@ private:
     void RegisterMemoryLocked(uintptr_t base, uint64_t size, std::string_view source, uint64_t sourceOffset,
                               uint64_t sourceBytes, bool exact);
     void InvalidateMemoryLocked(uintptr_t base, uint64_t size) noexcept;
+    [[nodiscard]] bool CanRecord(const OperationScope* operation) const noexcept;
+    void EndOperation() noexcept;
 
     std::atomic<bool> m_enabled;
     mutable std::mutex m_mutex;
+    std::condition_variable m_idle;
+    uint64_t m_activeOperations = 0;
     std::unique_ptr<Storage> m_storage;
     uint64_t m_fileRequests = 0;
     uint64_t m_fileBytes = 0;
