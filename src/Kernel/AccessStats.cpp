@@ -17,11 +17,34 @@ constexpr uint64_t kRangeBytes = 0x1'0000;
 constexpr std::string_view kUnknownSource = "<unknown-file>";
 constexpr std::string_view kMemorySource = "<memory-address>";
 
+bool RangeLess(const AccessRangeSummary& left, const AccessRangeSummary& right) noexcept
+{
+    const uint64_t leftCount = left.FileRequests + left.MemoryRequests;
+    const uint64_t rightCount = right.FileRequests + right.MemoryRequests;
+    return leftCount > rightCount;
+}
+
+std::string_view PrecisionName(AccessPrecision precision) noexcept
+{
+    switch (precision)
+    {
+    case AccessPrecision::Exact:
+        return "exact";
+    case AccessPrecision::SourceSpan:
+        return "source-span";
+    case AccessPrecision::AddressOnly:
+        return "address-only";
+    }
+    return "unknown";
+}
+
 uint64_t EndOf(uint64_t start, uint64_t size) noexcept
 {
-    return size > std::numeric_limits<uint64_t>::max() - start
-               ? std::numeric_limits<uint64_t>::max()
-               : start + size;
+    if (size > std::numeric_limits<uint64_t>::max() - start)
+    {
+        return std::numeric_limits<uint64_t>::max();
+    }
+    return start + size;
 }
 } // namespace
 
@@ -48,8 +71,8 @@ void AccessStats::Reset() noexcept
     m_unattributedMemoryRequests = 0;
 }
 
-void AccessStats::AddRangeLocked(std::string_view source, uint64_t offset, uint64_t spanBytes,
-                                 uint64_t observedBytes, uint64_t durationNs, bool memory, AccessPrecision precision)
+void AccessStats::AddRangeLocked(std::string_view source, uint64_t offset, uint64_t spanBytes, uint64_t observedBytes,
+                                 uint64_t durationNs, bool memory, AccessPrecision precision)
 {
     if (spanBytes == 0)
     {
@@ -87,8 +110,7 @@ void AccessStats::AddRangeLocked(std::string_view source, uint64_t offset, uint6
     }
 }
 
-void AccessStats::RecordFileRead(std::string_view source, uint64_t offset, uint64_t bytes,
-                                 uint64_t durationNs) noexcept
+void AccessStats::RecordFileRead(std::string_view source, uint64_t offset, uint64_t bytes, uint64_t durationNs) noexcept
 {
     if (bytes == 0)
     {
@@ -129,8 +151,8 @@ void AccessStats::InvalidateMemoryLocked(uintptr_t base, uint64_t size)
     }
 }
 
-void AccessStats::RegisterMemoryLocked(
-    uintptr_t base, uint64_t size, std::string_view source, uint64_t sourceOffset, uint64_t sourceBytes, bool exact)
+void AccessStats::RegisterMemoryLocked(uintptr_t base, uint64_t size, std::string_view source, uint64_t sourceOffset,
+                                       uint64_t sourceBytes, bool exact)
 {
     if (base == 0 || size == 0 || sourceBytes == 0 || source.empty())
     {
@@ -279,13 +301,7 @@ AccessStatsSnapshot AccessStats::Snapshot() const
                                                      .MemoryBytes = bucket.MemoryBytes,
                                                      .DurationNs = bucket.DurationNs});
     }
-    std::ranges::stable_sort(
-        snapshot.Ranges, [](const AccessRangeSummary& left, const AccessRangeSummary& right)
-        {
-            const uint64_t leftCount = left.FileRequests + left.MemoryRequests;
-            const uint64_t rightCount = right.FileRequests + right.MemoryRequests;
-            return leftCount > rightCount;
-        });
+    std::ranges::stable_sort(snapshot.Ranges, RangeLess);
     return snapshot;
 }
 
@@ -300,17 +316,28 @@ std::string AccessStats::FormatReport() const
         "Ranges: source | offset | precision | file requests/bytes | memory requests/bytes | duration ns\r\n",
         snapshot.FileRequests, snapshot.FileBytes, snapshot.MemoryRequests, snapshot.MemoryBytes,
         snapshot.UnattributedMemoryRequests);
+
     constexpr size_t kMaximumRanges = 128;
-    for (const auto& range :
-         std::span(snapshot.Ranges).first(std::min(snapshot.Ranges.size(), kMaximumRanges)))
+    const size_t rangeCount = std::min(snapshot.Ranges.size(), kMaximumRanges);
+    for (size_t index = 0; index < rangeCount; ++index)
     {
-        const std::string_view precision =
-            range.Precision == AccessPrecision::Exact
-                ? "exact"
-                : range.Precision == AccessPrecision::SourceSpan ? "source-span" : "address-only";
-        report += std::format("{} | {:#x} | {} | {}/{} | {}/{} | {}\r\n", range.Source, range.Offset, precision,
-                              range.FileRequests, range.FileBytes, range.MemoryRequests, range.MemoryBytes,
-                              range.DurationNs);
+        const auto& range = snapshot.Ranges.at(index);
+        report += range.Source;
+        report += " | ";
+        report += std::format("{:#x}", range.Offset);
+        report += " | ";
+        report += PrecisionName(range.Precision);
+        report += " | ";
+        report += std::to_string(range.FileRequests);
+        report += "/";
+        report += std::to_string(range.FileBytes);
+        report += " | ";
+        report += std::to_string(range.MemoryRequests);
+        report += "/";
+        report += std::to_string(range.MemoryBytes);
+        report += " | ";
+        report += std::to_string(range.DurationNs);
+        report += "\r\n";
     }
     if (snapshot.Ranges.empty())
     {
