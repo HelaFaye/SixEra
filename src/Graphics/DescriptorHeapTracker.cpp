@@ -843,7 +843,8 @@ std::optional<DescriptorSubmissionLease> DescriptorHeapTracker::AcquireRanges(
                 }
                 const uint64_t generation = snapshot->Generation;
                 lease.m_slots.push_back(std::move(*snapshot));
-                pins.push_back(DescriptorSubmissionLease::SlotPin{.Heap = range.Heap, .Slot = slot, .Generation = generation});
+                pins.push_back(DescriptorSubmissionLease::SlotPin{
+                    .Heap = range.Heap, .Slot = slot, .Generation = generation});
             }
         }
 
