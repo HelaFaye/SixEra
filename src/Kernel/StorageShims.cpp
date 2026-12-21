@@ -241,27 +241,31 @@ std::string_view RequestFailure(uint64_t options) noexcept
 // Reads a request's source bytes into `out`.
 [[gsl::suppress("type.1")]] int32_t ReadSource(const Request& request, std::span<std::byte> out) noexcept
 {
-    const auto started = std::chrono::steady_clock::now();
+    auto& stats = AccessStats::Instance();
+    const bool collectStats = stats.IsEnabled();
+    const auto started = collectStats ? std::chrono::steady_clock::now() : std::chrono::steady_clock::time_point{};
     if ((request.Options & kMemorySource) != 0)
     {
         const auto* const source = std::bit_cast<const void*>(request.Source);
         std::memcpy(out.data(), source, out.size());
-        const auto elapsed = std::chrono::steady_clock::now() - started;
-        const auto duration = std::chrono::duration_cast<std::chrono::nanoseconds>(elapsed).count();
-        AccessStats::Instance().RecordMemoryRead(source, out.size(),
-                                                 static_cast<uint64_t>(std::max<int64_t>(duration, 0)));
+        if (collectStats)
+        {
+            const auto elapsed = std::chrono::steady_clock::now() - started;
+            const auto duration = std::chrono::duration_cast<std::chrono::nanoseconds>(elapsed).count();
+            stats.RecordMemoryRead(source, out.size(), static_cast<uint64_t>(std::max<int64_t>(duration, 0)));
+        }
         return 0;
     }
     const auto* const file = std::bit_cast<const StandIn*>(request.Source);
     size_t done = 0;
     const auto record = [&]
     {
-        if (done != 0)
+        if (collectStats && done != 0)
         {
             const auto elapsed = std::chrono::steady_clock::now() - started;
             const auto duration = std::chrono::duration_cast<std::chrono::nanoseconds>(elapsed).count();
-            AccessStats::Instance().RecordFileRead(file->FilePath, request.Offset, done,
-                                                   static_cast<uint64_t>(std::max<int64_t>(duration, 0)));
+            stats.RecordFileRead(file->FilePath, request.Offset, done,
+                                 static_cast<uint64_t>(std::max<int64_t>(duration, 0)));
         }
     };
     while (done < out.size())
