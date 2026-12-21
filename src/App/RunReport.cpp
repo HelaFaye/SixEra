@@ -38,6 +38,7 @@ struct Report
     Kernel::StubRegistry* Stubs = nullptr;
     std::string Header;
     bool Running = false;
+    bool CollectAccessStats = false;
     std::vector<std::string> WrittenLines;
     std::string WrittenStatus;
 };
@@ -76,7 +77,7 @@ std::string Now()
 // Writes access counters separately so paths and range details stay out of the headline summary.
 void WriteAccessLocked(const Report& report) noexcept
 {
-    if (!Kernel::AccessStats::Instance().IsEnabled())
+    if (!report.CollectAccessStats)
     {
         return;
     }
@@ -217,7 +218,8 @@ void StartRunReport(const std::filesystem::path& folder, Kernel::StubRegistry& s
     FinishRunReport("ended: another report started");
     const std::scoped_lock control(Control());
     Kernel::AccessStats::Instance().Reset();
-    Kernel::AccessStats::Instance().SetEnabled(NextRunAccessStats().exchange(false, std::memory_order_relaxed));
+    const bool collectAccessStats = NextRunAccessStats().exchange(false, std::memory_order_relaxed);
+    Kernel::AccessStats::Instance().SetEnabled(collectAccessStats);
     auto& report = State();
     {
         const std::scoped_lock lock(report.Mutex);
@@ -226,6 +228,7 @@ void StartRunReport(const std::filesystem::path& folder, Kernel::StubRegistry& s
         report.Header = std::move(header);
         report.WrittenLines.clear();
         report.WrittenStatus.clear();
+        report.CollectAccessStats = collectAccessStats;
         report.Running = true;
         WriteLocked(report, kRunning);
     }
@@ -244,11 +247,14 @@ void FinishRunReport(std::string_view status) noexcept
             if (!report.Running)
             {
                 Kernel::AccessStats::Instance().SetEnabled(false);
+                report.CollectAccessStats = false;
                 return;
             }
             report.Running = false;
-            WriteLocked(report, status);
+            // Stop and drain in-flight collector calls before taking the final snapshot.
             Kernel::AccessStats::Instance().SetEnabled(false);
+            WriteLocked(report, status);
+            report.CollectAccessStats = false;
             report.Stubs = nullptr;
         }
         SetConsoleCtrlHandler(&OnConsoleControl, FALSE);
