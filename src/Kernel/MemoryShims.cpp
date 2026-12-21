@@ -441,31 +441,31 @@ AccessInvalidationRange MemoryRangeForFree(LPVOID address, SIZE_T size, DWORD fr
 {
     if ((freeType & MEM_RELEASE) == 0)
     {
-        return {address, size};
+        return {.Base = address, .Size = size};
     }
 
     MEMORY_BASIC_INFORMATION information{};
     if (address == nullptr || VirtualQuery(address, &information, sizeof(information)) == 0 ||
         information.AllocationBase == nullptr)
     {
-        return {address, 0};
+        return {.Base = address, .Size = 0};
     }
 
-    const LPVOID allocationBase = information.AllocationBase;
-    uintptr_t cursor = std::bit_cast<uintptr_t>(allocationBase);
+    const auto allocationBase = information.AllocationBase;
+    auto cursor = std::bit_cast<uintptr_t>(allocationBase);
     MEMORY_BASIC_INFORMATION region{};
     while (VirtualQuery(std::bit_cast<LPCVOID>(cursor), &region, sizeof(region)) != 0 &&
            region.AllocationBase == allocationBase && region.RegionSize != 0)
     {
-        const uintptr_t regionEnd = std::bit_cast<uintptr_t>(region.BaseAddress) + region.RegionSize;
+        const auto regionEnd = std::bit_cast<uintptr_t>(region.BaseAddress) + region.RegionSize;
         if (regionEnd <= cursor)
         {
             break;
         }
         cursor = regionEnd;
     }
-    const uintptr_t base = std::bit_cast<uintptr_t>(allocationBase);
-    return {allocationBase, cursor > base ? static_cast<SIZE_T>(cursor - base) : 0};
+    const auto base = std::bit_cast<uintptr_t>(allocationBase);
+    return {.Base = allocationBase, .Size = cursor > base ? static_cast<SIZE_T>(cursor - base) : 0};
 }
 } // namespace
 
@@ -665,7 +665,7 @@ BOOL WINAPI XMemMapPhysicalPagesScatter(PVOID* addresses, ULONG_PTR count, const
             }
             if (PhysicalMemory::Instance().MapScatter(std::span(addresses, count), std::span(pages, count)))
             {
-                for (const PVOID address : std::span(addresses, count))
+                for (const auto address : std::span(addresses, count))
                 {
                     AccessStats::Instance().InvalidateMemory(address, kGranularity);
                 }
