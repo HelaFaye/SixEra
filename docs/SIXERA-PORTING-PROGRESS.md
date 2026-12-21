@@ -348,3 +348,11 @@ OpenEra PR #26 source head 7c9ec605a704fcce8e9480bbc053c24925f824bb had exact-he
 Both branches write human-readable access.txt and versioned access.json. JSON exports every stored range and redacts raw process addresses; text is capped at 128 rows and may expose them. Both remain local-only by default. The exporter records dropped-event completeness and retains exact/source-span/address-only distinctions. Unknown build/run/storage/source-fingerprint metadata remains null. No importer, warm-up/prefetch, CPU/GPU profiler or profile-guided archive mutation is in this PR.
 
 The seven shared runtime/report/test files were rechecked byte-identical between the two source heads. Only the build-time producer label intentionally differs in CMake. The original OpenEra CONTRIBUTING.md remains unchanged and contains clean-room/source rules; no private VIctory implementation or proprietary game data entered this feature.
+
+## Access telemetry finalization and vicerpf consumer — 2026-12-21
+
+SixEra PR #13 code head 6a53d6cfa0d228358546c62fed25c886b227069c passed all four gates in [#50912372479](https://github.com/HelaFaye/SixEra/actions/runs/50912372479). Current head 29261df222bf9550df9a5f4c53d666872a750d8e adds a Windows VirtualFree(MEM_RELEASE) test for invalidation of provenance registered inside an allocation; exact-head CI [#50913663239](https://github.com/HelaFaye/SixEra/actions/runs/50913663239) is queued.
+
+The final report lifecycle is now ordered correctly: FinishRunReport disables collection through the collector mutex before writing the final text/JSON snapshot. In-flight recorders complete before the snapshot; late worker events are rejected. A separate per-run flag ensures report files still emit after disable. Regression tests check frozen output and post-disable snapshots.
+
+vicerpf draft PR #6 (branch feat/access-profile-inspect-20261221) implements a read-only profile inspect command. It validates the v1 envelope and provides sanitized source/precision/coverage totals. It intentionally performs no archive opening, mapping, repack planning, prefetch or writes. Since current profile source SHA-256 and size remain null, it reports identity blockers rather than inferring by path.
