@@ -278,8 +278,9 @@ std::string_view RequestFailure(uint64_t options) noexcept
         DWORD read = 0;
         if (ReadFile(file->File, out.subspan(done).data(), wanted, &read, &at) == FALSE)
         {
+            const DWORD error = GetLastError();
             record();
-            return static_cast<int32_t>(HRESULT_FROM_WIN32(GetLastError()));
+            return static_cast<int32_t>(HRESULT_FROM_WIN32(error));
         }
         if (read == 0)
         {
