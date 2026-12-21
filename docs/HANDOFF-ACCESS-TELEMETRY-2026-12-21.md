@@ -117,3 +117,18 @@ SixEra PR #13 now freezes access telemetry before the final report snapshot. Fin
 SixEra PR #13 code head 6a53d6cfa0d228358546c62fed25c886b227069c passed all four CI gates in [#50912372479](https://github.com/HelaFaye/SixEra/actions/runs/50912372479). Current PR head 29261df222bf9550df9a5f4c53d666872a750d8e adds a Windows VirtualFree(MEM_RELEASE) regression for provenance tracked at an interior address; exact-head workflow [#50913663239](https://github.com/HelaFaye/SixEra/actions/runs/50913663239) is queued. Do not report the earlier successful run as validation of the later test addition.
 
 Consumer boundary: HelaFaye/vicerpf draft PR #6 adds vicerpf profile inspect. It validates/summarizes v1 and is read-only; it does not open archives or map profile ranges. The current runtime exporter leaves size/SHA-256 null, so source identity is not independently verified. repack.upload policy continues to require complete coverage and verified source fingerprints before mapping or planning.
+
+
+## Access telemetry synchronization checkpoint — 2026-12-21
+
+Current exact branch state:
+- OpenEra PR #26: `4f98966f6df7e8745384b4ac13c1593cbc025a3b`, based on `main`. Exact-head workflow [#50914969359](https://github.com/HelaFaye/OpenEra/actions/runs/50914969359): Compatibility docs and Clang-CL build/test passed; MSVC + Core Check and clang-format/clang-tidy were still running at this checkpoint.
+- SixEra PR #13: `ccc8b4eaf3679ffcbe0006cda798a5d7304e0b99`, based on `integration/victory-full-port-20261219`. Exact-head workflow [#50916048517](https://github.com/HelaFaye/SixEra/actions/runs/50916048517) was pending; the preceding run on `2b54746fad86c5964e30f8e3cda66f90bf534cc9` had Compatibility docs passed, with Clang-CL, MSVC/Core Check and clang-tidy still running.
+- vicerpf PR #6: `da7a46c924f6a0f80e4266304942dbd7966e050c`. Exact-head workflow [#50915966107](https://github.com/HelaFaye/vicerpf/actions/runs/50915966107) was queued.
+- repack.upload PR #1: documentation head `a96c23d4b065b36a66231643908b1cb198630bc4`; source contract and synthetic sample are documented. No runtime importer or archive rewrite is implemented here.
+
+The two telemetry branches now contain the same implementation and regression-test blobs across 16 of 17 shared source/config/test files. The only intentional content difference is `src/Kernel/CMakeLists.txt`, which sets the producer identity to `OpenEra` or `SixEra`. The current code adds full-allocation invalidation for intercepted `VirtualFree(MEM_RELEASE)`, a shim-level interior-destination regression, and final report freezing: collector disable drains the recorder mutex before the final snapshot; a per-run output flag still writes the frozen reports afterward.
+
+The v1 counter contract was clarified from the actual collector aggregation: exact file bytes partition successful file-source bytes; request counts are per touched bucket. Exact memory provenance partitions attributed bytes. Non-exact `source_span` and `address_only` full-extent rows fold each 64 KiB bucket contribution into one record, so their memory request/byte/duration fields can exceed run-level totals. Consumers must not interpret these per-bucket aggregates as unique-operation totals. The read-only vicerpf inspector now accepts this shape with a synthetic multi-bucket test; it remains unable to map offsets because source size and SHA-256 are not currently emitted and no local archive identity is verified.
+
+All profiles and report files remain local-only. CI remains synthetic-only. No automatic upload, warm-up, prefetch, profile-guided repack, general CPU-load sampling, or GPU shader instrumentation is enabled. Keep the PRs draft until the current exact-head jobs pass.
