@@ -1,6 +1,5 @@
 #include "AccessStats.h"
 
-
 #include <algorithm>
 #include <bit>
 #include <format>
@@ -10,10 +9,6 @@
 #include <span>
 #include <tuple>
 #include <utility>
-
-#ifndef OPENERA_ACCESS_PROFILE_PRODUCER_NAME
-#define OPENERA_ACCESS_PROFILE_PRODUCER_NAME "OpenEra"
-#endif
 
 namespace OpenEra::Kernel
 {
@@ -67,14 +62,54 @@ std::string_view JsonPrecisionName(AccessPrecision precision) noexcept
     return "unknown";
 }
 
+char HexDigit(unsigned int value) noexcept
+{
+    switch (value)
+    {
+    case 0:
+        return '0';
+    case 1:
+        return '1';
+    case 2:
+        return '2';
+    case 3:
+        return '3';
+    case 4:
+        return '4';
+    case 5:
+        return '5';
+    case 6:
+        return '6';
+    case 7:
+        return '7';
+    case 8:
+        return '8';
+    case 9:
+        return '9';
+    case 10:
+        return 'a';
+    case 11:
+        return 'b';
+    case 12:
+        return 'c';
+    case 13:
+        return 'd';
+    case 14:
+        return 'e';
+    case 15:
+        return 'f';
+    default:
+        return '0';
+    }
+}
+
 std::string EscapeJsonString(std::string_view value)
 {
-    constexpr char kHex[] = "0123456789abcdef";
     std::string escaped;
     escaped.reserve(value.size());
     for (const char raw : value)
     {
-        const auto character = static_cast<unsigned char>(raw);
+        const auto character = std::bit_cast<unsigned char>(raw);
         switch (character)
         {
         case '"':
@@ -102,8 +137,8 @@ std::string EscapeJsonString(std::string_view value)
             if (character < 0x20)
             {
                 escaped += "\\u00";
-                escaped.push_back(kHex[character >> 4U]);
-                escaped.push_back(kHex[character & 0x0fU]);
+                escaped.push_back(HexDigit(character >> 4U));
+                escaped.push_back(HexDigit(character & 0x0fU));
             }
             else
             {
