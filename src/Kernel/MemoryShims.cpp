@@ -439,7 +439,8 @@ struct AccessInvalidationRange
 
 AccessInvalidationRange MemoryRangeForFree(LPVOID address, SIZE_T size, DWORD freeType) noexcept
 {
-    if ((freeType & MEM_RELEASE) == 0)
+    const bool fullAllocation = (freeType & MEM_RELEASE) != 0 || ((freeType & MEM_DECOMMIT) != 0 && size == 0);
+    if (!fullAllocation)
     {
         return {.Base = address, .Size = size};
     }
