@@ -7769,7 +7769,8 @@ HRESULT STDMETHODCALLTYPE QueuePresent(StandIn* self, UINT planeCount, const Con
             // before unwrapping, while still accepting an already-native ID3D12Resource pointer.
             if (IsStandIn(picture.Resources[0]))
             {
-                const auto* const standIn = std::bit_cast<const StandIn*>(picture.Resources[0]);
+                const void* const resourceObject = picture.Resources[0];
+                const auto* const standIn = static_cast<const StandIn*>(resourceObject);
                 if (standIn->Type != Kind::Resource)
                 {
                     return FromHresult(E_INVALIDARG);
