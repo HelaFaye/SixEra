@@ -14,7 +14,7 @@ Collection is opt-in. Set `diagnostics.access_stats = true` in the user's `opene
 - Memory destination ranges registered with their source origin. One-to-one uncompressed copies retain exact source offsets. Decompressed or size-changing transformations retain approximate `source-span` provenance.
 - Later explicit memory-source DirectStorage requests can be correlated back to tracked file-backed ranges. Unmapped memory sources are reported as `address-only`.
 
-The 64 KiB bucket is a reporting and prioritization unit. It does not mean that every byte in the bucket was accessed.
+The 64 KiB bucket is a reporting and prioritization unit. It does not mean that every byte in the bucket was accessed. Exact file-backed ranges report touched buckets. Approximate `source-span` mappings and `address-only` ranges retain their starting offset/address and complete `extent bytes`; they are not split into invented byte-accurate subranges.
 
 ## Measurement boundaries
 
