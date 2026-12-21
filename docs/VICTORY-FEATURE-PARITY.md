@@ -140,3 +140,24 @@ Draft SixEra PR #5 is at [`32bf77c5fd64b5e2f551f525527d33463c9f06dd`](https://gi
 The observer does not inspect, decode or populate native desktop descriptor bytes. OS page granularity may invalidate neighboring descriptor slots, and write-watch does not prevent CPU writes racing after a poll. Root-signature `DATA_*` resource-data semantics remain unenforced. The lease is not connected to the common queue execute/signal path, so queue/fence attachment, retirement and quarantine remain Engineer 2 work. This is not complete descriptor parity and is not GTA VI runtime qualification.
 
 Exact-head [workflow #50563798306](https://github.com/HelaFaye/SixEra/actions/runs/50563798306) is queued; no green result is claimed until all required jobs pass. No OpenEra backport is implied.
+
+
+## Orange Pi 5 Plus / MI50 platform parity — 2026-12-21
+
+Target: RK3588 ARM64 Linux, 16 GiB system RAM, AMD Instinct MI50 32 GiB (Vega 20 / GFX906) over OCuLink. This is a new cross-platform execution workstream, not a claim that the current Windows x64 runtime already runs there.
+
+| Required capability | Candidate implementation path | Current disposition / acceptance |
+|---|---|---|
+| Run current Windows x64 SixEra/Victory process on ARM64 | FEX x86-64 rootfs and AVX2 translation, Wine/Proton, FEX host-library/Vulkan forwarding | Not started. Verify 4 KiB kernel page size, rootfs identity, x86-64-v3 instruction coverage, Wine/Proton startup and Vulkan forwarding on RK3588. |
+| D3D12 host API on Linux | vkd3d-proton + DXVK/DXGI + native ARM64 Vulkan loader/ICD | Not started. Use synthetic Windows D3D12 compute/graphics fixtures and readback under FEX + Wine/Proton. Never infer game compatibility from a Vulkan version string. |
+| MI50 graphics driver | Mesa RADV for GFX906/Vega 20 | Not qualified on the exact MI50. Verify device PCI ID, Vulkan extension/feature chain, memory budget, subgroup size, format support and synchronization. ROCm/HSA compute support is a separate layer, not the D3D12-to-Vulkan graphics path. |
+| Wave/subgroup semantics | Native wave64 on GFX906; retain explicit wave32 translation/emulation tests as needed | In progress as shader-port design. The checked Vega 20/GFX906 RADV report is fixed 64/64/64 and has no native wave32. Validate on the exact MI50. |
+| Mesh/task shader features | Emulate suitable mesh/task work through compute and a classic vertex/geometry path | Required fallback; the checked Vega 20/GFX906 report lacks `VK_EXT_mesh_shader`. Do not disable affected geometry or rely on RDNA mesh support. |
+| Fragment barycentrics | Native use only if device exposes the extension; otherwise geometry/derivative fallback where semantically correct | Required fallback; sibling GFX906 report lacks `VK_KHR_fragment_shader_barycentric`; geometry fallback passed four synthetic fixtures there. Add SixEra-specific correctness tests. |
+| Ray tracing | Runtime capability detection and software/compute fallback | Not qualified. Do not assume hardware RT on MI50/GFX906 or import RDNA2/4-only ray-tracing defaults. |
+| Texture residency and streamed memory | Budgeted mip retention, low-mip-first scheduling, LRU caches, async-read tracking, host-copy accounting | Adapt JustCity/Kestrel/AMD-XEN algorithms behind SixEra's memory abstraction. Derive budget from 16 GiB host RAM, 32 GiB VRAM and actual PCIe throughput; donor defaults are not accepted. |
+| Linux launch/configuration and diagnostics | Adapt VODKA Linux/Proton runner scripts and preflight concepts | Not started. Keep one SixEra runtime; no duplicate Tauri/Windows engine. Host runner, prefix, paths, environment and hardware logs must be reproducible. |
+
+Donor source commits and platform evidence are catalogued in [PORTWATCH-UPSTREAM-REVIEW-2026-12-21.md](PORTWATCH-UPSTREAM-REVIEW-2026-12-21.md). The evidence includes a Windows x64 synthetic D3D12 compute test under Wine + vkd3d-proton + RADV VEGA20, but this is not an Orange Pi run and not GTA VI validation.
+
+Acceptance sequence: (1) FEX + AVX2 x86-64 smoke on RK3588; (2) FEX Vulkan forwarding to the MI50 RADV ICD; (3) D3D12 synthetic compute and graphics readback through Wine/Proton/vkd3d-proton; (4) SixEra runtime startup and synthetic workload; (5) wave64, mesh, barycentric, descriptor, texture-residency and device-loss gates; (6) user-owned GTA VI run on the exact hardware. Keep all title files, game-derived shaders, captures and logs outside Git and CI.
