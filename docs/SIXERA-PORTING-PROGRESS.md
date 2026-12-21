@@ -318,3 +318,16 @@ The latest exact-head [workflow #50590900640](https://github.com/HelaFaye/SixEra
 OpenEra [PR #25](https://github.com/HelaFaye/OpenEra/pull/25) has been fast-forward-synchronized with current OpenEra `main` (head `a7af92fc1a9fff46a9f094b205ad03733371be85`) using two-parent merge commit [`994a1ece380890587e91c5660ab1713ec12319a6`](https://github.com/HelaFaye/OpenEra/commit/994a1ece380890587e91c5660ab1713ec12319a6). The merge includes the two main-branch commits, which only add/update `AGENTS.md` tool-cost guidance; comparison from current `main` to the PR branch shows exactly one changed file, `docs/HANDOFF-SIXERA-BOUNDARY-2026-12-19.md`. No OpenEra source or original `CONTRIBUTING.md` was changed.
 
 The previous PR #25 head `b4581efed2d709c7cf232f7f0966ca8b1525ef50` passed all four gates in [workflow #50536708366](https://github.com/HelaFaye/OpenEra/actions/runs/50536708366), but that does not validate the synchronized merge head. Current exact-head [workflow #50591125389](https://github.com/HelaFaye/OpenEra/actions/runs/50591125389) is queued for `994a1ece...`. PR #25 remains draft/open/mergeable; its exact-head CI and maintainer review are still required. No descriptor implementation is backported.
+
+
+## DirectStorage access telemetry — 2026-12-21
+
+SixEra draft [PR #13](https://github.com/HelaFaye/SixEra/pull/13) is open from `feat/access-telemetry-20261221`, currently at head `2aea6f3cc062681336796fad5e8f73fad686ddb8`, based on integration branch `integration/victory-full-port-20261219` at `871f128bd08df03de05add0f0ffb5b2a8eb3d6ba`. It is a child workstream; PR #1 and the active descriptor/submission branches were not amended.
+
+The implementation is synchronized with OpenEra PR [#26](https://github.com/HelaFaye/OpenEra/pull/26), source head `8786979ec3f6e60ad7427968e8b329d3e2317b77` at the point of this port update. The feature remains generic OpenEra-derived instrumentation, not VIctory-submodule code. OpenEra's original `CONTRIBUTING.md` is unchanged.
+
+Coverage includes file-backed DirectStorage reads, explicit memory-source requests, repeated 64 KiB source-offset buckets, exact one-to-one memory provenance, approximate source-span attribution for decompressed data, address-only attribution when unknown, and invalidation on release/remap. Per-run output is a separate local `access.txt`.
+
+This does not measure arbitrary CPU loads/stores, GPU shader accesses, all Win32/C runtime file reads, cache hit/miss rates, or physical disk service time. Real paths/offsets/frequencies/timings remain local-only; CI uses synthetic fixtures only. No repack layout optimization, profile importer, or automatic prefetch is enabled.
+
+**Validation:** exact-head SixEra CI [#50885720225](https://github.com/HelaFaye/SixEra/actions/runs/50885720225) is queued for `2aea6f3...`; the prior run on `5ed2946...` was cancelled as superseded, and the earlier `63dfc76...` run failed. Do not treat either old result as validation of the current head. OpenEra's source PR #26 exact-head CI [#50885655114](https://github.com/HelaFaye/OpenEra/actions/runs/50885655114) is in progress on `8786979...`. Update this section from the final exact-head outcomes.
