@@ -240,7 +240,8 @@ public:
     {
         if (m_active)
         {
-            StartRunReport(folder, stubs, std::move(header), collectAccessStats);
+            SetNextRunAccessStats(collectAccessStats);
+            StartRunReport(folder, stubs, std::move(header));
         }
     }
 
