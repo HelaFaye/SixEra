@@ -41,3 +41,14 @@ Last updated: 2026-12-19
 5. Start native C++ integration with the highest-impact gaps, preserving source attribution and regression tests.
 6. Add root SixEra CI that builds/test the C++ runtime and, when authorized submodule access exists, runs reference Rust checks.
 7. Progress through GPU, shader, GTA VI, ray-tracing, replay and release parity gates; update this file after each gate.
+## Descriptor pre-submit revalidation seam — 2026-12-21
+
+PR #5 (`feat/descriptor-mirror-runtime-20261219`) is at exact head [`8c61ad9e3155763d53489191bac0716a808414e0`](https://github.com/HelaFaye/SixEra/commit/8c61ad9e3155763d53489191bac0716a808414e0). Exact-head CI [run #50852682284](https://github.com/HelaFaye/SixEra/actions/runs/50852682284) is queued; earlier intermediate runs were cancelled as the branch advanced. Do not claim this change green until all four gates pass on this head.
+
+The descriptor lease now records the admitted generation in each private slot pin and exposes `ValidateForSubmit()`. It acquires shared heap locks in canonical heap-owner order and verifies every pinned slot is still valid at the same generation, remains actively leased, and belongs to a live, non-poisoned, non-closed heap. Merge now sorts and deduplicates its heap-owner set so later validation uses the same stable lock order; pins remain multiplicity-preserving across merged leases so active-pin counts are checked correctly.
+
+`DescriptorSubmissionLease::Heaps()` exposes the exact tracked heaps retained by the lease. The new `ValidateDescriptorSubmissionLease()` helper in `ConsoleDevice.cpp` polls write-watch for every heap in that same lease, then calls `ValidateForSubmit()`. Queue admission must acquire the lease synchronously before the wrapper returns and before asynchronous preparation; the ordered pre-submit callback must call this helper on the admitted lease and reject on false. It must not reacquire a replacement snapshot.
+
+New `DescriptorHeapTrackerTests.cpp` coverage checks validation success, pinned write-watch invalidation/poisoning, heap closure, multi-heap lease validation and merged duplicate pins. The helper still relies on the existing write-watch allocation observability and its limitations: page-granular invalidation is not CPU write protection and cannot stop an unsynchronized raw write after the poll.
+
+This completes the descriptor-specific validation API only. The queue retirement PR still does not hold the real `DescriptorSubmissionLease`; combined queue-batch ownership, actual same-queue fence retention/quarantine for this lease, scheduler wiring and a single combined exact-head CI run remain open. No live D3D12, GPU, title, GTA VI or Orange Pi/MI50 qualification is claimed.
