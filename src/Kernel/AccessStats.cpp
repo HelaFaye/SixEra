@@ -602,13 +602,13 @@ std::string AccessStats::FormatJsonReport() const
     }
 
     std::string report;
-    report.reserve(1024 + snapshot.Ranges.size() * 192);
+    report.reserve(1024 + (snapshot.Ranges.size() * 192));
     report += "{\n";
     report += "  \"format\": \"repack.upload/access-profile\",\n";
     report += "  \"format_version\": 1,\n";
-    report += "  \"producer\": {\"name\": \"";
+    report += R"(  "producer": {"name": ")";
     report += OPENERA_ACCESS_PROFILE_PRODUCER_NAME;
-    report += "\", \"revision\": null, \"instrumentation\": ";
+    report += R"(", "revision": null, "instrumentation": )";
     report += "\"directstorage-source-v1\"},\n";
     report += "  \"run\": {\n";
     report += "    \"started_at\": null,\n";
@@ -620,7 +620,7 @@ std::string AccessStats::FormatJsonReport() const
     report += "    \"host\": {\"os\": \"Windows\", \"architecture\": \"x86_64\"}\n";
     report += "  },\n";
     report += "  \"coverage\": {\n";
-    report += "    \"event_sources\": [\"directstorage_file_source\", ";
+    report += R"(    "event_sources": ["directstorage_file_source", )";
     report += "\"directstorage_explicit_memory_source\"],\n";
     report += "    \"cpu_loads\": \"not_observed\",\n";
     report += "    \"gpu_shader_loads\": \"not_observed\",\n";
@@ -649,7 +649,7 @@ std::string AccessStats::FormatJsonReport() const
         }
         report += "\n    {\"source_id\": \"s";
         report += std::to_string(index);
-        report += "\", \"path\": ";
+        report += R"(", "path": )";
         if (source == kUnknownSource || source == "<outside-title>" || source.empty())
         {
             report += "null";
@@ -660,7 +660,7 @@ std::string AccessStats::FormatJsonReport() const
             report += EscapeJsonString(source);
             report += "\"";
         }
-        report += ", \"path_scope\": \"";
+        report += R"(, "path_scope": ")";
         if (source == "<outside-title>")
         {
             report += "outside_title";
@@ -673,7 +673,7 @@ std::string AccessStats::FormatJsonReport() const
         {
             report += "title_relative";
         }
-        report += "\", \"size_bytes\": null, \"sha256\": null}";
+        report += R"(", "size_bytes": null, "sha256": null})";
     }
     if (!sourceIndexes.empty())
     {
@@ -707,9 +707,9 @@ std::string AccessStats::FormatJsonReport() const
                 report += "\"";
             }
         }
-        report += ", \"precision\": \"";
+        report += R"(, "precision": ")";
         report += JsonPrecisionName(range.Precision);
-        report += "\", \"offset_bytes\": ";
+        report += R"(", "offset_bytes": )";
         if (range.Precision == AccessPrecision::AddressOnly || range.Source == kMemorySource)
         {
             report += "null";
