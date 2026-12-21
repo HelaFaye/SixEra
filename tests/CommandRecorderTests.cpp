@@ -526,8 +526,8 @@ TEST_CASE("Queue retirement retains real descriptor leases through independent q
 
     auto leaseOwnerA = std::make_shared<DescriptorSubmissionLease>(std::move(*leaseA));
     auto leaseOwnerB = std::make_shared<DescriptorSubmissionLease>(std::move(*leaseB));
-    std::weak_ptr<DescriptorSubmissionLease> weakA = leaseOwnerA;
-    std::weak_ptr<DescriptorSubmissionLease> weakB = leaseOwnerB;
+    const std::weak_ptr<DescriptorSubmissionLease> weakA = leaseOwnerA;
+    const std::weak_ptr<DescriptorSubmissionLease> weakB = leaseOwnerB;
 
     std::vector<std::shared_ptr<void>> capturesA;
     std::vector<std::shared_ptr<void>> capturesB;
@@ -587,7 +587,7 @@ TEST_CASE("Queue retirement releases an admitted descriptor lease on pre-submit 
     auto lease = heap->AcquireRange(2, 1);
     REQUIRE(lease);
     auto owner = std::make_shared<DescriptorSubmissionLease>(std::move(*lease));
-    std::weak_ptr<DescriptorSubmissionLease> weak = owner;
+    const std::weak_ptr<DescriptorSubmissionLease> weak = owner;
     std::vector<std::shared_ptr<void>> captures;
     captures.emplace_back(owner);
 
@@ -621,7 +621,7 @@ TEST_CASE("Queue retirement quarantines a real descriptor lease after uncertain 
     auto lease = heap->AcquireRange(3, 1);
     REQUIRE(lease);
     auto owner = std::make_shared<DescriptorSubmissionLease>(std::move(*lease));
-    std::weak_ptr<DescriptorSubmissionLease> weak = owner;
+    const std::weak_ptr<DescriptorSubmissionLease> weak = owner;
     std::vector<std::shared_ptr<void>> captures;
     captures.emplace_back(owner);
 
