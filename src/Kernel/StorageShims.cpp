@@ -332,9 +332,8 @@ std::string_view RequestFailure(uint64_t options) noexcept
             else
             {
                 const auto* const file = std::bit_cast<const StandIn*>(request.Source);
-                AccessStats::Instance().RegisterFileBackedMemory(output.data(),
-                                                                         output.size(), file->FilePath,
-                                                                         request.Offset, request.SourceSize, true);
+                AccessStats::Instance().RegisterFileBackedMemory(
+                    output.data(), output.size(), file->FilePath, request.Offset, request.SourceSize, true);
             }
         }
         return result;
@@ -369,9 +368,8 @@ std::string_view RequestFailure(uint64_t options) noexcept
             else
             {
                 const auto* const file = std::bit_cast<const StandIn*>(request.Source);
-                AccessStats::Instance().RegisterFileBackedMemory(destination.data(),
-                                                                         *inflated, file->FilePath,
-                                                                         request.Offset, request.SourceSize, false);
+                AccessStats::Instance().RegisterFileBackedMemory(
+                    destination.data(), *inflated, file->FilePath, request.Offset, request.SourceSize, false);
             }
         }
         return 0;
