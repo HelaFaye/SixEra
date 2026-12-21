@@ -434,7 +434,6 @@ std::string AccessStats::FormatReport() const
         report += "; this report is incomplete.\r\n";
     }
     report += "Duration is source-operation time, not device latency; it may repeat across buckets.\r\n";
-              "it is not device latency.\r\n";
     report += "Address-only offsets are process virtual addresses, not file offsets; "
               "keep reports local.\r\n";
     for (size_t index = 0; index < rangeCount; ++index)
