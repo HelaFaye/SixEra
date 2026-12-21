@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <bit>
 #include <format>
+#include <iterator>
 #include <limits>
 #include <span>
 #include <tuple>
@@ -18,8 +19,9 @@ constexpr std::string_view kMemorySource = "<memory-address>";
 
 uint64_t EndOf(uint64_t start, uint64_t size) noexcept
 {
-    return size > std::numeric_limits<uint64_t>::max() - start ? std::numeric_limits<uint64_t>::max()
-                                                               : start + size;
+    return size > std::numeric_limits<uint64_t>::max() - start
+               ? std::numeric_limits<uint64_t>::max()
+               : start + size;
 }
 } // namespace
 
@@ -47,8 +49,7 @@ void AccessStats::Reset() noexcept
 }
 
 void AccessStats::AddRangeLocked(std::string_view source, uint64_t offset, uint64_t spanBytes,
-                                 uint64_t observedBytes, uint64_t durationNs, bool memory,
-                                 AccessPrecision precision)
+                                 uint64_t observedBytes, uint64_t durationNs, bool memory, AccessPrecision precision)
 {
     if (spanBytes == 0)
     {
@@ -61,15 +62,16 @@ void AccessStats::AddRangeLocked(std::string_view source, uint64_t offset, uint6
     for (uint64_t bin = first;; bin += kRangeBytes)
     {
         const uint64_t overlapStart = std::max(offset, bin);
-        const uint64_t overlapEnd = precision == AccessPrecision::SourceSpan
-                                        ? std::min(end, bin + kRangeBytes)
-                                        : std::min(end, bin + kRangeBytes);
+        const uint64_t binEnd = bin > std::numeric_limits<uint64_t>::max() - kRangeBytes
+                                    ? std::numeric_limits<uint64_t>::max()
+                                    : bin + kRangeBytes;
+        const uint64_t overlapEnd = std::min(end, binEnd);
         const uint64_t overlap = overlapEnd > overlapStart ? overlapEnd - overlapStart : 0;
         auto& bucket = m_ranges[Key{.Source = std::string(source), .Offset = bin, .Precision = precision}];
         if (memory)
         {
             ++bucket.MemoryRequests;
-            bucket.MemoryBytes += observedBytes == 0 ? overlap : std::min(observedBytes, overlap);
+            bucket.MemoryBytes += precision == AccessPrecision::SourceSpan ? observedBytes : overlap;
         }
         else
         {
@@ -77,7 +79,8 @@ void AccessStats::AddRangeLocked(std::string_view source, uint64_t offset, uint6
             bucket.FileBytes += overlap;
         }
         bucket.DurationNs += durationNs;
-        if (precision != AccessPrecision::Exact || bin == last || bin > std::numeric_limits<uint64_t>::max() - kRangeBytes)
+        if (precision != AccessPrecision::Exact || bin == last ||
+            bin > std::numeric_limits<uint64_t>::max() - kRangeBytes)
         {
             break;
         }
@@ -126,8 +129,8 @@ void AccessStats::InvalidateMemoryLocked(uintptr_t base, uint64_t size)
     }
 }
 
-void AccessStats::RegisterMemoryLocked(uintptr_t base, uint64_t size, std::string_view source,
-                                       uint64_t sourceOffset, uint64_t sourceBytes, bool exact)
+void AccessStats::RegisterMemoryLocked(
+    uintptr_t base, uint64_t size, std::string_view source, uint64_t sourceOffset, uint64_t sourceBytes, bool exact)
 {
     if (base == 0 || size == 0 || sourceBytes == 0 || source.empty())
     {
@@ -262,7 +265,8 @@ AccessStatsSnapshot AccessStats::Snapshot() const
                                  .FileBytes = m_fileBytes,
                                  .MemoryRequests = m_memoryRequests,
                                  .MemoryBytes = m_memoryBytes,
-                                 .UnattributedMemoryRequests = m_unattributedMemoryRequests};
+                                 .UnattributedMemoryRequests = m_unattributedMemoryRequests,
+                                 .Ranges = {}};
     snapshot.Ranges.reserve(m_ranges.size());
     for (const auto& [key, bucket] : m_ranges)
     {
@@ -275,12 +279,13 @@ AccessStatsSnapshot AccessStats::Snapshot() const
                                                      .MemoryBytes = bucket.MemoryBytes,
                                                      .DurationNs = bucket.DurationNs});
     }
-    std::ranges::stable_sort(snapshot.Ranges, [](const AccessRangeSummary& left, const AccessRangeSummary& right)
-                             {
-                                 const uint64_t leftCount = left.FileRequests + left.MemoryRequests;
-                                 const uint64_t rightCount = right.FileRequests + right.MemoryRequests;
-                                 return leftCount > rightCount;
-                             });
+    std::ranges::stable_sort(
+        snapshot.Ranges, [](const AccessRangeSummary& left, const AccessRangeSummary& right)
+        {
+            const uint64_t leftCount = left.FileRequests + left.MemoryRequests;
+            const uint64_t rightCount = right.FileRequests + right.MemoryRequests;
+            return leftCount > rightCount;
+        });
     return snapshot;
 }
 
@@ -288,22 +293,24 @@ std::string AccessStats::FormatReport() const
 {
     const auto snapshot = Snapshot();
     std::string report = std::format(
-        "Access telemetry (64 KiB bins; DirectStorage reads and explicit memory-source reads only; not arbitrary CPU/GPU load counts)\r\n"
+        "Access telemetry (64 KiB bins; DirectStorage reads and explicit memory-source reads only; "
+        "not arbitrary CPU/GPU load counts)\r\n"
         "File reads: {} requests, {} bytes\r\n"
         "Memory-source reads: {} requests, {} bytes ({} unattributed)\r\n"
         "Ranges: source | offset | precision | file requests/bytes | memory requests/bytes | duration ns\r\n",
         snapshot.FileRequests, snapshot.FileBytes, snapshot.MemoryRequests, snapshot.MemoryBytes,
         snapshot.UnattributedMemoryRequests);
     constexpr size_t kMaximumRanges = 128;
-    for (const auto& range : std::span(snapshot.Ranges).first(std::min(snapshot.Ranges.size(), kMaximumRanges)))
+    for (const auto& range :
+         std::span(snapshot.Ranges).first(std::min(snapshot.Ranges.size(), kMaximumRanges)))
     {
-        const std::string_view precision = range.Precision == AccessPrecision::Exact
-                                               ? "exact"
-                                               : range.Precision == AccessPrecision::SourceSpan ? "source-span"
-                                                                                               : "address-only";
-        report += std::format("{} | {:#x} | {} | {}/{} | {}/{} | {}\r\n", range.Source, range.Offset,
-                              precision, range.FileRequests, range.FileBytes, range.MemoryRequests,
-                              range.MemoryBytes, range.DurationNs);
+        const std::string_view precision =
+            range.Precision == AccessPrecision::Exact
+                ? "exact"
+                : range.Precision == AccessPrecision::SourceSpan ? "source-span" : "address-only";
+        report += std::format("{} | {:#x} | {} | {}/{} | {}/{} | {}\r\n", range.Source, range.Offset, precision,
+                              range.FileRequests, range.FileBytes, range.MemoryRequests, range.MemoryBytes,
+                              range.DurationNs);
     }
     if (snapshot.Ranges.empty())
     {
