@@ -102,7 +102,7 @@ Root-signature descriptor flags are retained and static descriptor generations a
 
 ## Run-scoped access telemetry provenance — 2026-12-21
 
-**Source:** HelaFaye/OpenEra, PR [#26](https://github.com/HelaFaye/OpenEra/pull/26), immutable source head `f78695cbd3b683765dc5501cc2ca82b79a7911ef` (draft/unmerged at the time of this port). The source implementation is in `src/Kernel/AccessStats.h/.cpp` and `tests/AccessStatsTests.cpp`; integration points are `src/Kernel/StorageShims.cpp`, `src/Kernel/MemoryShims.cpp`, `src/App/RunReport.cpp`, and their CMake/test lists.
+**Source:** HelaFaye/OpenEra, PR [#26](https://github.com/HelaFaye/OpenEra/pull/26), source branch checkpoint `5b7140b8f394e4cc27527777a550f56344e127ca` (draft/unmerged at the time of this port). The source implementation is in `src/Kernel/AccessStats.h/.cpp` and `tests/AccessStatsTests.cpp`; integration points are `src/Kernel/StorageShims.cpp`, `src/Kernel/MemoryShims.cpp`, `src/App/RunReport.cpp`, and their CMake/test lists.
 
 **SixEra destinations:** same native C++ paths plus `docs/ACCESS-TELEMETRY.md` and `docs/HANDOFF-ACCESS-TELEMETRY-2026-12-21.md`.
 
@@ -115,7 +115,7 @@ Root-signature descriptor flags are retained and static descriptor generations a
 
 ## DirectStorage telemetry and future access profiling checkpoint — 2026-12-21
 
-**Generic source:** OpenEra PR [#26](https://github.com/HelaFaye/OpenEra/pull/26), current draft/unmerged source head 1171c569a5c047dacbd3c74555be87212fd00129. SixEra PR [#13](https://github.com/HelaFaye/SixEra/pull/13) current head 99db0b8d53565d5fd2b598a67506aca4b8d06f70. Exact-head CI is queued on OpenEra run [#50891018978](https://github.com/HelaFaye/OpenEra/actions/runs/50891018978) and SixEra run [#50891049608](https://github.com/HelaFaye/SixEra/actions/runs/50891049608). The earlier f78695 checkpoint is superseded; do not use it as current provenance.
+**Generic source:** OpenEra PR [#26](https://github.com/HelaFaye/OpenEra/pull/26), draft/unmerged branch checkpoint `5b7140b8f394e4cc27527777a550f56344e127ca`. SixEra PR [#13](https://github.com/HelaFaye/SixEra/pull/13) is at `9ef707da66ac2f81fdec9b4c7e495fe9ed3122e4`. Exact-head workflows are pending: OpenEra [#50892077383](https://github.com/HelaFaye/OpenEra/actions/runs/50892077383), SixEra [#50892108782](https://github.com/HelaFaye/SixEra/actions/runs/50892108782). Previous branch heads and CI runs are superseded; do not use them as current provenance.
 
 **Current scope:** DirectStorage file-source and explicit memory-source events only; default-off opt-in; 64 KiB exact file-range buckets; exact one-to-one provenance; transformed source spans retain starting offset plus complete extent; unknown remains address-only; mappings invalidate on release/decommit/remap. No arbitrary CPU load/store counts, GPU shader loads, general OS file I/O, repack rewrite, or prefetch.
 
