@@ -49,6 +49,7 @@ struct AccessStatsSnapshot
 class AccessStats
 {
 public:
+    // A scope is thread-affine and must be destroyed on the thread that acquired it.
     class OperationScope
     {
     public:
