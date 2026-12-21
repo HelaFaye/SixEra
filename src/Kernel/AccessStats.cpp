@@ -212,12 +212,15 @@ void AccessStats::RegisterMemoryLocked(uintptr_t base, uint64_t size, std::strin
         return;
     }
     InvalidateMemoryLocked(base, size);
-    m_storage->Origins.insert_or_assign(base, Origin{.Base = base,
-                                            .Size = size,
-                                            .Source = std::string(source),
-                                            .SourceOffset = sourceOffset,
-                                            .SourceBytes = sourceBytes,
-                                            .Exact = exact && size == sourceBytes});
+    Origin origin{
+        .Base = base,
+        .Size = size,
+        .Source = std::string(source),
+        .SourceOffset = sourceOffset,
+        .SourceBytes = sourceBytes,
+        .Exact = exact && size == sourceBytes,
+    };
+    m_storage->Origins.insert_or_assign(base, std::move(origin));
 }
 
 void AccessStats::RegisterFileBackedMemory(const void* base, uint64_t size, std::string_view source,
