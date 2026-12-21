@@ -8,6 +8,7 @@
 #include <fstream>
 #include <mutex>
 #include <stop_token>
+#include <system_error>
 #include <thread>
 #include <utility>
 #include <vector>
