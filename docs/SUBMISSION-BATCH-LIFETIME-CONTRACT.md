@@ -86,18 +86,38 @@ The added synthetic test in CommandRecorderTests.cpp is a narrow model of multi-
 
 ## Integration sequence
 
-1. Engineer 1 resolves PR #5's exact-head clang-tidy failure and restores all four CI gates. Engineer 2 does not edit descriptor implementation files.
-2. Both owners approve the API shape, validation semantics, failure result, queue identity and quarantine lifetime.
-3. Engineer 2 adds queue-coordinator/batch-lifetime abstractions on this branch without touching Engineer 1's descriptor files.
-4. Engineer 1 supplies a stable lease preparation/validation/merge surface on the descriptor branch.
-5. Jointly integrate on a dedicated branch after both exact-head CI results are green. Resolve the shared ConsoleDevice.cpp seam explicitly; do not merge one branch over the other.
-6. Add the acceptance matrix and run MSVC + Core Check/CTest, Clang-CL/CTest, clang-format/clang-tidy and compatibility-doc CI on the exact combined head.
-7. Keep real D3D12 queue/fence integration and GTA VI title compatibility unclaimed until Windows runtime/device tests are performed.
+1. Both owners approve the API shape, validation semantics, failure result, queue identity and quarantine lifetime in writing. The present document remains a proposal, not a signed implementation contract.
+2. Engineer 1 owns descriptor-lease internals, descriptor snapshot validity and write-watch semantics. Engineer 2 owns queue admission, recorder ownership, queue ordering, fence retirement and quarantine. Neither edits the other's implementation files.
+3. Expose a stable queue-facing operation that synchronously prepares a per-list lease at queue admission, before the wrapper returns to the title and before asynchronous preparation starts. It must fail closed and retain the exact admitted snapshot.
+4. Extend the queue retirement owner to retain both recorder segments and the move-only descriptor lease. Merge all per-list leases with the existing strong allocation-failure guarantee; if any list cannot be acquired or merged, reject the entire batch before native execution.
+5. Add an explicit pre-submit validation contract for the same admitted lease. The current `ListBindings::PrepareDescriptorLease()` performs generation checks and two write-watch polls during preparation, but there is no public lease revalidation operation for the asynchronous pre-submit boundary. Do not silently reacquire a newer descriptor version.
+6. Jointly integrate on a dedicated branch after both owners approve the contract. `src/Graphics/ConsoleDevice.cpp` is modified by both PR #5 and PR #10; reconcile the shared file deliberately rather than merging one branch over the other.
+7. Add the acceptance matrix and run MSVC + Core Check/CTest, Clang-CL/CTest, clang-format/clang-tidy and compatibility-doc CI on the exact combined head.
+8. Keep real D3D12 queue/fence integration and GTA VI title compatibility unclaimed until Windows runtime/device tests are performed.
+
+## Current verified implementation and CI state — 2026-12-21
+
+The component PRs are green independently; the combined descriptor-to-queue lifecycle is not implemented:
+
+- **Engineer 1 / descriptor PR #5:** head `561c7ff996442c37143977c787a02530fd010fd6`; exact-head [workflow #50845026937](https://github.com/HelaFaye/SixEra/actions/runs/50845026937) passed all four jobs: MSVC + Core Check, Clang-CL, clang-format/clang-tidy and compatibility docs.
+- **Engineer 2 / Stage 3 queue retirement PR #10:** head `5239df20e002dd7868e19b0c66d9b079f466a401`; exact-head [workflow #50645125869](https://github.com/HelaFaye/SixEra/actions/runs/50645125869) passed all four jobs.
+- **Stage 2B native list recording PR #9:** head `b7f8b5e616c033c28c3beffe456264f5fa420219`; exact-head [workflow #50592155702](https://github.com/HelaFaye/SixEra/actions/runs/50592155702) passed all four jobs.
+- **Stage 2A recorder PR #8:** head `83c28156b19b5fb6c81fe5d10f7b1d6543015f5f`; exact-head [workflow #50573052399](https://github.com/HelaFaye/SixEra/actions/runs/50573052399) passed all four jobs.
+- **Stage 1 scheduler PR #7:** head `c97b3c926ffa138079fb0e2acd55fb67cbc0c73e`; exact-head [workflow #50569614307](https://github.com/HelaFaye/SixEra/actions/runs/50569614307) passed all four jobs.
+
+The exact implementation gap is:
+
+- PR #5 defines `ListBindings::PrepareDescriptorLease()` in `src/Graphics/ConsoleDevice.cpp`. It collects graphics/compute descriptor-table ranges, checks expected generations, polls write-watch before and after `DescriptorHeapTracker::AcquireRanges()`, and returns a move-only `DescriptorSubmissionLease`. The current function is not called by the native queue submission path.
+- The lease API exposes merge, read-only slot snapshots and RAII release. It does not yet expose a dedicated public `ValidateForSubmit()` operation. A pre-submit check must refer to the same admitted lease; reacquiring a replacement lease would change the descriptor snapshot and is not an acceptable substitute.
+- PR #10's `QueueExecuteCommandLists` retirement path retains `CommandRecorder` segments only. It reserves a ticket, executes, marks possible submission, signals an internal fence on that same queue, and commits or quarantines the recorder captures. It does not acquire or retain `DescriptorSubmissionLease`.
+- PR #10 remains based on Stage 2B and does not yet wire PR #7's `SubmissionScheduler` into the native queue adapter. The scheduler is a separate tested primitive.
+- PR #5 and PR #10 both change `src/Graphics/ConsoleDevice.cpp`. This shared-file overlap is a deliberate integration checkpoint, not a merge conflict to resolve by choosing one branch wholesale.
+- Write-watch is page-granular invalidation, not a CPU write-protection barrier. It can invalidate adjacent descriptor slots and cannot prevent an unsynchronized raw CPU write after the last poll. A real Windows write-watch allocation/probe test and an explicit raw-write race contract remain required.
 
 ## Current blockers and non-claims
 
-- PR #5's current exact-head workflow fails clang-tidy in Engineer 1's DescriptorSubmissionLease::Merge: its noexcept function can allocate through vector growth. Engineer 1 owns the repair.
-- PR #7's scheduler remains a tested primitive, not wired into the native queue wrapper.
-- Stage 3 currently retires command-recorder segments only; it has no descriptor lease integration, unified operation coordinator or exact-head CI.
-- No Windows D3D12 runtime test, GPU test, live-title test, GTA VI compatibility result or performance result is claimed.
+- Both owners must approve the contract and the concrete batch owner API before shared queue/descriptor code is combined.
+- The combined batch must own actual descriptor leases plus recorder captures, acquire them synchronously before asynchronous preparation, validate the same lease at pre-submit, and retire it only against each relevant queue's own completion fence.
+- Existing Stage 3 tests model recorder retention and a shared owner across independent queues; they do not exercise the real PR #5 descriptor lease.
+- No Windows D3D12 runtime test, GPU test, live-title test, GTA VI compatibility result, Orange Pi/MI50 qualification or performance result is claimed.
 - This work remains SixEra-only. No OpenEra backport is proposed or authorized; every future proposal must independently satisfy OpenEra's original CONTRIBUTING.md.
