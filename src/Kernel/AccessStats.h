@@ -45,7 +45,7 @@ struct AccessStatsSnapshot
 class AccessStats
 {
 public:
-    explicit AccessStats(bool enabled = true) noexcept
+    explicit AccessStats(bool enabled = true)
         : m_enabled(enabled)
     {
     }
