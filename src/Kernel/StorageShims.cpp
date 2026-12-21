@@ -674,7 +674,8 @@ HANDLE OpenTitleFile(const wchar_t* name)
         if (titlePath)
         {
             const auto relativeUtf8 = titlePath->Relative.generic_u8string();
-            relativeName.assign(reinterpret_cast<const char*>(relativeUtf8.data()), relativeUtf8.size());
+            relativeName.resize(relativeUtf8.size());
+            std::memcpy(relativeName.data(), relativeUtf8.data(), relativeUtf8.size());
         }
         Record(std::format("factory::OpenFile {}", Guid(iid)),
                std::format("{} ({})", relativeName,
