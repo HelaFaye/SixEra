@@ -451,7 +451,7 @@ AccessInvalidationRange MemoryRangeForFree(LPVOID address, SIZE_T size, DWORD fr
         return {.Base = address, .Size = 0};
     }
 
-    const auto allocationBase = information.AllocationBase;
+    auto* const allocationBase = information.AllocationBase;
     auto cursor = std::bit_cast<uintptr_t>(allocationBase);
     MEMORY_BASIC_INFORMATION region{};
     while (VirtualQuery(std::bit_cast<LPCVOID>(cursor), &region, sizeof(region)) != 0 &&
@@ -665,7 +665,7 @@ BOOL WINAPI XMemMapPhysicalPagesScatter(PVOID* addresses, ULONG_PTR count, const
             }
             if (PhysicalMemory::Instance().MapScatter(std::span(addresses, count), std::span(pages, count)))
             {
-                for (const auto address : std::span(addresses, count))
+                for (auto* const address : std::span(addresses, count))
                 {
                     AccessStats::Instance().InvalidateMemory(address, kGranularity);
                 }
