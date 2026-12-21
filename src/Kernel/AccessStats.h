@@ -8,6 +8,7 @@
 #include <mutex>
 #include <string>
 #include <string_view>
+#include <thread>
 #include <vector>
 
 namespace OpenEra::Kernel
@@ -56,19 +57,21 @@ public:
 
         OperationScope(const OperationScope&) = delete;
         OperationScope& operator=(const OperationScope&) = delete;
-        OperationScope(OperationScope&& other) noexcept;
+        OperationScope(OperationScope&&) = delete;
         OperationScope& operator=(OperationScope&&) = delete;
 
         [[nodiscard]] explicit operator bool() const noexcept { return m_owner != nullptr; }
 
     private:
         friend class AccessStats;
-        explicit OperationScope(AccessStats* owner) noexcept
+        explicit OperationScope(AccessStats* owner, std::thread::id thread) noexcept
             : m_owner(owner)
+            , m_thread(thread)
         {
         }
 
         AccessStats* m_owner = nullptr;
+        std::thread::id m_thread{};
     };
 
     explicit AccessStats(bool enabled = true) noexcept
@@ -144,12 +147,14 @@ private:
                               uint64_t sourceBytes, bool exact);
     void InvalidateMemoryLocked(uintptr_t base, uint64_t size) noexcept;
     [[nodiscard]] bool CanRecord(const OperationScope* operation) const noexcept;
-    void EndOperation() noexcept;
+    void EndOperation(std::thread::id thread) noexcept;
 
     std::atomic<bool> m_enabled;
+    std::atomic<bool> m_frozen{true};
     mutable std::mutex m_mutex;
     std::condition_variable m_idle;
     uint64_t m_activeOperations = 0;
+    std::map<std::thread::id, uint64_t> m_activeByThread;
     std::unique_ptr<Storage> m_storage;
     uint64_t m_fileRequests = 0;
     uint64_t m_fileBytes = 0;
