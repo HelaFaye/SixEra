@@ -362,9 +362,9 @@ std::string_view RequestFailure(uint64_t options) noexcept
         {
             if ((request.Options & kMemorySource) != 0)
             {
-                const void* const source = std::bit_cast<const void*>(request.Source);
-                AccessStats::Instance().CopyMemoryOrigin(source, destination.data(), request.SourceSize, *inflated,
-                                                         false);
+                const void* const memorySource = std::bit_cast<const void*>(request.Source);
+                AccessStats::Instance().CopyMemoryOrigin(memorySource, destination.data(), request.SourceSize,
+                                                         *inflated, false);
             }
             else
             {
