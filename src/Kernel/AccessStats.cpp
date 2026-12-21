@@ -1,5 +1,9 @@
 #include "AccessStats.h"
 
+#ifndef OPENERA_ACCESS_PROFILE_PRODUCER_NAME
+#define OPENERA_ACCESS_PROFILE_PRODUCER_NAME "OpenEra"
+#endif
+
 #include <algorithm>
 #include <bit>
 #include <format>
@@ -565,8 +569,10 @@ std::string AccessStats::FormatJsonReport() const
     report += "{\n";
     report += "  \"format\": \"repack.upload/access-profile\",\n";
     report += "  \"format_version\": 1,\n";
-    report += "  \"producer\": {\"name\": \"OpenEra\", \"revision\": null, ";
-    report += "\"instrumentation\": \"directstorage-source-v1\"},\n";
+    report += "  \"producer\": {\"name\": \"";
+    report += OPENERA_ACCESS_PROFILE_PRODUCER_NAME;
+    report += "\", \"revision\": null, \"instrumentation\": ";
+    report += "\"directstorage-source-v1\"},\n";
     report += "  \"run\": {\n";
     report += "    \"started_at\": null,\n";
     report += "    \"ended_at\": null,\n";
