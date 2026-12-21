@@ -4,7 +4,7 @@
 #include <cstdint>
 #include <map>
 #include <mutex>
-#include <optional>
+#include <memory>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -38,6 +38,7 @@ struct AccessStatsSnapshot
     uint64_t MemoryRequests = 0;
     uint64_t MemoryBytes = 0;
     uint64_t UnattributedMemoryRequests = 0;
+    uint64_t DroppedEvents = 0;
     std::vector<AccessRangeSummary> Ranges;
 };
 
@@ -71,6 +72,7 @@ public:
 
     [[nodiscard]] AccessStatsSnapshot Snapshot() const;
     [[nodiscard]] std::string FormatReport() const;
+    [[nodiscard]] std::string FormatJsonReport() const;
 
 private:
     struct Key
@@ -117,11 +119,12 @@ private:
 
     std::atomic<bool> m_enabled;
     mutable std::mutex m_mutex;
-    std::optional<Storage> m_storage;
+    std::unique_ptr<Storage> m_storage;
     uint64_t m_fileRequests = 0;
     uint64_t m_fileBytes = 0;
     uint64_t m_memoryRequests = 0;
     uint64_t m_memoryBytes = 0;
     uint64_t m_unattributedMemoryRequests = 0;
+    std::atomic<uint64_t> m_droppedEvents{0};
 };
 } // namespace OpenEra::Kernel
