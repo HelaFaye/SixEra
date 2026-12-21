@@ -78,3 +78,16 @@ References: [FEX IR](https://github.com/FEX-Emu/FEX/blob/986fd6949b3c46853e5f9ad
 ## PengVIn provenance and adaptation note
 
 The Radicle project rad:z2K8fticzSEZb5PF9YDFk2GHY3V3b (reviewed at revision bd66bedcb0c35edd55cee7e90a3a0a9e207dce47) is GPL-3.0-or-later and targets Linux + AVX2 + AMD RDNA 2/3/4. It is not compatible as a direct renderer/backend for the RK3588 ARM64 + MI50 gfx906 target. The useful patterns for SixEra are optional boundary probes, separate profile recording, fail-closed resource reclamation when observation coverage is incomplete, and explicit host/card residency accounting. No code or assets were copied. A local git clone did not succeed because the iris.radicle.network hostname did not resolve in this environment.
+
+## Latest exact-head parity and validation checkpoint — 2026-12-21
+
+- SixEra PR #13 branch head before this handoff refresh: 2cb4dda783daabbab920f364dc3fab2f6ba32843. Exact-head workflow [#50892640503](https://github.com/HelaFaye/SixEra/actions/runs/50892640503) is queued.
+- OpenEra PR #26 source head: e4b0196b787538d3de67cb2b47d9aa7ba226fb43. Exact-head workflow [#50892534873](https://github.com/HelaFaye/OpenEra/actions/runs/50892534873) is queued.
+- At those exact refs, all 16 telemetry implementation, app/config/report, memory/storage shim, CMake and test files have identical content and identical Git blob SHAs. The source branch is still draft/unmerged; exact-head CI is still required.
+- The one-shot access-stats launch option leaves StartRunReport's original public signature unchanged: ReportScope sets the next-run flag, StartRunReport consumes and clears it atomically, and FinishRunReport turns collection off.
+- SixEra PR #12 PresentX ABI and source-retirement head 3ae3aca029c393c59d7392efae1939abb160bdc2 passed its four exact-head CI gates in [#50890157582](https://github.com/HelaFaye/SixEra/actions/runs/50890157582). It remains draft pending review and runtime scope.
+- PengVIn was reviewed at Radicle revision bd66bedcb0c35edd55cee7e90a3a0a9e207dce47. GPL-3.0-or-later and Linux/AVX2/RDNA2/3/4 assumptions make it reference-only for RK3588 ARM64 + MI50 gfx906. No code or assets were copied. The requested direct clone failed because iris.radicle.network did not resolve in this environment.
+
+## PengVIn architecture note
+
+The canonical Radicle project is [PengVIn](https://radicle.network/nodes/iris.radicle.network/rad%3Az2K8fticzSEZb5PF9YDFk2GHY3V3b), reviewed at revision bd66bedcb0c35edd55cee7e90a3a0a9e207dce47. Its workspace declares GPL-3.0-or-later and its README targets Linux, AVX2 and AMD RDNA 2/3/4. This does not directly map to RK3588 ARM64 plus MI50 gfx906. Transfer only the ideas of opt-in boundary probes, separate profile recording, fail-closed reclamation when writer/free coverage is incomplete, and explicit host/device residency accounting. No source or assets were copied; no local clone/build is claimed because the Radicle host did not resolve in the environment.
