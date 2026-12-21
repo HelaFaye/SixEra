@@ -111,11 +111,10 @@ void DescriptorSubmissionLease::Reset() noexcept
 
 bool DescriptorSubmissionLease::Merge(DescriptorSubmissionLease&& other) noexcept
 {
-    static_assert(std::is_nothrow_move_constructible_v<DescriptorSlotSnapshot>);
-    static_assert(std::is_nothrow_move_assignable_v<DescriptorSlotSnapshot>);
-    static_assert(std::is_nothrow_move_constructible_v<SlotPin>);
-    static_assert(std::is_nothrow_move_assignable_v<SlotPin>);
-    static_assert(std::is_nothrow_swappable_v<SlotPin>);
+    if (this == &other)
+    {
+        return false;
+    }
 
     std::vector<std::shared_ptr<const DescriptorHeapTracker>> combinedHeaps;
     std::vector<DescriptorSlotSnapshot> combinedSlots;
@@ -132,18 +131,15 @@ bool DescriptorSubmissionLease::Merge(DescriptorSubmissionLease&& other) noexcep
             return false;
         }
 
-        // Finish every allocation before moving from either input. Once these
-        // vectors have their final sizes, the element moves below are no-throw.
-        const auto heapOffset = combinedHeaps.size();
-        const auto slotOffset = combinedSlots.size();
-        const auto pinOffset = combinedPins.size();
-        combinedHeaps.resize(heapOffset + other.m_heaps.size());
-        combinedSlots.resize(slotOffset + other.m_slots.size());
-        combinedPins.resize(pinOffset + other.m_pins.size());
+        combinedHeaps.reserve(combinedHeaps.size() + other.m_heaps.size());
+        combinedSlots.reserve(combinedSlots.size() + other.m_slots.size());
+        combinedPins.reserve(combinedPins.size() + other.m_pins.size());
 
-        std::ranges::move(other.m_heaps, combinedHeaps.begin() + heapOffset);
-        std::ranges::move(other.m_slots, combinedSlots.begin() + slotOffset);
-        std::ranges::move(other.m_pins, combinedPins.begin() + pinOffset);
+        // Copy into local storage first: allocation failure must leave both
+        // input leases and their active pin accounting unchanged.
+        combinedHeaps.insert(combinedHeaps.end(), other.m_heaps.begin(), other.m_heaps.end());
+        combinedSlots.insert(combinedSlots.end(), other.m_slots.begin(), other.m_slots.end());
+        combinedPins.insert(combinedPins.end(), other.m_pins.begin(), other.m_pins.end());
 
         const auto lessPin = [](const SlotPin& left, const SlotPin& right) noexcept
         {
@@ -164,15 +160,19 @@ bool DescriptorSubmissionLease::Merge(DescriptorSubmissionLease&& other) noexcep
         return false;
     }
 
+    // All potentially-throwing copies/allocations are complete. Move the
+    // source lease only now, then transfer its logical pins into this lease.
+    DescriptorSubmissionLease source(std::move(other));
     m_heaps.swap(combinedHeaps);
     m_slots.swap(combinedSlots);
     m_pins.swap(combinedPins);
 
-    // The active pins now belong to this lease. Clear the moved-from vectors
-    // without releasing them; allocation failure above leaves both leases intact.
-    other.m_heaps.clear();
-    other.m_slots.clear();
-    other.m_pins.clear();
+    // The combined vectors hold copies of the source's ownership references.
+    // Clear the moved source without Reset(): pin counters represent the
+    // original acquisitions and must be released only by the merged lease.
+    source.m_pins.clear();
+    source.m_slots.clear();
+    source.m_heaps.clear();
     return true;
 }
 
