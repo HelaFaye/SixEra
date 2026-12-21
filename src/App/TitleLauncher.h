@@ -62,6 +62,8 @@ struct LaunchOptions
     bool Splash = false;
     // Show the performance overlay from the start (Shift+F1 toggles it; see PerformanceOverlay.h).
     bool ShowPerformance = false;
+    // Collect DirectStorage file-offset and memory-origin statistics into access.txt.
+    bool CollectAccessStats = false;
 };
 
 struct LaunchResult
