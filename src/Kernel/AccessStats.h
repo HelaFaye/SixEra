@@ -45,7 +45,8 @@ struct AccessStatsSnapshot
 class AccessStats
 {
 public:
-    explicit AccessStats(bool enabled = true)
+    // NOLINT(bugprone-exception-escape): std::map default construction is non-throwing with std::less and std::allocator.
+    explicit AccessStats(bool enabled = true) noexcept
         : m_enabled(enabled)
     {
     }
