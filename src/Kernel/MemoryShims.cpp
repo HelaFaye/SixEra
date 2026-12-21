@@ -429,9 +429,50 @@ LPVOID WINAPI VirtualAllocShim(LPVOID address, SIZE_T size, DWORD allocationType
                              });
 }
 
+namespace
+{
+struct AccessInvalidationRange
+{
+    LPVOID Base = nullptr;
+    SIZE_T Size = 0;
+};
+
+AccessInvalidationRange MemoryRangeForFree(LPVOID address, SIZE_T size, DWORD freeType) noexcept
+{
+    if ((freeType & MEM_RELEASE) == 0)
+    {
+        return {address, size};
+    }
+
+    MEMORY_BASIC_INFORMATION information{};
+    if (address == nullptr || VirtualQuery(address, &information, sizeof(information)) == 0 ||
+        information.AllocationBase == nullptr)
+    {
+        return {address, 0};
+    }
+
+    const LPVOID allocationBase = information.AllocationBase;
+    uintptr_t cursor = std::bit_cast<uintptr_t>(allocationBase);
+    MEMORY_BASIC_INFORMATION region{};
+    while (VirtualQuery(std::bit_cast<LPCVOID>(cursor), &region, sizeof(region)) != 0 &&
+           region.AllocationBase == allocationBase && region.RegionSize != 0)
+    {
+        const uintptr_t regionEnd = std::bit_cast<uintptr_t>(region.BaseAddress) + region.RegionSize;
+        if (regionEnd <= cursor)
+        {
+            break;
+        }
+        cursor = regionEnd;
+    }
+    const uintptr_t base = std::bit_cast<uintptr_t>(allocationBase);
+    return {allocationBase, cursor > base ? static_cast<SIZE_T>(cursor - base) : 0};
+}
+} // namespace
+
 // The trace line's formatting may throw only on a bad format string.
 [[gsl::suppress("f.6")]] BOOL WINAPI VirtualFreeShim(LPVOID address, SIZE_T size, DWORD freeType) noexcept
 {
+    const AccessInvalidationRange invalidation = MemoryRangeForFree(address, size, freeType);
     // Reservations physical pages are mapped into are released as a whole.
     const int physical = GuardShim<int>("VirtualFree", FALSE, FALSE,
                                         [=]
@@ -452,7 +493,7 @@ LPVOID WINAPI VirtualAllocShim(LPVOID address, SIZE_T size, DWORD allocationType
     {
         if (physical != FALSE)
         {
-            AccessStats::Instance().InvalidateMemory(address, 0);
+            AccessStats::Instance().InvalidateMemory(invalidation.Base, invalidation.Size);
         }
         return physical;
     }
@@ -462,7 +503,7 @@ LPVOID WINAPI VirtualAllocShim(LPVOID address, SIZE_T size, DWORD allocationType
     {
         if (reserved != FALSE)
         {
-            AccessStats::Instance().InvalidateMemory(address, (freeType & MEM_RELEASE) != 0 ? 0 : size);
+            AccessStats::Instance().InvalidateMemory(invalidation.Base, invalidation.Size);
         }
         return reserved;
     }
