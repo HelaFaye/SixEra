@@ -266,6 +266,51 @@ TEST_CASE("VirtualAlloc succeeds for large pages and undocumented flags", "[memo
     CHECK(VirtualFree(odd, 0, MEM_RELEASE));
 }
 
+TEST_CASE("VirtualFree zero-size MEM_DECOMMIT invalidates provenance at interior tracked destinations",
+          "[memory][access-stats]")
+{
+    ShimRegistry shims;
+    REQUIRE(OpenEra::Loader::RegisterLoaderShims(shims));
+    const auto resolved = shims.Resolve("kernel32.dll", "VirtualFree");
+    REQUIRE(resolved.has_value());
+    auto* const virtualFree = FromShimProc<VirtualFreeFunction>(resolved->Export->Proc);
+
+    auto& stats = OpenEra::Kernel::AccessStats::Instance();
+    const auto resetStats = [](OpenEra::Kernel::AccessStats* accessStats)
+    {
+        accessStats->SetEnabled(false);
+        accessStats->Reset();
+    };
+    const std::unique_ptr<OpenEra::Kernel::AccessStats, decltype(resetStats)> statsGuard(&stats, resetStats);
+    stats.Reset();
+    stats.SetEnabled(true);
+
+    const auto freeRegion = [](void* base)
+    {
+        if (base != nullptr)
+        {
+            ::VirtualFree(base, 0, MEM_RELEASE);
+        }
+    };
+    std::unique_ptr<void, decltype(freeRegion)> region(
+        ::VirtualAlloc(nullptr, 0x10000, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE), freeRegion);
+    REQUIRE(region != nullptr);
+
+    const void* const interior = static_cast<const unsigned char*>(region.get()) + 0x4000;
+    stats.RegisterFileBackedMemory(interior, 0x2000, "synthetic/fixture.rpf", 0x4000, 0x2000, true);
+    REQUIRE(virtualFree(region.get(), 0, MEM_DECOMMIT) != FALSE);
+
+    // The pointer value remains safe to observe; RecordMemoryRead does not dereference it.
+    stats.RecordMemoryRead(interior, 0x1000, 1);
+    const auto snapshot = stats.Snapshot();
+    CHECK(snapshot.UnattributedMemoryRequests == 1);
+    REQUIRE(snapshot.Ranges.size() == 1);
+    CHECK(snapshot.Ranges.front().Precision == OpenEra::Kernel::AccessPrecision::AddressOnly);
+
+    REQUIRE(virtualFree(region.get(), 0, MEM_RELEASE) != FALSE);
+    std::ignore = region.release();
+}
+
 TEST_CASE("VirtualFree MEM_RELEASE invalidates provenance at interior tracked destinations", "[memory][access-stats]")
 {
     ShimRegistry shims;
