@@ -47,6 +47,9 @@ add_library(OpenEraKernel STATIC
     RuntimeInterfaces.cpp)
 add_library(OpenEra::Kernel ALIAS OpenEraKernel)
 
+target_compile_definitions(OpenEraKernel PRIVATE
+    OPENERA_ACCESS_PROFILE_PRODUCER_NAME=\"SixEra\")
+
 target_link_libraries(OpenEraKernel
     PUBLIC
         OpenEra::Core
