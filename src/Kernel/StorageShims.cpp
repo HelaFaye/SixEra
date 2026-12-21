@@ -239,8 +239,8 @@ std::string_view RequestFailure(uint64_t options) noexcept
 }
 
 // Reads a request's source bytes into `out`.
-[[gsl::suppress("type.1")]] int32_t ReadSource(const Request& request, std::span<std::byte> out,
-                   const AccessStats::OperationScope& operation) noexcept
+[[gsl::suppress("type.1")]] int32_t ReadSource(
+    const Request& request, std::span<std::byte> out, const AccessStats::OperationScope& operation) noexcept
 {
     auto& stats = AccessStats::Instance();
     const bool collectStats = static_cast<bool>(operation);
@@ -253,7 +253,8 @@ std::string_view RequestFailure(uint64_t options) noexcept
         {
             const auto elapsed = std::chrono::steady_clock::now() - started;
             const auto duration = std::chrono::duration_cast<std::chrono::nanoseconds>(elapsed).count();
-            stats.RecordMemoryRead(source, out.size(), static_cast<uint64_t>(std::max<int64_t>(duration, 0)), &operation);
+            stats.RecordMemoryRead(source, out.size(),
+                                   static_cast<uint64_t>(std::max<int64_t>(duration, 0)), &operation);
         }
         return 0;
     }
