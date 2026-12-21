@@ -53,7 +53,7 @@ bool AccessStats::Key::operator<(const Key& other) const noexcept
     return std::tie(Source, Offset, Precision) < std::tie(other.Source, other.Offset, other.Precision);
 }
 
-AccessStats& AccessStats::Instance()
+AccessStats& AccessStats::Instance() noexcept
 {
     static AccessStats stats(false);
     return stats;
