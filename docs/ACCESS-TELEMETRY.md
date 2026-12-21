@@ -16,6 +16,12 @@ Collection is opt-in. Set `diagnostics.access_stats = true` in the user's `opene
 
 The 64 KiB bucket is a reporting and prioritization unit. It does not mean that every byte in the bucket was accessed. Exact file-backed ranges report touched buckets. Approximate `source_span` and `address_only` ranges retain their source or observed memory extent and are not split into invented byte-accurate subranges.
 
+### Bucket-counter interpretation
+
+`file_requests` is counted once in each exact 64 KiB file bucket intersected by a read; summed bucket request counts can exceed the run-level request count, while complete `file_bytes` buckets partition the successful file-source bytes.
+
+For memory-source reads, exact provenance distributes observed bytes across exact source buckets. A `source_span` record represents its full approximate source extent, and `address_only` represents the observed memory extent. The collector folds each 64 KiB bucket contribution for that represented extent into the one full-extent row. Consequently, non-exact `memory_requests`, `memory_bytes`, and `duration_ns` can exceed run-level memory totals for multi-bucket spans. These values are per-bucket aggregates, not unique operation/byte/time totals; use `totals.unattributed_memory_requests` for the run-level unattributed request count.
+
 ## File formats and completeness
 
 `access.txt` is intended for local human inspection. It shows at most 128 ranges, ordered by request count, and states the number shown, total recorded, and omitted. It remains incomplete when more than 128 ranges were recorded.
