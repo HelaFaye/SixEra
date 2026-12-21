@@ -5,6 +5,7 @@
 #include <atomic>
 #include <bit>
 #include <condition_variable>
+#include <chrono>
 #include <cstdint>
 #include <cstring>
 #include <deque>
@@ -25,6 +26,7 @@
 #include <Windows.h>
 
 #include "Core/Inflate.h"
+#include "Kernel/AccessStats.h"
 #include "Kernel/FileRouting.h"
 #include "Kernel/Recording.h"
 #include "Kernel/ShimModule.h"
@@ -79,6 +81,7 @@ struct StandIn
     std::string_view Name;
     std::atomic<uint32_t> References{1};
     HANDLE File = INVALID_HANDLE_VALUE; // A file's handle, open for reading.
+    std::string FilePath; // Title-relative, never a host absolute path.
     // Status arrays: each entry's result, E_PENDING until the requests before it are done.
     std::vector<std::atomic<int32_t>> Statuses;
     // Queues: their requests and the thread running them.
@@ -237,13 +240,29 @@ std::string_view RequestFailure(uint64_t options) noexcept
 // Reads a request's source bytes into `out`.
 [[gsl::suppress("type.1")]] int32_t ReadSource(const Request& request, std::span<std::byte> out) noexcept
 {
+    const auto started = std::chrono::steady_clock::now();
     if ((request.Options & kMemorySource) != 0)
     {
-        std::memcpy(out.data(), std::bit_cast<const void*>(request.Source), out.size());
+        const auto* const source = std::bit_cast<const void*>(request.Source);
+        std::memcpy(out.data(), source, out.size());
+        const auto elapsed = std::chrono::steady_clock::now() - started;
+        const auto duration = std::chrono::duration_cast<std::chrono::nanoseconds>(elapsed).count();
+        AccessStats::Instance().RecordMemoryRead(
+            source, out.size(), static_cast<uint64_t>(std::max<int64_t>(duration, 0)));
         return 0;
     }
     const auto* const file = std::bit_cast<const StandIn*>(request.Source);
     size_t done = 0;
+    const auto record = [&]
+    {
+        if (done != 0)
+        {
+            const auto elapsed = std::chrono::steady_clock::now() - started;
+            const auto duration = std::chrono::duration_cast<std::chrono::nanoseconds>(elapsed).count();
+            AccessStats::Instance().RecordFileRead(
+                file->FilePath, request.Offset, done, static_cast<uint64_t>(std::max<int64_t>(duration, 0)));
+        }
+    };
     while (done < out.size())
     {
         OVERLAPPED at{};
@@ -254,14 +273,17 @@ std::string_view RequestFailure(uint64_t options) noexcept
         DWORD read = 0;
         if (ReadFile(file->File, out.subspan(done).data(), wanted, &read, &at) == FALSE)
         {
+            record();
             return static_cast<int32_t>(HRESULT_FROM_WIN32(GetLastError()));
         }
         if (read == 0)
         {
+            record();
             return static_cast<int32_t>(HRESULT_FROM_WIN32(ERROR_HANDLE_EOF));
         }
         done += read;
     }
+    record();
     return 0;
 }
 
@@ -292,9 +314,28 @@ std::string_view RequestFailure(uint64_t options) noexcept
                                 static_cast<size_t>(request.DestinationSize));
     if ((request.Options & kZlib) == 0)
     {
-        return request.SourceSize > request.DestinationSize
-                   ? kInvalid
-                   : ReadSource(request, destination.first(request.SourceSize));
+        if (request.SourceSize > request.DestinationSize)
+        {
+            return kInvalid;
+        }
+        const auto output = destination.first(request.SourceSize);
+        const int32_t result = ReadSource(request, output);
+        if (result == 0 && !output.empty())
+        {
+            if ((request.Options & kMemorySource) != 0)
+            {
+                AccessStats::Instance().CopyMemoryOrigin(
+                    std::bit_cast<const void*>(request.Source), output.data(), request.SourceSize,
+                    request.SourceSize, true);
+            }
+            else
+            {
+                const auto* const file = std::bit_cast<const StandIn*>(request.Source);
+                AccessStats::Instance().RegisterFileBackedMemory(
+                    output.data(), output.size(), file->FilePath, request.Offset, request.SourceSize, true);
+            }
+        }
+        return result;
     }
     // A stream that ends short of the destination passes: nothing says it has to fill it.
     try
@@ -315,6 +356,21 @@ std::string_view RequestFailure(uint64_t options) noexcept
             return static_cast<int32_t>(0x8007'000D); // ERROR_INVALID_DATA
         }
         std::memcpy(destination.data(), scratch.data(), *inflated);
+        if (*inflated != 0)
+        {
+            if ((request.Options & kMemorySource) != 0)
+            {
+                AccessStats::Instance().CopyMemoryOrigin(
+                    std::bit_cast<const void*>(request.Source), destination.data(), request.SourceSize, *inflated,
+                    false);
+            }
+            else
+            {
+                const auto* const file = std::bit_cast<const StandIn*>(request.Source);
+                AccessStats::Instance().RegisterFileBackedMemory(
+                    destination.data(), *inflated, file->FilePath, request.Offset, request.SourceSize, false);
+            }
+        }
         return 0;
     }
     catch (...)
@@ -604,10 +660,13 @@ HANDLE OpenTitleFile(const wchar_t* name)
     try
     {
         const auto* const name = std::bit_cast<const wchar_t*>(path);
+        const auto titlePath = FileRouting::InTitle(name);
         auto* const file = OpenTitleFile(name);
         const DWORD error = GetLastError();
+        const std::string relativeName =
+            titlePath ? titlePath->Relative.generic_string() : std::string("<outside-title>");
         Record(std::format("factory::OpenFile {}", Guid(iid)),
-               std::format("{} ({})", std::filesystem::path(name).string(),
+               std::format("{} ({})", relativeName,
                            file == INVALID_HANDLE_VALUE ? std::format("error {}", error) : "opened"));
         if (file == INVALID_HANDLE_VALUE)
         {
@@ -616,6 +675,7 @@ HANDLE OpenTitleFile(const wchar_t* name)
         }
         StandIn* const object = NewStandIn(kFileMethods, "file");
         object->File = file;
+        object->FilePath = relativeName;
         *std::bit_cast<StandIn**>(out) = object;
         return kOk;
     }
