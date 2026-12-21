@@ -214,6 +214,8 @@ TEST_CASE("The launcher's settings are a valid schema", "[config]")
     }
     // Every default survives a round trip through its own formatting.
     Config config(schema);
+    CHECK_FALSE(config.GetBool(OpenEra::App::Setting::kAccessStats));
+    CHECK(config.SourceOf(OpenEra::App::Setting::kAccessStats) == "default");
     for (const auto& setting : schema)
     {
         INFO(setting.Key);
