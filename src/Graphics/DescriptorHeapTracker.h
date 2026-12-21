@@ -62,6 +62,9 @@ public:
     [[nodiscard]] size_t SlotCount() const noexcept { return m_slots.size(); }
     [[nodiscard]] std::span<const DescriptorSlotSnapshot> Slots() const noexcept { return m_slots; }
 
+    // Revalidates the exact admitted slot generations and live heap pins before native submission.
+    [[nodiscard]] bool ValidateForSubmit() const noexcept;
+
     // Combines leases for a batch. On allocation failure neither input is consumed.
     [[nodiscard]] bool Merge(DescriptorSubmissionLease&& other) noexcept;
 
@@ -71,10 +74,11 @@ private:
     {
         std::shared_ptr<DescriptorHeapTracker> Heap;
         uint32_t Slot = 0;
+        uint64_t Generation = 0;
     };
 
     void Reset() noexcept;
-    std::vector<std::shared_ptr<const DescriptorHeapTracker>> m_heaps;
+    std::vector<std::shared_ptr<DescriptorHeapTracker>> m_heaps;
     std::vector<DescriptorSlotSnapshot> m_slots;
     std::vector<SlotPin> m_pins;
 };
