@@ -21,6 +21,7 @@ struct AccessRangeSummary
 {
     std::string Source;
     uint64_t Offset = 0;
+    uint64_t ExtentBytes = 0;
     AccessPrecision Precision = AccessPrecision::Exact;
     uint64_t FileRequests = 0;
     uint64_t MemoryRequests = 0;
@@ -75,6 +76,7 @@ private:
 
     struct Bucket
     {
+        uint64_t ExtentBytes = 0;
         uint64_t FileRequests = 0;
         uint64_t MemoryRequests = 0;
         uint64_t FileBytes = 0;
