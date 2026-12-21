@@ -4,7 +4,7 @@ Each opted-in SixEra run writes two local files in its report folder: human-read
 
 ## Enable collection
 
-Collection is opt-in. Set `diagnostics.access_stats = true` in the user's `openera.toml` or the title-specific `openera.toml`. It defaults to `false`. The existing `openera config` command shows the effective value and which configuration layer supplied it. When disabled, the DirectStorage read path performs only an enable-state check: it does not sample the clock, take the telemetry mutex, update counters, or touch provenance maps. When enabled, statistics are reset at run start and disabled again after the run report is finalized.
+Collection is opt-in. Set `diagnostics.access_stats = true` in the user's `openera.toml` or the title-specific `openera.toml`. It defaults to `false`. The existing `openera config` command shows the effective value and which configuration layer supplied it. When disabled, the DirectStorage read path performs only an enable-state check: it does not sample the clock, take the telemetry mutex, update counters, or touch provenance maps. When enabled, statistics are reset at run start. At finish, the collector is disabled under its recording mutex before either access report is written; this waits for in-flight event recording and prevents later worker events from changing the final snapshot. The report retains the per-run opt-in flag, so access.txt and access.json are still written after collection has stopped.
 
 ## Current coverage
 
@@ -45,3 +45,8 @@ Keep separate profiles per title build, workload/scene, storage medium, and cold
 No file contents are captured. Paths, offsets, names, access frequencies and timings can still reveal proprietary asset structure. JSON redacts process addresses but is not automatically safe to share.
 
 Keep real title reports, traces and profile files outside the repository and local to the user's title-data directory. Do not commit them, attach them to issues/PRs, upload them to public CI or include them in public file-sharing uploads. CI uses only synthetic paths, addresses and counters.
+
+
+## Final snapshot semantics
+
+At report finish, SixEra disables access collection before generating the final access reports. The disable operation takes the same mutex used by recorder calls, so it drains a recorder already in flight; later calls re-check the disabled state and return without changing counters or provenance. A separate per-run report flag preserves the request to emit the final files after the collector is disabled. Tests assert that late post-finish file-read events do not change either report.
