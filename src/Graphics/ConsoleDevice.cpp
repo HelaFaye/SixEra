@@ -7331,6 +7331,19 @@ void ObserveDescriptorWriteWatch(const void* base, uint64_t size, void* const* p
     }
 }
 
+bool ValidateDescriptorSubmissionLease(const DescriptorSubmissionLease& lease) noexcept
+{
+    for (const auto& heap : lease.Heaps())
+    {
+        if (!DescriptorRanges::Instance().PollWriteWatch(heap))
+        {
+            Record("queue::ExecuteCommandLists", "descriptor write-watch validation failed before native submission");
+            return false;
+        }
+    }
+    return lease.ValidateForSubmit();
+}
+
 uint64_t PresentedFrames() noexcept
 {
     return Presented().load();
