@@ -111,3 +111,16 @@ Root-signature descriptor flags are retained and static descriptor generations a
 **Semantic adaptation:** SixEra retains the source module's 64 KiB aggregation, source path/offset counters, exact one-to-one provenance, approximate transformed source spans, and address-only unknowns. SixEra run reports use the inherited report-directory mechanism. The feature is measurement-only: it does not yet implement repacking, prefetch, automatic layout changes, or general CPU/GPU load sampling.
 
 **Validation:** synthetic unit and report tests are included. CI and formatting results are pending exact-head runs. No real title run, storage-medium comparison or performance claim is made.
+
+
+## DirectStorage telemetry and future access profiling checkpoint — 2026-12-21
+
+**Generic source:** OpenEra PR [#26](https://github.com/HelaFaye/OpenEra/pull/26), current draft/unmerged source head 1171c569a5c047dacbd3c74555be87212fd00129. SixEra PR [#13](https://github.com/HelaFaye/SixEra/pull/13) current head 99db0b8d53565d5fd2b598a67506aca4b8d06f70. Exact-head CI is queued on OpenEra run [#50891018978](https://github.com/HelaFaye/OpenEra/actions/runs/50891018978) and SixEra run [#50891049608](https://github.com/HelaFaye/SixEra/actions/runs/50891049608). The earlier f78695 checkpoint is superseded; do not use it as current provenance.
+
+**Current scope:** DirectStorage file-source and explicit memory-source events only; default-off opt-in; 64 KiB exact file-range buckets; exact one-to-one provenance; transformed source spans retain starting offset plus complete extent; unknown remains address-only; mappings invalidate on release/decommit/remap. No arbitrary CPU load/store counts, GPU shader loads, general OS file I/O, repack rewrite, or prefetch.
+
+**Second-stage decision:** keep CPU consumption profiling in a separate FEX workstream. FEX's IR distinguishes guest LoadMem/StoreMem operations from context-state loads/stores and provides an IR Pass/PassManager seam. A dedicated SixEra FEX patch can test sampled guest PC/address/width/read-write instrumentation with per-thread bounded buffers; all guest-memory op variants (scalar, pair, TSO, masked and gather/vector) must be included. Start sampled, opt-in, and disclose sample probability and overhead. FEX references: [IR documentation](https://github.com/FEX-Emu/FEX/blob/986fd6949b3c46853e5f9ad18836029a9ea87580/FEXCore/docs/IR.md) and [PassManager](https://github.com/FEX-Emu/FEX/blob/5d3bcec8bc6427eaddf47a28dc9ee1bbff771789/FEXCore/Source/Interface/IR/PassManager.cpp).
+
+**GPU decision:** descriptors, resource barriers and queue fences demonstrate resource binding/use ordering, not actual shader reads. Actual GPU profiling needs shader-side instrumentation and bounded fence-safe counter readback. Start with one selected storage-buffer path; texture offsets need a proven tiled-layout mapping. Keep GPU events distinct from CPU and DirectStorage events.
+
+**No false precision:** only join CPU/GPU events to source file ranges when address coverage is fully inside a tracked origin. Preserve exact/source-span/address-only. Sampled values are not exact counts. Do not automatically alter repack layouts or enable prefetch from unqualified data.
