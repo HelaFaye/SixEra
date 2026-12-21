@@ -91,6 +91,22 @@ TEST_CASE("Releasing or replacing a memory range prevents stale file attribution
     CHECK(snapshot.Ranges.at(0).Precision == AccessPrecision::AddressOnly);
 }
 
+TEST_CASE("Invalidating an allocation removes provenance for interior DirectStorage destinations",
+          "[kernel][access-stats]")
+{
+    AccessStats stats;
+    constexpr uintptr_t kAllocation = 0x600000;
+    const void* const destination = std::bit_cast<const void*>(kAllocation + 0x4000);
+    stats.RegisterFileBackedMemory(destination, 0x2000, "data/asset.rpf", 0x20000, 0x2000, true);
+    stats.InvalidateMemory(std::bit_cast<const void*>(kAllocation), 0x10000);
+    stats.RecordMemoryRead(destination, 0x1000, 10);
+
+    const auto snapshot = stats.Snapshot();
+    CHECK(snapshot.UnattributedMemoryRequests == 1);
+    REQUIRE(snapshot.Ranges.size() == 1);
+    CHECK(snapshot.Ranges.front().Precision == AccessPrecision::AddressOnly);
+}
+
 TEST_CASE("Access reports state their coverage and distinguish precise from approximate attribution",
           "[kernel][access-stats]")
 {
