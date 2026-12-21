@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cstddef>
 #include <cstdint>
 
 namespace OpenEra::Kernel
@@ -90,6 +91,8 @@ struct VirtualAllocFlags
 
 // Console graphics memory, which the GPU addresses at the same addresses as the CPU. Graphics
 // provides it; until then graphics allocations are plain memory.
+using WriteWatchObserver = void (*)(const void*, uint64_t, void* const*, uint64_t, uint64_t) noexcept;
+
 struct GraphicsMemory
 {
     // Committed, zero-filled memory at `address` (or anywhere if null), aligned to `alignment` and
@@ -100,6 +103,8 @@ struct GraphicsMemory
     bool (*Free)(void* address, uint64_t size, uint32_t freeType, int& result) noexcept = nullptr;
     // True if `address` is in graphics memory, which stays committed: what was decommitted is cleared.
     bool (*Commit)(void* address, uint64_t size) noexcept = nullptr;
+    // Reports dirty OS pages before XMem write-watch queries or resets return.
+    WriteWatchObserver ObserveWriteWatch = nullptr;
 };
 
 void SetGraphicsMemory(GraphicsMemory memory) noexcept;

@@ -1,6 +1,6 @@
 # SixEra porting progress
 
-Last updated: 2026-12-19 (descriptor runtime review and handoff revision)
+Last updated: 2026-12-20 (Stage 2A command recorder)
 
 ## Mission and architecture
 
@@ -238,6 +238,56 @@ Outstanding: public root-signature deserialization and descriptor-table range/fl
 - Remaining: enforce `DATA_VOLATILE` / `DATA_STATIC_WHILE_SET_AT_EXECUTE` / `DATA_STATIC` promises for the referenced resource data; populate/version actual opaque mirror descriptors; detect direct title-memory writes that bypass API hooks; connect the prepared lease to the queue pre-submit boundary; associate queue/fence completion markers; retire after all relevant queues complete; quarantine after failed signaling/device removal.
 - No queue/fence code has been changed by PR #5. No GPU/live-title test, GTA VI compatibility, complete VIctory parity or performance result is claimed.
 
+
+## Engineer 2 — bounded scheduler Stage 1 staged on fresh integration branch (2026-12-19)
+
+- Draft [PR #7](https://github.com/HelaFaye/SixEra/pull/7) is on `feat/async-submit-stage1-integration-20261219`, created from integration head `cca8c81ebcbc89c31fb208a6bd1113273241bbbd`. The integration branch subsequently advanced by one docs-only commit to `1c4bb5c9bc3d035dd047fadbdfee55e3caa66f72`; GitHub currently reports PR #7 mergeable.
+- The previous Engineer 2 [PR #4](https://github.com/HelaFaye/SixEra/pull/4), branch `feat/async-command-submit-20261219`, remains open/draft and untouched. It is dirty/diverged from the newer integration head; no reset, rebase, force update or overwrite was performed. PR #7 carries only the reviewed scheduler source, tests, CMake registration and design document onto a fresh base.
+- Added `src/Graphics/SubmissionScheduler.h/.cpp`, `tests/SubmissionSchedulerTests.cpp`, and CMake registration. The scheduler provides a fixed preparation worker pool, bounded outstanding-batch and retained-byte admission, monotonic per-instance sequence numbers, one ordered submitter, injected `BeforeSubmit` callback, failure/cancel dispositions and joined Drain/CancelPending shutdown.
+- Tests now cover out-of-order preparation with FIFO submit, count/byte backpressure, active and queued cancellation, prepared-but-blocked cancellation, preparation failure, pre-submit failure, empty drain, idempotent shutdown and full drain.
+- The scheduler instance is intended to be per native D3D12 queue. Every operation that shares that queue must use the same sequence: Execute, Wait, Signal and queue-local Present. Independent queue operations still require explicit D3D12 fence dependencies.
+- `Wait()` reports CPU callback disposition only; it is not GPU completion. The current primitive has no native queue adapter, no list-call recorder/replayer, no descriptor lease invocation, and no fence-retirement owner. It is Stage 1, not a complete async GPU path. An adapter that may have enqueued work must quarantine resources on uncertain signal/device failure rather than throw into the pre-enqueue cancellation path.
+- No `ConsoleDevice.cpp`, queue/fence wrappers, or Engineer 1 descriptor implementation files were changed. The `BeforeSubmit` callback remains an interface seam only.
+- Exact-head C++ CI for PR #7 is pending; no compile/test/format result is claimed until its workflow completes. The older PR #4's pre-fix run #50545144978 is not evidence for this fresh head.
+
+### Alternate pinned-source CI — latest configuration result
+
+The private-source Rust checks are staged in [PR #6](https://github.com/HelaFaye/SixEra/pull/6) via `.github/workflows/victory-source-validation.yml` on the public SixEra repository. The workflow resolves the exact `vendor/VIctory` gitlink and uses a Windows runner. The first workflow run [#50557904510](https://github.com/HelaFaye/SixEra/actions/runs/50557904510) and subsequent run [#50558014440](https://github.com/HelaFaye/SixEra/actions/runs/50558014440) fail at the credential preflight because the SixEra Actions secret `VICTORY_SOURCE_READ_TOKEN` is not configured/available. The source checkout and Rust gates are skipped; no source test result exists. The one-time secret must be restricted to the private `HelaFaye/Belobug-HUD-Audit-Handoff` repository with Contents: Read. Belobug PR #9 remains draft, and its zero-step failures remain undiagnosed independently.
+
+
+## Engineer 2 Stage 1 CI checkpoint — 2026-12-20
+
+- Active draft: [PR #7](https://github.com/HelaFaye/SixEra/pull/7), branch `feat/async-submit-stage1-integration-20261219`, exact head `b163450e45eed4c510dcb761994185adc3a992de`. It is based directly on current integration tip `1c4bb5c9bc3d035dd047fadbdfee55e3caa66f72`; GitHub reports it mergeable with zero base commits missing.
+- Formatter findings from the initial run were resolved using the repository's exact Windows clang-format 22.1 tool. Formatting commit `db29ac667f43b0c7b0281f84b9824632fe03495e` changes only `SubmissionScheduler.h`, `SubmissionScheduler.cpp` and `SubmissionSchedulerTests.cpp`.
+- The temporary formatter automation was removed immediately afterward; `.github/workflows/ci.yml` was restored byte-for-byte from the current integration branch, including the normal read-only job permissions. No generated formatter artifact or helper step remains in the final PR.
+- Exact-head run [#50558964771](https://github.com/HelaFaye/SixEra/actions/runs/50558964771) on `b163450...`: Compatibility docs passed; clang-format passed; clang-tidy still running; MSVC + Core Check and Clang-CL builds still running; tests had not yet started at this checkpoint. Do not call Stage 1 CI green until all four jobs pass on one final exact head.
+- Run #50558872782 on the intermediate temporary-workflow head was cancelled when the workflow was restored. It provided no completed compiler/test verdict. The formatter push itself used `GITHUB_TOKEN` and GitHub reported its run as `action_required`; a normal branch update restored the workflow and triggered #50558964771.
+- This remains an isolated scheduler primitive. No `ConsoleDevice.cpp` adapter, thin list recorder/replay, queue Execute/Wait/Signal/Present sequencing, D3D12 fence retirement or descriptor lease integration is implemented.
+
+
+## Latest Engineer 2 and pinned-source validation checkpoint — 2026-12-20
+
+This checkpoint supersedes the earlier pending-CI and missing-credential notes in this file.
+
+### Engineer 2 scheduler — SixEra PR #7
+
+- Active draft: [PR #7](https://github.com/HelaFaye/SixEra/pull/7), branch `feat/async-submit-stage1-integration-20261219`, code head before this docs update: `4df677ffddcb3c90c344288806a4e2877f2ff6aa`.
+- The cancellation race test was made deterministic using the scheduler's count-limit backpressure; the previously failing Clang-CL cancellation test then passed.
+- Subsequent cleanup resolved clang-tidy findings, replaced indexed access to ready slots with range iteration for Core Check, contained submitter wait exceptions, and applied the Windows clang-format 22.1.8 output.
+- Exact-head run [#50563789599](https://github.com/HelaFaye/SixEra/actions/runs/50563789599) on prior head `5cefefd5f96e8d015e6510c411bca54680ab9b99`: clang-format passed; clang-tidy passed; compatibility docs passed; Clang-CL build and full test suite passed. MSVC + Core Check failed only on C26455 for the default constructor's PImpl allocation.
+- Commit `4df677ffddcb3c90c344288806a4e2877f2ff6aa` adds a one-line, documented suppression for C26455 so allocation failure can still propagate. No exact-head Actions run is visible for this head yet. Keep PR #7 draft and do not claim the MSVC gate fixed until the new head passes.
+
+The current implementation is still an isolated scheduler primitive. There is no title command recorder/replayer, native D3D12 queue adapter, Execute/Wait/Signal/Present sequencing, GPU fence retirement, descriptor lease invocation or device-removal quarantine. `Wait()` reports CPU callback disposition only. Do not infer GPU completion, runtime integration, GTA VI compatibility or performance from host CI.
+
+### Pinned VIctory source validation — SixEra PR #6
+
+- The fine-grained `VICTORY_SOURCE_READ_TOKEN` secret is present in SixEra Actions and has been validated by a successful private checkout; no secret value is recorded here.
+- Source validation run [#50562587524](https://github.com/HelaFaye/SixEra/actions/runs/50562587524), workflow head `b1244706c5b890e7d4b18781540f0ff335c44c7b`, checked out the exact `vendor/VIctory` pin `8f27949d74de1da2caf8aa597fdcd328b85ea906`.
+- Both Clippy configurations and both workspace test suites passed. `cargo fmt --check` failed with formatting differences distributed across the workspace; the aggregate gate correctly remains failed.
+- No broad formatter-only source rewrite was made and the submodule pin remains unchanged. PR #9 in the private source repository is a separate documentation handoff and is not being used to hide or rewrite the source-validation result.
+
+Keep both SixEra PRs draft until their respective exact-head gates are green. Preserve the source pin and keep VIctory formatting remediation separate from the native C++ scheduler changes.
+
 <!-- descriptor-write-watch-checkpoint:32bf77c5fd64b5e2f551f525527d33463c9f06dd -->
 ## Descriptor write-watch checkpoint — 32bf77c5fd64b5e2f551f525527d33463c9f06dd
 
@@ -254,3 +304,104 @@ Exact-head [workflow #50563798306](https://github.com/HelaFaye/SixEra/actions/ru
 The next exact source head is [`2768f62cd263d9ca481f3dbfe220510fd1a774c9`](https://github.com/HelaFaye/SixEra/commit/2768f62cd263d9ca481f3dbfe220510fd1a774c9), draft PR #5. It converts `DeviceCopyDescriptors` range arrays to validated spans, preserves the null-size-array meaning of one descriptor per range, and uses checked brace initialization for vector reserve sizes. The lease/copy regression test now distinguishes an ordinary rejected copy (which must leave the pinned heap usable) from a write-watch invalidation reported against a pinned slot (which intentionally poisons the heap and is covered separately).
 
 Exact-head [workflow #50564569532](https://github.com/HelaFaye/SixEra/actions/runs/50564569532) is active: MSVC + Core Check=running; Clang-CL=running; clang-format/clang-tidy=running; Compatibility docs=queued. No result on this head is yet green. PR #5 remains draft; queue/fence attachment and descriptor-byte mirror population remain open.
+
+
+## Engineer 2 — current Stage 1 scheduler status (2026-12-20)
+
+This is the authoritative scheduler checkpoint. Earlier Engineer 2 entries below this point in the file are historical snapshots and should not be used as the current branch or CI status.
+
+- Active review: [SixEra PR #7](https://github.com/HelaFaye/SixEra/pull/7), branch `feat/async-submit-stage1-integration-20261219`, current head `206692a93bd2a41f0c715a0085be5eb9e6813b38`.
+- The head is a normal two-parent merge-forward commit. Parent 1 is scheduler implementation head `7362ac70ddaed172c905c67c52c5a4f298cd6018`; parent 2 is integration tip `18526081d4600b3cce4c10b0a47a6e5fccb02d6a`. The PR base is also `18526081d4600b3cce4c10b0a47a6e5fccb02d6a`. GitHub comparison reports 33 commits ahead, zero behind, and the integration tip itself as merge base.
+- GitHub currently reports PR #7 open, draft and mergeable. No PR merge has been performed.
+- Exact-head Actions run [#50568516149](https://github.com/HelaFaye/SixEra/actions/runs/50568516149) completed successfully on `206692a93bd2a41f0c715a0085be5eb9e6813b38`. All four jobs passed: MSVC + Core Check build/tests; Clang-CL build/tests; compatibility documentation; clang-format/clang-tidy.
+- Stage 1 source consists of `src/Graphics/SubmissionScheduler.h/.cpp`, `tests/SubmissionSchedulerTests.cpp`, and CMake registration. It provides fixed preparation workers, bounded outstanding-batch and retained-byte admission, monotonic per-instance sequence numbers, FIFO submission despite out-of-order preparation, a `BeforeSubmit` seam, explicit failure/cancellation dispositions, and Drain/CancelPending shutdown. Tests cover ordering, count/byte backpressure, cancellation races, preparation/pre-submit failure and shutdown.
+- This remains an isolated host-testable primitive. It does not record/replay title command-list methods, modify `ConsoleDevice.cpp`, serialize native D3D12 Execute/Wait/Signal/Present, invoke `ListBindings::PrepareDescriptorLease()`, retain resources through GPU fence completion, retire leases, or quarantine uncertain work after signal/device failure. `Wait()` reports CPU callback disposition only, not GPU completion. No GTA VI compatibility, hardware, runtime or performance claim is made.
+- Next planned step is Stage 2: define owned per-list operation records and call-time copies of pointer-backed arguments, then replay onto runtime-owned host command lists with deterministic synthetic tests. Stage 3 remains the native per-queue Execute/Wait/Signal/Present coordinator and fence/resource-retirement path; descriptor lease injection remains coordinated with Engineer 1. Keep these as separate gates and do not widen this PR's Stage 1 claim.
+
+## Engineer 2 — Stage 2A bounded per-list recorder (2026-12-20)
+
+- Work branch: `feat/command-recording-stage2-20261220`, based on Stage 1 PR #7 exact green documentation head `c97b3c926ffa138079fb0e2acd55fb67cbc0c73e`. Current implementation commit before this status update: `5fc3a6836009382ca121b86eaa5ee94a7c40a3da`.
+- Added `CommandRecordingBudget` and `CommandRecorder` in `src/Graphics/CommandRecorder.h/.cpp`. The budget is shared across recorders, uses an atomic reservation limit, and remains charged for the lifetime of each recorder. Each recorder accepts move-only command callables, seals once, and replays in original order.
+- A command node's storage size is charged automatically. Call sites must supply `additionalOwnedBytes` for dynamic capture allocations (for example, vector capacity in bytes). Captures must own call-time copies of pointer-backed arrays/structures and retain COM references through `ComPtr` or equivalent owners. Budget exhaustion or allocation failure moves the stream to a failed state; a partial stream cannot be sealed or replayed.
+- Added synthetic tests for FIFO replay, call-time array-copy behavior, shared-budget exhaustion/release, captured-object lifetime, fail-closed behavior, and empty streams. The design is recorded in `docs/COMMAND-RECORDING-DESIGN.md`.
+- Stage 2A is a recorder primitive only. It is not attached to `ListStandIn`/ `ListCommands`, does not change a `ConsoleDevice.cpp` shim, does not replay D3D12 commands, and is not connected to `SubmissionScheduler`. Do not describe it as native asynchronous recording.
+- Next Stage 2B: attach a recorder to each list with a queue-shared budget, map the command-list vtable methods to owned captures and replay, and preserve all current bookkeeping. Do not defer only a subset of methods while others execute immediately, because that would reorder commands. Stage 2B must explicitly handle allocator association and reset constraints; Stage 3 will connect replay preparation to queue scheduling and fence retirement.
+
+
+## Engineer 2 — provisional Stage 3 queue capture-retirement branch (2026-12-20)
+
+This checkpoint supersedes the earlier plan that described Stage 3 queue/fence retirement as not yet started. It does **not** mark the stage complete.
+
+- Separate child branch: `feat/queue-fence-retirement-stage3-20261220`, created from Stage 2B PR #9's exact-green head `b7f8b5e616c033c28c3beffe456264f5fa420219`. Current branch head at this update: `137aa3e175e0596a9701c255de94fee0eb900103`.
+- PR #9 remains the Stage 2B review: current head `b7f8b5e616c033c28c3beffe456264f5fa420219`, exact-head workflow [#50592155702](https://github.com/HelaFaye/SixEra/actions/runs/50592155702) passed all four jobs (MSVC + Core Check/CTest, Clang-CL/CTest, clang-format/clang-tidy, compatibility docs). PR #9 remains draft and is not merged.
+- PR #5 remains Engineer 1's separate descriptor branch. The two temporary Engineer 2 edits to `DescriptorHeapTracker.cpp` were reverted at PR #5 head `836f9ff0b753a1b6da1a8cdd5d619392fcdb6448`; the file was restored to its pre-edit contents. Earlier lint result [#50592069086](https://github.com/HelaFaye/SixEra/actions/runs/50592069086) targeted superseded head `954b8530c7ae7034100a45834cc6b51708ea7a7d` and is not validation of the restored head. Current exact-head workflow [#50593040412](https://github.com/HelaFaye/SixEra/actions/runs/50593040412) is running: compatibility docs passed; compiler/test and format/tidy jobs remain in progress. Engineer 2 will not modify descriptor implementation files further.
+- Stage 3 adds `CommandRecordingRetirement`: reserve the retirement entry before queue submission; after `ExecuteCommandLists`, mark the ticket submitted immediately; signal an internal fence on the same queue; retain the submitted `CommandRecorder` segments until that fence completes. An abandoned pre-submit ticket may release its captures; an abandoned post-submit ticket is quarantined. Failed internal signaling, the D3D12 device-removed sentinel, and queue teardown with incomplete entries fail closed.
+- The list wrapper now distinguishes successful native `Reset` from GPU completion: `ResetAfterNativeReset()` starts the next CPU recording epoch, while the queue ticket independently retains copies of previously submitted segments.
+- Synthetic tests cover capture survival across list reset, retirement only after the matching fence value, safe pre-submit cancellation, quarantine after possible submission, and device-removal quarantine.
+
+**Ownership and integration limits**
+- This increment retains only command-recorder segments. It does **not** prepare, merge, retain or retire Engineer 1's `DescriptorSubmissionLease` from PR #5.
+- It is not wired through PR #7's `SubmissionScheduler`; the native wrapper still submits synchronously. Queue-local Present ordering, cross-queue dependencies and a unified resource/descriptor retirement record are not yet implemented.
+- Engineer 1 continues to own descriptor heap/table validation, snapshot/version semantics and the opaque move-only descriptor lease. Engineer 2 owns the queue submission boundary, queue-local fence marker, retirement and quarantine. Do not merge PR #5's `ConsoleDevice.cpp` changes with this branch until the two sides agree on a common batch lease type, failure contract and all-queue completion model. The branches currently modify the same source file independently.
+- Stage 3 remains on its own SixEra branch, has no PR yet, and has no exact-head CI run. The tests are authored but not executed in CI. Do not claim native D3D12 integration, GPU lifetime qualification, performance, title compatibility or completion of Stage 3.
+- No OpenEra file or branch was changed. This implementation remains SixEra-only pending a separate file-level review against OpenEra's original clean-room policy. Its current dependency on the VIctory-derived Stage 2 recorder is not a blanket backport authorization.
+
+
+## Engineer 1 / Engineer 2 submission-batch contract proposal — 2026-12-20
+
+- Added [SUBMISSION-BATCH-LIFETIME-CONTRACT.md](SUBMISSION-BATCH-LIFETIME-CONTRACT.md), a proposed shared API boundary and acceptance matrix. It is a proposal only; neither owner has approved the concrete interface yet.
+- The proposal makes descriptor-lease acquisition synchronous at queue admission, before asynchronous scheduler preparation; requires pre-submit revalidation of that same snapshot rather than silent reacquisition; and defines all-lists-or-none batch admission.
+- It distinguishes queue-local fence domains, independent retention when a descriptor/resource version is used by multiple queues, the post-Execute uncertainty boundary, and quarantine ownership that survives queue teardown. Execute/Wait/Signal/Present must share one per-queue ordering domain.
+- Added a synthetic two-queue regression in tests/CommandRecorderTests.cpp: two independent retirement managers retain the same modeled descriptor-snapshot owner; completion on queue A does not release queue B's reference; queue B retires only at its own fence value. This models shared-owner lifetime, **not** actual PR #5 lease integration.
+- Exact Stage 3 branch head after these additions: 793ad46436601ec2680504d20335e04bdc64e4f2 (test commit; proposal doc is its parent 71580e5162976db1422495cfd927b4142052e539). No exact-head CI run exists yet.
+- Rechecked PR #5 exact-head workflow [#50593040412](https://github.com/HelaFaye/SixEra/actions/runs/50593040412): MSVC + Core Check/CTest, Clang-CL/CTest and compatibility docs passed; clang-format passed but clang-tidy failed `bugprone-exception-escape` in Engineer 1's `DescriptorSubmissionLease::Merge(DescriptorSubmissionLease&&)`. The `noexcept` function can allocate while growing its vector. Engineer 1 owns this repair; Engineer 2 did not modify descriptor implementation files.
+- PR #7's exact-head workflow [#50569614307](https://github.com/HelaFaye/SixEra/actions/runs/50569614307) passed all four jobs. PR #8 and #9 remain green at their recorded exact heads. These are component-level CI results, not evidence of a unified queue/descriptor runtime.
+- No change to `ConsoleDevice.cpp` was made in this step. No Windows D3D12 runtime test, GPU test, GTA VI compatibility result, performance result or OpenEra backport is claimed.
+
+
+## Descriptor/queue parallel CI and integration checkpoint — 2026-12-21
+
+Exact-head component CI is now green on the current review heads:
+
+| Stage | PR | Head | Exact-head CI | Result |
+|---|---:|---|---|---|
+| Bounded scheduler | #7 | `c97b3c9` | [#50569614307](https://github.com/HelaFaye/SixEra/actions/runs/50569614307) | 4/4 passed |
+| Bounded recorder | #8 | `83c2815` | [#50573052399](https://github.com/HelaFaye/SixEra/actions/runs/50573052399) | 4/4 passed |
+| Native list recording | #9 | `b7f8b5e` | [#50592155702](https://github.com/HelaFaye/SixEra/actions/runs/50592155702) | 4/4 passed |
+| Queue capture retirement | #10 | `5239df2` | [#50645125869](https://github.com/HelaFaye/SixEra/actions/runs/50645125869) | 4/4 passed |
+| Descriptor tracking/lease | #5 | `561c7ff` | [#50845026937](https://github.com/HelaFaye/SixEra/actions/runs/50845026937) | 4/4 passed |
+
+All five PRs remain draft/open. CI validates each isolated component but does not prove a combined descriptor/queue implementation.
+
+### Integration is still a blocking engineering task
+
+- Descriptor PR #5 has `ListBindings::PrepareDescriptorLease()` in `src/Graphics/ConsoleDevice.cpp`. It builds table ranges, checks expected generations and polls write-watch around `DescriptorHeapTracker::AcquireRanges()`. The helper is not yet invoked by the native queue submission path.
+- The move-only `DescriptorSubmissionLease` supports merge, read-only slot snapshots and RAII release, but has no public pre-submit validation method for the same admitted snapshot.
+- Queue PR #10 retains `CommandRecorder` segments only. Its ticket is reserved before execution, marked as possibly submitted immediately after ExecuteCommandLists, and committed against a same-queue internal fence or quarantined if signaling is uncertain. It does not yet retain the actual descriptor lease.
+- Stage 3 remains separate from PR #7's tested `SubmissionScheduler`; the scheduler is not yet wired into the native queue adapter.
+- PR #5 and PR #10 both modify `src/Graphics/ConsoleDevice.cpp`. Their shared-file integration must be coordinated explicitly; do not merge one branch over the other.
+- The shared batch-lifetime document remains a proposal until both owners approve the concrete API, failure contract, validation semantics and queue/fence ownership.
+
+Write-watch remains page-granular detection/invalidation, not a CPU write-protection barrier. It cannot prevent a raw CPU write racing after the final poll. A real Windows write-watch allocation test, same-lease pre-submit invalidation tests, atomic multi-list admission, multi-queue lease retirement and uncertain-submission quarantine tests remain gates.
+
+No Windows D3D12 runtime, GPU, live-title, GTA VI, Orange Pi/MI50 qualification or performance result is established by these host CI runs. No OpenEra backport is proposed.
+ 
+## Descriptor-to-queue integration candidate — 2026-12-21
+
+A dedicated integration branch, `integration/descriptor-queue-batch-20261221`, is being assembled from the latest independent Engineer 1 and Engineer 2 heads on top of integration tip `18526081d4600b3cce4c10b0a47a6e5fccb02d6a`. Both original draft PR branches remain untouched.
+
+- Engineer 1 descriptor PR #5 head: `6c57ef6099a156b5f1913c80af0e006e6fc0c021`. Its new exact-head run [#50877718353](https://github.com/HelaFaye/SixEra/actions/runs/50877718353) is pending. The two previous runs exposed formatting violations in the slot-pin initializer; the current change replaces that initializer with positional aggregate initialization and needs its own complete CI result.
+- Engineer 2 Stage 3 PR #10 head: `936065703ddaec6b3edacb6bd1e7ea101e48efd1`; exact-head [run #50853220862](https://github.com/HelaFaye/SixEra/actions/runs/50853220862) passed all four jobs.
+- Belobug PR #10 source-only validation passed exact private source SHA `48bac6e6623726f166e65289749262c20de6e720` on public runner [run #50851850800](https://github.com/HelaFaye/vicerpf/actions/runs/50851850800): private-source preflight, Clippy, diagnostics tests, default tests, PowerShell parse, publisher self-tests all passed. Private asset smoke was intentionally skipped with blank bundle tag.
+
+### Merge analysis
+
+The common source ancestor for the descriptor and queue branches is `31f2e3d2ff592c2aa7f908fce230319b1fdadfe1`. The descriptor and queue modifications to `src/Graphics/ConsoleDevice.cpp` were combined by a three-way line merge against that ancestor: 71 descriptor hunks and 84 queue hunks, with zero overlapping hunks. The CMake target and test-registration additions were combined rather than choosing either side. The integration branch is a candidate for review and CI, not a merged PR.
+
+### Remaining implementation gate
+
+The candidate presently brings both independent implementations into one source tree, but it does **not** yet make the queue-retirement owner retain the actual `DescriptorSubmissionLease`. The next integration change must acquire each per-list lease synchronously before queue-wrapper return, merge all leases atomically into a move-only batch owner, revalidate that same lease with `ValidateDescriptorSubmissionLease()` at the ordered pre-submit boundary, and transfer it to the same queue-local retirement ticket as recorder captures before native execution. Same-queue fence completion must release the queue's lease reference; failed signaling, device removal or uncertain completion must quarantine both recorder and descriptor captures.
+
+Required combined tests include failed second-list admission (no partial execution), invalidation while preparation is paused (same lease rejected), duplicate lease merge/accounting, two independent queue fences retaining one resource independently, failed-signal quarantine, and device-removal/queue-teardown paths.
+
+No Windows D3D12 runtime, live-title, GTA VI, Orange Pi/MI50, performance, or OpenEra compliance claim is made by the isolated component runs or the candidate source merge.

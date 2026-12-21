@@ -231,3 +231,30 @@ Limitations: write-watch detects and invalidates but does not decode/populate op
 The next exact source head is [`2768f62cd263d9ca481f3dbfe220510fd1a774c9`](https://github.com/HelaFaye/SixEra/commit/2768f62cd263d9ca481f3dbfe220510fd1a774c9), draft PR #5. It converts `DeviceCopyDescriptors` range arrays to validated spans, preserves the null-size-array meaning of one descriptor per range, and uses checked brace initialization for vector reserve sizes. The lease/copy regression test now distinguishes an ordinary rejected copy (which must leave the pinned heap usable) from a write-watch invalidation reported against a pinned slot (which intentionally poisons the heap and is covered separately).
 
 Exact-head [workflow #50564569532](https://github.com/HelaFaye/SixEra/actions/runs/50564569532) is active: MSVC + Core Check=running; Clang-CL=running; clang-format/clang-tidy=running; Compatibility docs=queued. No result on this head is yet green. PR #5 remains draft; queue/fence attachment and descriptor-byte mirror population remain open.
+
+
+## Current descriptor lease and CI checkpoint — 2026-12-21
+
+This checkpoint supersedes the earlier pending/failing PR #5 CI notes above.
+
+- Draft [PR #5](https://github.com/HelaFaye/SixEra/pull/5), branch `feat/descriptor-mirror-runtime-20261219`, exact head `561c7ff996442c37143977c787a02530fd010fd6`.
+- Exact-head [workflow #50845026937](https://github.com/HelaFaye/SixEra/actions/runs/50845026937) completed successfully: MSVC + Core Check/CTest, Clang-CL/CTest, clang-format/clang-tidy, and compatibility docs all passed.
+- The latest lease merge correction preserves the allocation-failure guarantee by preparing/copying the combined vectors before consuming the source lease; the exact-head static-analysis gate is now green. This is a CI/static-analysis result, not proof of the Windows raw-memory observer or real D3D12 path.
+
+### Queue-facing API facts checked against the current head
+
+- `DescriptorSubmissionLease` is move-only. Its public surface includes `Merge(DescriptorSubmissionLease&&)`, `Slots()` and RAII release; the tracker provides `AcquireRanges()`.
+- `ListBindings::PrepareDescriptorLease()` in `src/Graphics/ConsoleDevice.cpp` collects graphics and compute table ranges, checks expected generations, polls write-watch before and after `AcquireRanges()`, and returns the lease.
+- That helper currently has no call site in the native `QueueExecuteCommandLists` path. The existing PR #10 queue retirement owner retains `CommandRecorder` segments only; it does not acquire or retain this lease.
+- The current lease API has no public pre-submit revalidation method for the exact admitted snapshot. Engineer 1 must define the safe validation/poll result and failure semantics with Engineer 2 before integration; a replacement lease must not be silently reacquired after preparation.
+- PR #5 and PR #10 both modify `src/Graphics/ConsoleDevice.cpp`; the combined branch must explicitly reconcile this shared file.
+
+### Remaining Engineer 1 work
+
+1. Define a stable queue-facing prepare-and-validate lease contract with Engineer 2. Admission must acquire the lease synchronously before the queue wrapper returns and before async preparation.
+2. Keep one admitted snapshot through preparation; add same-lease pre-submit validation. Write-watch is detection/invalidation, not write protection, and cannot close a raw CPU-write race after its last poll.
+3. Add Windows integration tests for a real write-watch allocation, first-write detection, page-to-slot invalidation and dirty-page behavior while a lease is pinned. Keep OS integration evidence distinct from the current synthetic tracker tests.
+4. Continue enforcing root-signature `DATA_*` resource lifetime promises and audit CBV/raw descriptor semantics; arbitrary opaque native descriptor bytes remain unpopulated/unverified.
+5. Do not merge PR #5 or mark descriptor parity complete merely because its component CI is green. The real queue/fence attachment and native descriptor mirror semantics remain open.
+
+No Windows D3D12 runtime, GPU, live-title, GTA VI, Orange Pi/MI50 or performance qualification is claimed.

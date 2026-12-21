@@ -1,6 +1,6 @@
 # SixEra engine integration design
 
-Last revised: 2026-12-19
+Last revised: 2026-12-20
 
 ## End state
 
@@ -179,3 +179,11 @@ Limitations: this detects/invalidate writes; it does not decode or populate opaq
 Still open: enforce root-signature `DATA_*` resource-data lifetime/volatility promises; define and populate/version native mirror descriptor bytes (or explicitly reject unsupported raw descriptor semantics); connect `PrepareDescriptorLease()` to the queue execution boundary; complete queue/fence retirement and failure recovery.
 
 Exact-head [workflow #50563798306](https://github.com/HelaFaye/SixEra/actions/runs/50563798306) is queued at `32bf77c5fd64b5e2f551f525527d33463c9f06dd`. Do not call this head green until MSVC + Core Check, Clang-CL, clang-format/clang-tidy and compatibility docs have all passed. No live title/GPU qualification, GTA VI compatibility or performance result is claimed.
+
+## Engineer 2 scheduler Stage 1 checkpoint — 2026-12-20
+[PR #7](https://github.com/HelaFaye/SixEra/pull/7) now carries the bounded preparation/FIFO scheduler on the current integration base. Current branch head is `206692a93bd2a41f0c715a0085be5eb9e6813b38`; it is a normal merge-forward commit whose second parent is the current integration tip `18526081d4600b3cce4c10b0a47a6e5fccb02d6a`. The branch is 33 commits ahead and zero behind, and GitHub reports it mergeable (the PR remains draft).
+Exact-head [run #50568516149](https://github.com/HelaFaye/SixEra/actions/runs/50568516149) passed MSVC + Core Check build/tests, Clang-CL build/tests, compatibility documentation and clang-format/clang-tidy. The code remains an isolated primitive: no per-list title command recording/replay, native D3D12 queue sequencing, descriptor lease invocation, GPU fence retirement or device-removal quarantine has been added. `Wait()` is CPU callback disposition only.
+The next integration gate is an owned per-list operation format and replay tests. After that, add the ordered per-queue Execute/Wait/Signal/Present coordinator and fence-based resource retention. Engineer 1's descriptor lease must be prepared at the agreed pre-submit boundary, merged for the submitted batch and retained until every relevant queue completion point is proven. Failed signaling or device removal must quarantine potentially in-flight resources. These remain separate gates; the current CI result is host build/test evidence only.
+## Engineer 2 Stage 2A recorder foundation — 2026-12-20
+The separate Stage 2 branch `feat/command-recording-stage2-20261220` adds a generic, bounded per-list `CommandRecorder` primitive and synthetic tests. It is based on the exact-green Stage 1 PR #7 head `c97b3c926ffa138079fb0e2acd55fb67cbc0c73e`. The recorder accepts move-only callables, owns their call-time captures, seals immutably, and replays serially in call order. A shared atomic recording budget accounts for node size and caller-declared dynamic capture storage and is held until the recorder is destroyed.
+No `ConsoleDevice.cpp` call sites have been converted, no native list operation is replayed, and no scheduler integration is present. Stage 2B must convert the selected vtable methods as one ordered boundary, deep-copy pointer-backed inputs, retain COM resources and preserve binding/target/state bookkeeping; partial deferral would reorder operations. Stage 3 connects worker preparation/replay to the queue scheduler and holds recording/resource lifetime until fence completion. D3D12 allocator association and reset constraints are explicit requirements for the Stage 2B/Stage 3 design.
