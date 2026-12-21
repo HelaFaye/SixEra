@@ -227,6 +227,12 @@ TEST_CASE("Disabling access statistics drains in-flight reads and their provenan
         stats.SetEnabled(false);
     });
     freezeStarted.get_future().wait();
+    const auto freezeDeadline = std::chrono::steady_clock::now() + std::chrono::seconds(2);
+    while (stats.IsEnabled() && std::chrono::steady_clock::now() < freezeDeadline)
+    {
+        std::this_thread::yield();
+    }
+    const bool freezeDisabledNewOperations = !stats.IsEnabled();
     const bool returnedBeforeOperationFinished =
         freeze.wait_for(std::chrono::milliseconds(25)) == std::future_status::ready;
 
@@ -234,6 +240,7 @@ TEST_CASE("Disabling access statistics drains in-flight reads and their provenan
     worker.join();
     freeze.get();
 
+    CHECK(freezeDisabledNewOperations);
     CHECK_FALSE(returnedBeforeOperationFinished);
     CHECK_FALSE(stats.IsEnabled());
     const auto snapshot = stats.Snapshot();
