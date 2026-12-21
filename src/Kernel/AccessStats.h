@@ -4,6 +4,7 @@
 #include <cstdint>
 #include <map>
 #include <mutex>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -47,8 +48,12 @@ class AccessStats
 public:
     // NOLINT(bugprone-exception-escape): std::map default construction is non-throwing with std::less and std::allocator.
     explicit AccessStats(bool enabled = true) noexcept
-        : m_enabled(enabled)
+        : m_enabled(false)
     {
+        if (enabled)
+        {
+            SetEnabled(true);
+        }
     }
 
     [[nodiscard]] static AccessStats& Instance() noexcept;
@@ -98,6 +103,12 @@ private:
         bool Exact = false;
     };
 
+    struct Storage
+    {
+        std::map<Key, Bucket> Ranges;
+        std::map<uintptr_t, Origin> Origins;
+    };
+
     void AddRangeLocked(std::string_view source, uint64_t offset, uint64_t spanBytes, uint64_t observedBytes,
                         uint64_t durationNs, bool memory, AccessPrecision precision);
 
@@ -107,8 +118,7 @@ private:
 
     std::atomic<bool> m_enabled;
     mutable std::mutex m_mutex;
-    std::map<Key, Bucket> m_ranges;
-    std::map<uintptr_t, Origin> m_origins;
+    std::optional<Storage> m_storage;
     uint64_t m_fileRequests = 0;
     uint64_t m_fileBytes = 0;
     uint64_t m_memoryRequests = 0;
