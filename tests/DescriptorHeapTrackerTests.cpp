@@ -300,6 +300,7 @@ TEST_CASE("Descriptor heap tracker acquires table ranges as a fail-closed submis
     REQUIRE(combined);
     CHECK(combined->HeapCount() == 2);
     CHECK(combined->SlotCount() == 3);
+    CHECK(combined->ValidateForSubmit());
     const auto combinedSlots = combined->Slots();
     auto combinedSlot = combinedSlots.begin();
     REQUIRE(combinedSlot != combinedSlots.end());
@@ -396,6 +397,7 @@ TEST_CASE("Descriptor submission leases pin slots against writes and copy destin
     auto second = destination->AcquireRange(2, 1);
     REQUIRE(second);
     REQUIRE(first->Merge(std::move(*second)));
+    CHECK(first->ValidateForSubmit());
     second.reset();
     first.reset();
 
