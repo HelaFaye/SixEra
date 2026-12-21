@@ -124,3 +124,11 @@ Root-signature descriptor flags are retained and static descriptor generations a
 **GPU decision:** descriptors, resource barriers and queue fences demonstrate resource binding/use ordering, not actual shader reads. Actual GPU profiling needs shader-side instrumentation and bounded fence-safe counter readback. Start with one selected storage-buffer path; texture offsets need a proven tiled-layout mapping. Keep GPU events distinct from CPU and DirectStorage events.
 
 **No false precision:** only join CPU/GPU events to source file ranges when address coverage is fully inside a tracked origin. Preserve exact/source-span/address-only. Sampled values are not exact counts. Do not automatically alter repack layouts or enable prefetch from unqualified data.
+
+## Verified telemetry checkpoint and PengVIn boundary — 2026-12-21
+
+SixEra PR #13 is at 10bf61a6e7ce1b6af9d3c39b9de37be5a40bb5a2 (docs follow-up), and OpenEra PR #26 source is at 5b7140b8f394e4cc27527777a550f56344e127ca. The source code parity check at SixEra 9ef707d and OpenEra 5b7140b verified 16/16 implementation, integration, CMake and test files byte-identical. The latest exact-head SixEra documentation workflow is #50892316923 (queued); OpenEra exact-head workflow #50892077383 is in progress. SixEra PR #12 PresentX ABI/source-retirement passed all four gates on exact head 3ae3aca in run #50890157582.
+
+The DirectStorage option is opt-in/default-off and one-shot: SetNextRunAccessStats sets the next report's state, StartRunReport consumes and clears it atomically, FinishRunReport disables it. Do not conflate this source telemetry with the separate proposed FEX guest-memory sampler or GPU shader instrumentation.
+
+PengVIn Radicle identity rad:z2K8fticzSEZb5PF9YDFk2GHY3V3b was reviewed at revision bd66bedcb0c35edd55cee7e90a3a0a9e207dce47. Its GPL-3.0-or-later license, Linux/AVX2/RDNA 2/3/4 target and mixed third-party assets make it reference-only here. Transfer only the patterns of opt-in boundary probes, probe/profile separation, fail-closed coverage checks and explicit host/device residency accounting. No PengVIn code or assets were copied. The local clone was blocked by DNS resolution for iris.radicle.network.
