@@ -6,10 +6,10 @@ Add run-scoped file-offset and memory-origin statistics to both OpenEra and SixE
 
 ## Repository state
 
-- OpenEra PR [#26](https://github.com/HelaFaye/OpenEra/pull/26), draft, branch `feat/access-telemetry-20261221`, source head `f78695cbd3b683765dc5501cc2ca82b79a7911ef`.
+- OpenEra PR [#26](https://github.com/HelaFaye/OpenEra/pull/26), draft, branch `feat/access-telemetry-20261221`, source head `8786979ec3f6e60ad7427968e8b329d3e2317b77`.
 - SixEra feature branch `feat/access-telemetry-20261221`, based on `integration/victory-full-port-20261219` at `871f128bd08df03de05add0f0ffb5b2a8eb3d6ba`. The integration PR #1 remains a separate stacked dependency.
 - OpenEra's original `CONTRIBUTING.md` was not changed. This feature is generic OpenEra-derived instrumentation, not a VIctory-derived behavior port.
-- The OpenEra PR is still under review; treat its head as the current implementation source reference, not as an already merged upstream release.
+- The OpenEra PR is still draft/unmerged; `8786979ec3f6e60ad7427968e8b329d3e2317b77` is the source revision synchronized into SixEra at this checkpoint, not a merged upstream release.
 
 ## Implementation
 
@@ -44,4 +44,12 @@ The report contains potentially sensitive title filenames, offsets, request coun
 
 ## Source provenance
 
-SixEra's initial telemetry implementation is adapted from HelaFaye/OpenEra PR #26, source head `f78695cbd3b683765dc5501cc2ca82b79a7911ef`, with the matching module, CMake, DirectStorage, memory-shim and run-report paths listed above. This port is not sourced from the private VIctory submodule. Revalidate against the final OpenEra merge result if PR #26 changes during review.
+SixEra's telemetry implementation is adapted from HelaFaye/OpenEra PR #26, source head `8786979ec3f6e60ad7427968e8b329d3e2317b77`, with the matching module, CMake, DirectStorage, memory-shim and run-report paths listed above. This port is not sourced from the private VIctory submodule. Revalidate against the final OpenEra merge result if PR #26 changes during review.
+
+
+## Exact-head validation checkpoint
+
+- SixEra PR #13 current head: `2aea6f3cc062681336796fad5e8f73fad686ddb8`; exact-head workflow [#50885720225](https://github.com/HelaFaye/SixEra/actions/runs/50885720225) is queued. Earlier runs #50884207198 and #50885073776 are superseded and must not be used to claim current validation.
+- OpenEra PR #26 synchronized source head: `8786979ec3f6e60ad7427968e8b329d3e2317b77`; exact-head workflow [#50885655114](https://github.com/HelaFaye/OpenEra/actions/runs/50885655114) is in progress.
+- Exact-head CI must pass build/test, clang-format/clang-tidy and compatibility-doc jobs before either PR is considered ready. No local Windows compiler run has been performed.
+- SixEra source corrections were copied from the OpenEra branch only after verifying the relevant initial baseline files matched the OpenEra source. The port remains derived from OpenEra's generic C++ base, not private VIctory code.
