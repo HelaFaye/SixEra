@@ -25,13 +25,12 @@ TEST_CASE("File reads aggregate repeated 64 KiB source ranges", "[kernel][access
     CHECK(snapshot.Ranges.at(0).FileBytes == 0x3000);
 }
 
-TEST_CASE("Memory-source reads map back to exact file offsets when the copy is one-to-one",
-          "[kernel][access-stats]")
+TEST_CASE("Memory-source reads map back to exact file offsets when the copy is one-to-one", "[kernel][access-stats]")
 {
     AccessStats stats;
     constexpr uintptr_t kBase = 0x100000;
-    stats.RegisterFileBackedMemory(std::bit_cast<const void*>(kBase), 0x20000, "data/common.rpf", 0x40000,
-                                   0x20000, true);
+    stats.RegisterFileBackedMemory(
+        std::bit_cast<const void*>(kBase), 0x20000, "data/common.rpf", 0x40000, 0x20000, true);
     stats.RecordMemoryRead(std::bit_cast<const void*>(kBase + 0x1000), 0x1000, 25);
 
     const auto snapshot = stats.Snapshot();
@@ -45,13 +44,12 @@ TEST_CASE("Memory-source reads map back to exact file offsets when the copy is o
     CHECK(snapshot.Ranges.at(0).MemoryBytes == 0x1000);
 }
 
-TEST_CASE("Transformed memory origins are reported as a source span, not exact offsets",
-          "[kernel][access-stats]")
+TEST_CASE("Transformed memory origins are reported as a source span, not exact offsets", "[kernel][access-stats]")
 {
     AccessStats stats;
     constexpr uintptr_t kBase = 0x200000;
-    stats.RegisterFileBackedMemory(std::bit_cast<const void*>(kBase), 0x8000, "data/stream.rpf", 0x30000,
-                                   0x2000, false);
+    stats.RegisterFileBackedMemory(
+        std::bit_cast<const void*>(kBase), 0x8000, "data/stream.rpf", 0x30000, 0x2000, false);
     stats.RecordMemoryRead(std::bit_cast<const void*>(kBase + 0x1000), 0x1000, 5);
 
     const auto snapshot = stats.Snapshot();
@@ -60,16 +58,15 @@ TEST_CASE("Transformed memory origins are reported as a source span, not exact o
     CHECK(snapshot.Ranges.at(0).Precision == AccessPrecision::SourceSpan);
 }
 
-TEST_CASE("Memory-origin copies preserve exactness only for equal-sized untransformed copies",
-          "[kernel][access-stats]")
+TEST_CASE("Memory-origin copies preserve exactness only for equal-sized untransformed copies", "[kernel][access-stats]")
 {
     AccessStats stats;
     constexpr uintptr_t kSource = 0x300000;
     constexpr uintptr_t kDestination = 0x400000;
     stats.RegisterFileBackedMemory(std::bit_cast<const void*>(kSource), 0x10000, "data/a.rpf", 0x8000, 0x10000,
                                    true);
-    stats.CopyMemoryOrigin(std::bit_cast<const void*>(kSource + 0x2000),
-                           std::bit_cast<const void*>(kDestination), 0x2000, 0x2000, true);
+    stats.CopyMemoryOrigin(std::bit_cast<const void*>(kSource + 0x2000), std::bit_cast<const void*>(kDestination),
+                           0x2000, 0x2000, true);
     stats.RecordMemoryRead(std::bit_cast<const void*>(kDestination + 0x100), 0x100, 1);
 
     const auto snapshot = stats.Snapshot();
