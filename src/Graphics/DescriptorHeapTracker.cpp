@@ -4,6 +4,7 @@
 #include <iterator>
 #include <limits>
 #include <mutex>
+#include <type_traits>
 #include <utility>
 
 namespace OpenEra::Graphics
@@ -110,6 +111,12 @@ void DescriptorSubmissionLease::Reset() noexcept
 
 bool DescriptorSubmissionLease::Merge(DescriptorSubmissionLease&& other) noexcept
 {
+    static_assert(std::is_nothrow_move_constructible_v<DescriptorSlotSnapshot>);
+    static_assert(std::is_nothrow_move_assignable_v<DescriptorSlotSnapshot>);
+    static_assert(std::is_nothrow_move_constructible_v<SlotPin>);
+    static_assert(std::is_nothrow_move_assignable_v<SlotPin>);
+    static_assert(std::is_nothrow_swappable_v<SlotPin>);
+
     std::vector<std::shared_ptr<const DescriptorHeapTracker>> combinedHeaps;
     std::vector<DescriptorSlotSnapshot> combinedSlots;
     std::vector<SlotPin> combinedPins;
@@ -125,37 +132,47 @@ bool DescriptorSubmissionLease::Merge(DescriptorSubmissionLease&& other) noexcep
             return false;
         }
 
-        combinedHeaps.reserve(combinedHeaps.size() + other.m_heaps.size());
-        combinedSlots.reserve(combinedSlots.size() + other.m_slots.size());
-        combinedPins.reserve(combinedPins.size() + other.m_pins.size());
+        // Finish every allocation before moving from either input. Once these
+        // vectors have their final sizes, the element moves below are no-throw.
+        const auto heapOffset = combinedHeaps.size();
+        const auto slotOffset = combinedSlots.size();
+        const auto pinOffset = combinedPins.size();
+        combinedHeaps.resize(heapOffset + other.m_heaps.size());
+        combinedSlots.resize(slotOffset + other.m_slots.size());
+        combinedPins.resize(pinOffset + other.m_pins.size());
+
+        std::ranges::move(other.m_heaps, combinedHeaps.begin() + heapOffset);
+        std::ranges::move(other.m_slots, combinedSlots.begin() + slotOffset);
+        std::ranges::move(other.m_pins, combinedPins.begin() + pinOffset);
+
+        const auto lessPin = [](const SlotPin& left, const SlotPin& right) noexcept
+        {
+            if (left.Heap.owner_before(right.Heap))
+            {
+                return true;
+            }
+            if (right.Heap.owner_before(left.Heap))
+            {
+                return false;
+            }
+            return left.Slot < right.Slot;
+        };
+        std::ranges::sort(combinedPins, lessPin);
     }
     catch (...)
     {
         return false;
     }
 
-    DescriptorSubmissionLease source(std::move(other));
-    std::ranges::move(source.m_heaps, std::back_inserter(combinedHeaps));
-    std::ranges::move(source.m_slots, std::back_inserter(combinedSlots));
-    std::ranges::move(source.m_pins, std::back_inserter(combinedPins));
-
-    const auto lessPin = [](const SlotPin& left, const SlotPin& right) noexcept
-    {
-        if (left.Heap.owner_before(right.Heap))
-        {
-            return true;
-        }
-        if (right.Heap.owner_before(left.Heap))
-        {
-            return false;
-        }
-        return left.Slot < right.Slot;
-    };
-    std::ranges::sort(combinedPins, lessPin);
-
     m_heaps.swap(combinedHeaps);
     m_slots.swap(combinedSlots);
     m_pins.swap(combinedPins);
+
+    // The active pins now belong to this lease. Clear the moved-from vectors
+    // without releasing them; allocation failure above leaves both leases intact.
+    other.m_heaps.clear();
+    other.m_slots.clear();
+    other.m_pins.clear();
     return true;
 }
 
