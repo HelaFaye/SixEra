@@ -457,3 +457,8 @@ The presentation copy now reserves a type-erased COM resource owner before Execu
 Evidence: Microsoft's MIT Xbox GDK sample demonstrates two planes (scene + UI); Ebiten's Apache-2.0 GDK binding independently defines the plane ABI; Wine Scarlett's LGPL parity test confirms queue slot 32 and the 3-argument signature. Full source links and adaptation notes are recorded in `docs/PORTWATCH-UPSTREAM-REVIEW-2026-12-21.md`.
 
 This is host-test/source work only. Alpha composition, source/destination placement, color-space/scale-filter processing, zero-plane blank present, and Windows D3D12/title qualification remain open.
+
+
+## PengVIn Radicle inspiration — 2026-12-21
+
+Reviewed the canonical PengVIn Radicle project and recorded a file-level architecture/licensing assessment in `docs/PORTWATCH-UPSTREAM-REVIEW-2026-12-21.md`. Useful concepts for independent SixEra work are opt-in profiling at title/shim/queue/Vulkan boundaries; fail-closed descriptor reclamation when any writer/free source is unobserved; and explicit host/card texture-residency accounting with async staging. PengVIn is GPL-3.0-or-later, mixed-license at the embedded-content level, and its stated Linux + x86 AVX2 + RDNA2/3/4 target does not cover ARM64 RK3588 + MI50 gfx906. No code/assets were copied. The exact requested direct clone failed because the Radicle hostname did not resolve from this environment, so no local checkout or local build is claimed.
