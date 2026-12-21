@@ -72,7 +72,23 @@ TEST_CASE("Transformed memory origins are reported as a source span, not exact o
     const auto snapshot = stats.Snapshot();
     REQUIRE(snapshot.Ranges.size() == 1);
     CHECK(snapshot.Ranges.at(0).Offset == 0x30000);
+    CHECK(snapshot.Ranges.at(0).ExtentBytes == 0x2000);
     CHECK(snapshot.Ranges.at(0).Precision == AccessPrecision::SourceSpan);
+}
+
+TEST_CASE("Transformed provenance preserves the complete source extent across multiple buckets",
+          "[kernel][access-stats]")
+{
+    AccessStats stats;
+    const void* const base = std::bit_cast<const void*>(uintptr_t{0x280000});
+    stats.RegisterFileBackedMemory(base, 0x30000, "data/large.rpf", 0x3F000, 0x18000, false);
+    stats.RecordMemoryRead(std::bit_cast<const void*>(uintptr_t{0x281000}), 0x1000, 5);
+
+    const auto snapshot = stats.Snapshot();
+    REQUIRE(snapshot.Ranges.size() == 1);
+    CHECK(snapshot.Ranges.front().Offset == 0x3F000);
+    CHECK(snapshot.Ranges.front().ExtentBytes == 0x18000);
+    CHECK(snapshot.Ranges.front().Precision == AccessPrecision::SourceSpan);
 }
 
 TEST_CASE("Memory-origin copies preserve exactness only for equal-sized untransformed copies", "[kernel][access-stats]")
