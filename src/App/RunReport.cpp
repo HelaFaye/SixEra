@@ -1,6 +1,7 @@
 #include "RunReport.h"
 
 #include <algorithm>
+#include <atomic>
 #include <chrono>
 #include <condition_variable>
 #include <format>
@@ -44,6 +45,12 @@ Report& State() noexcept
 {
     static Report report;
     return report;
+}
+
+std::atomic<bool>& NextRunAccessStats() noexcept
+{
+    static std::atomic<bool> enabled{false};
+    return enabled;
 }
 
 // Serializes starting and finishing, which may come from a console control thread.
@@ -192,13 +199,17 @@ std::filesystem::path CreateReportFolder(const std::filesystem::path& titleData,
     return folder;
 }
 
-void StartRunReport(const std::filesystem::path& folder, Kernel::StubRegistry& stubs, std::string header,
-                    bool collectAccessStats)
+void SetNextRunAccessStats(bool enabled) noexcept
+{
+    NextRunAccessStats().store(enabled, std::memory_order_relaxed);
+}
+
+void StartRunReport(const std::filesystem::path& folder, Kernel::StubRegistry& stubs, std::string header)
 {
     FinishRunReport("ended: another report started");
     const std::scoped_lock control(Control());
     Kernel::AccessStats::Instance().Reset();
-    Kernel::AccessStats::Instance().SetEnabled(collectAccessStats);
+    Kernel::AccessStats::Instance().SetEnabled(NextRunAccessStats().exchange(false, std::memory_order_relaxed));
     auto& report = State();
     {
         const std::scoped_lock lock(report.Mutex);
