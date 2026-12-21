@@ -129,7 +129,7 @@ void AccessStats::RecordFileRead(std::string_view source, uint64_t offset, uint6
     }
 }
 
-void AccessStats::InvalidateMemoryLocked(uintptr_t base, uint64_t size)
+void AccessStats::InvalidateMemoryLocked(uintptr_t base, uint64_t size) noexcept
 {
     if (size == 0)
     {
