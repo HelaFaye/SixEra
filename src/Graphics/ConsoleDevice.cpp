@@ -7687,7 +7687,7 @@ HRESULT ShowFrame(ID3D12CommandQueue& queue, Presentation& present, ID3D12Resour
 
     // Reserve and own the source before native execution; no post-Execute allocation is needed.
     auto sourceOwner = std::make_shared<ComPtr<ID3D12Resource>>();
-    *sourceOwner = &shown;
+    *sourceOwner = shown.Get();
     std::vector<std::shared_ptr<void>> captures;
     captures.emplace_back(std::move(sourceOwner));
     auto prepared = present.SourceRetirement.Prepare({}, std::move(captures));
@@ -7767,17 +7767,20 @@ HRESULT STDMETHODCALLTYPE QueuePresent(StandIn* self, UINT planeCount, const Con
 
             // Resource arrays contain the title-facing COM objects. Check our stand-ins' kind
             // before unwrapping, while still accepting an already-native ID3D12Resource pointer.
-            if (IsStandIn(picture.Resources[0]) &&
-                static_cast<const StandIn*>(picture.Resources[0])->Type != Kind::Resource)
+            if (IsStandIn(picture.Resources[0]))
             {
-                return FromHresult(E_INVALIDARG);
+                const auto* const standIn = std::bit_cast<const StandIn*>(picture.Resources[0]);
+                if (standIn->Type != Kind::Resource)
+                {
+                    return FromHresult(E_INVALIDARG);
+                }
             }
-            ID3D12Resource* const inner = Unwrap<ID3D12Resource>(picture.Resources[0]);
+            const auto* const inner = Unwrap<ID3D12Resource>(picture.Resources[0]);
             if (inner == nullptr)
             {
                 return FromHresult(E_INVALIDARG);
             }
-            ComPtr<ID3D12Resource> shown = inner;
+            const ComPtr<ID3D12Resource> shown = inner;
 
             if (planeCount > 1)
             {
