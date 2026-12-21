@@ -1,6 +1,6 @@
 # SixEra porting decisions and provenance
 
-Last updated: 2026-12-19
+Last updated: 2026-12-21
 
 ## Source roles
 
@@ -29,6 +29,7 @@ SixEra is not a conservative general-purpose subset and is not a second engine l
 | Ray tracing/BVH/indirect lighting and visual workarounds | Port licensed source implementation with attribution, optional switch and known limitations; do not claim correctness until actual-title tests. |
 | FSR/FidelityFX integration | Port bridge and capability logic; SDK binaries remain external unless redistribution rights are verified. |
 | Frame capture/replay, pass timing, shader variants, diagnostics and HUD | Full parity; synthetic CI only, real title traces outside Git. |
+| Run-scoped DirectStorage file-offset and memory-origin access telemetry | Adapt generic OpenEra telemetry at PR #26 source head `f78695cbd3b683765dc5501cc2ca82b79a7911ef`; this port is OpenEra-derived, not VIctory-derived. See `docs/ACCESS-TELEMETRY.md`; synthetic tests only. |
 | Asset-policy guard, runtime path guard, hooks and CLI workflows | Adapt into SixEra's native repository and C++/PowerShell conventions. |
 
 ## Explicit exclusions / blockers
@@ -97,3 +98,16 @@ Keep write-watch as a conservative invalidation signal only. Probe each title-pr
 Do not read or guess undocumented descriptor-byte layouts. The current tracker stores generations and opaque resource-lifetime references; it is not a populated native descriptor-byte mirror. Do not claim write-watch prevents a raw CPU write racing after the poll. A separate synchronization/ownership contract is needed before treating a prepared lease as atomic against title CPU writes.
 
 Root-signature descriptor flags are retained and static descriptor generations are validated; resource-data `DATA_*` promises are not yet enforced. Direct heap indexing remains rejected. Queue/fence attachment is not implemented. PR #5 exact-head run #50564569532 has Clang-CL and compatibility docs passing, with MSVC/Core Check and clang-tidy failing; see the current Engineer 1 handoff. No OpenEra backport is implied.
+
+
+## Run-scoped access telemetry provenance — 2026-12-21
+
+**Source:** HelaFaye/OpenEra, PR [#26](https://github.com/HelaFaye/OpenEra/pull/26), immutable source head `f78695cbd3b683765dc5501cc2ca82b79a7911ef` (draft/unmerged at the time of this port). The source implementation is in `src/Kernel/AccessStats.h/.cpp` and `tests/AccessStatsTests.cpp`; integration points are `src/Kernel/StorageShims.cpp`, `src/Kernel/MemoryShims.cpp`, `src/App/RunReport.cpp`, and their CMake/test lists.
+
+**SixEra destinations:** same native C++ paths plus `docs/ACCESS-TELEMETRY.md` and `docs/HANDOFF-ACCESS-TELEMETRY-2026-12-21.md`.
+
+**Provenance and licence:** this is a generic extension of the OpenEra C++ base (GPL-3.0), not a port from the pinned private VIctory source. Keep OpenEra attribution and licence notices as applicable. No VIctory-only title logic, game assets, captures, memory dumps, private API layouts or proprietary data are introduced. The source PR is not merged yet; revalidate this port against the final OpenEra reviewed revision if that source changes.
+
+**Semantic adaptation:** SixEra retains the source module's 64 KiB aggregation, source path/offset counters, exact one-to-one provenance, approximate transformed source spans, and address-only unknowns. SixEra run reports use the inherited report-directory mechanism. The feature is measurement-only: it does not yet implement repacking, prefetch, automatic layout changes, or general CPU/GPU load sampling.
+
+**Validation:** synthetic unit and report tests are included. CI and formatting results are pending exact-head runs. No real title run, storage-medium comparison or performance claim is made.
