@@ -65,3 +65,16 @@ The next step after source acquisition telemetry is not to broaden DirectStorage
 - **Profile joining:** version records with title/build, workload, scene, cold/warm cache, storage medium, hardware/driver and sample rate. Join only where provenance supports it; keep reports local-only and use comparable runs before deriving repack priority.
 
 References: [FEX IR](https://github.com/FEX-Emu/FEX/blob/986fd6949b3c46853e5f9ad18836029a9ea87580/FEXCore/docs/IR.md), [FEX IR pass manager](https://github.com/FEX-Emu/FEX/blob/5d3bcec8bc6427eaddf47a28dc9ee1bbff771789/FEXCore/Source/Interface/IR/PassManager.cpp), [FEX profiler interface](https://github.com/FEX-Emu/FEX/blob/b13e348551369b0ed70d17936912ed01eaa5013b/FEXCore/include/FEXCore/Utils/Profiler.h). These are architectural references; no FEX or shader instrumentation has been implemented or qualified.
+
+## Current verified checkpoint — 2026-12-21, supersedes earlier telemetry status
+
+- SixEra PR #13 current head: 10bf61a6e7ce1b6af9d3c39b9de37be5a40bb5a2. Documentation follow-up exact-head workflow [#50892316923](https://github.com/HelaFaye/SixEra/actions/runs/50892316923) is queued. Prior code-head workflow [#50892108782](https://github.com/HelaFaye/SixEra/actions/runs/50892108782) is for the immediately preceding code head and must not be described as validating 10bf61a unless the current workflow passes.
+- OpenEra PR #26 source head: 5b7140b8f394e4cc27527777a550f56344e127ca. Exact-head workflow [#50892077383](https://github.com/HelaFaye/OpenEra/actions/runs/50892077383) is in progress.
+- Current comparison at SixEra 9ef707da66ac2f81fdec9b4c7e495fe9ed3122e4 and OpenEra 5b7140b8f394e4cc27527777a550f56344e127ca verified all 16 implementation, integration, CMake and test files byte-identical. The SixEra 10bf61a head adds documentation follow-ups after that code parity check.
+- The run-scoped option is now one-shot: the launcher calls SetNextRunAccessStats, StartRunReport atomically consumes and clears the flag, default false, and FinishRunReport disables collection. The original StartRunReport function signature remains unchanged.
+- Separate graphics milestone: SixEra PR #12 PresentX plane ABI/source-retirement branch at 3ae3aca029c393c59d7392efae1939abb160bdc2 passed all four exact-head gates in [#50890157582](https://github.com/HelaFaye/SixEra/actions/runs/50890157582). It remains draft pending review/runtime scope; no live title or real GPU qualification is claimed.
+- Earlier failed/cancelled telemetry workflows refer to superseded heads. Keep PR #13 and OpenEra PR #26 draft until their current exact-head matrices pass.
+
+## PengVIn provenance and adaptation note
+
+The Radicle project rad:z2K8fticzSEZb5PF9YDFk2GHY3V3b (reviewed at revision bd66bedcb0c35edd55cee7e90a3a0a9e207dce47) is GPL-3.0-or-later and targets Linux + AVX2 + AMD RDNA 2/3/4. It is not compatible as a direct renderer/backend for the RK3588 ARM64 + MI50 gfx906 target. The useful patterns for SixEra are optional boundary probes, separate profile recording, fail-closed resource reclamation when observation coverage is incomplete, and explicit host/card residency accounting. No code or assets were copied. A local git clone did not succeed because the iris.radicle.network hostname did not resolve in this environment.
