@@ -81,28 +81,35 @@ void WriteAccessLocked(const Report& report) noexcept
     }
     try
     {
-        const auto final = report.Folder / "access.txt";
-        auto temporary = final;
-        temporary += ".tmp";
+        const auto writeAtomic = [&report](const std::filesystem::path& final, const std::string& contents)
         {
-            std::ofstream out(temporary, std::ios::binary | std::ios::trunc);
-            out << Kernel::AccessStats::Instance().FormatReport();
-            if (!out.flush())
+            auto temporary = final;
+            temporary += ".tmp";
             {
-                return;
+                std::ofstream out(temporary, std::ios::binary | std::ios::trunc);
+                out << contents;
+                if (!out.flush())
+                {
+                    return false;
+                }
             }
-        }
-        constexpr DWORD kReplaceFlags = MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH;
-        if (MoveFileExW(temporary.c_str(), final.c_str(), kReplaceFlags) == FALSE)
-        {
-            return;
-        }
+            constexpr DWORD kReplaceFlags = MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH;
+            if (MoveFileExW(temporary.c_str(), final.c_str(), kReplaceFlags) == FALSE)
+            {
+                std::error_code error;
+                std::filesystem::remove(temporary, error);
+                return false;
+            }
+            return true;
+        };
+        const auto& stats = Kernel::AccessStats::Instance();
+        std::ignore = writeAtomic(report.Folder / "access.txt", stats.FormatReport());
+        std::ignore = writeAtomic(report.Folder / "access.json", stats.FormatJsonReport());
     }
     catch (...) // NOLINT(bugprone-empty-catch): diagnostics must never affect the title.
     {
     }
 }
-
 // Rewrites summary.txt if the summary or status changed. Called with the state locked.
 void WriteLocked(Report& report, std::string_view status) noexcept
 {
