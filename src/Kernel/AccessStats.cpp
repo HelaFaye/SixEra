@@ -514,8 +514,7 @@ void AccessStats::RecordMemoryRead(const void* address, uint64_t bytes, uint64_t
 }
 
 void AccessStats::CopyMemoryOrigin(const void* source, const void* destination, uint64_t sourceBytes,
-                                   uint64_t destinationBytes, bool exact,
-                                   const OperationScope* operation) noexcept
+                                   uint64_t destinationBytes, bool exact, const OperationScope* operation) noexcept
 {
     if (source == nullptr || destination == nullptr || sourceBytes == 0 || destinationBytes == 0 ||
         !CanRecord(operation))
