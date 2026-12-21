@@ -507,19 +507,20 @@ AccessInvalidationRange MemoryRangeForFree(LPVOID address, SIZE_T size, DWORD fr
         }
         return reserved;
     }
+    // MEM_RELEASE can contain origins starting inside the allocation; keep the full precomputed range.
     int result = FALSE;
     if (auto* const graphics = Hooks().Free.load(); graphics != nullptr && graphics(address, size, freeType, result))
     {
         if (result != FALSE)
         {
-            AccessStats::Instance().InvalidateMemory(address, (freeType & MEM_RELEASE) != 0 ? 0 : size);
+            AccessStats::Instance().InvalidateMemory(invalidation.Base, invalidation.Size);
         }
         return result;
     }
     const BOOL freed = VirtualFree(address, size, freeType);
     if (freed != FALSE)
     {
-        AccessStats::Instance().InvalidateMemory(address, (freeType & MEM_RELEASE) != 0 ? 0 : size);
+        AccessStats::Instance().InvalidateMemory(invalidation.Base, invalidation.Size);
     }
     Core::LogTrace("VirtualFree({}, {:#x}, {:#x}) = {} (error {})", address, size, freeType, freed,
                    freed != FALSE ? 0 : GetLastError());
