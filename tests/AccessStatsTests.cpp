@@ -148,3 +148,17 @@ TEST_CASE("Access reports state their coverage and distinguish precise from appr
     CHECK(report.find("not arbitrary CPU/GPU load counts") != std::string::npos);
     CHECK(report.find("data/a.rpf") != std::string::npos);
 }
+
+TEST_CASE("Access reports disclose omitted rows when the display limit is reached", "[kernel][access-stats]")
+{
+    AccessStats stats;
+    constexpr size_t kRangeCount = 130;
+    for (size_t index = 0; index < kRangeCount; ++index)
+    {
+        stats.RecordFileRead("synthetic/fixture.rpf", static_cast<uint64_t>(index) * 0x10000, 1, 1);
+    }
+
+    const std::string report = stats.FormatReport();
+    CHECK(report.find("Range rows shown: 128 of 130") != std::string::npos);
+    CHECK(report.find("Omitted range rows: 2") != std::string::npos);
+}
