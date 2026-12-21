@@ -416,6 +416,19 @@ std::string AccessStats::FormatReport() const
 
     constexpr size_t kMaximumRanges = 128;
     const size_t rangeCount = std::min(snapshot.Ranges.size(), kMaximumRanges);
+    report += "Range rows shown: ";
+    report += std::to_string(rangeCount);
+    report += " of ";
+    report += std::to_string(snapshot.Ranges.size());
+    report += " (highest request counts first)\\r\\n";
+    if (rangeCount < snapshot.Ranges.size())
+    {
+        report += "Omitted range rows: ";
+        report += std::to_string(snapshot.Ranges.size() - rangeCount);
+        report += "; this report is incomplete.\\r\\n";
+    }
+    report += "Duration is source-operation time and may repeat across touched buckets; it is not device latency.\\r\\n";
+    report += "Address-only offsets are process virtual addresses, not file offsets; keep reports local.\\r\\n";
     for (size_t index = 0; index < rangeCount; ++index)
     {
         const auto& range = snapshot.Ranges.at(index);
