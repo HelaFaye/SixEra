@@ -1,6 +1,6 @@
 # SixEra porting plan
 
-Last revised: 2026-12-19
+Last revised: 2026-12-21
 
 ## Objective
 
@@ -57,6 +57,18 @@ This is not limited to general-purpose ideas. Every meaningful VIctory subsystem
 - CLI commands (run, census, inspect, shaders/translate, warm, replay/record and diagnostics), config, log/report formats, crash reporting, device-removal data and performance HUD.
 - Frame record/replay, per-pass timings, shader variant comparison and divergence reporting. Use synthetic traces in CI; title captures remain local.
 - Asset policy guard, repository-output-path guard, git hooks and CI policy checks.
+
+## Run-scoped storage and memory-origin profiling
+
+OpenEra's run-report path is extended with a separate DirectStorage access report. SixEra ports the generic implementation and keeps it aligned with OpenEra's clean-room contribution boundary.
+
+- Count DirectStorage file-source reads by title-relative source path and 64 KiB source-offset bucket; track successful bytes and time spent inside the source operation.
+- Count explicit DirectStorage memory-source requests. Correlate them to previously tracked file-backed destination ranges when provenance is available.
+- Preserve exact offsets only for one-to-one uncompressed copies. Mark decompressed or size-changing output as an approximate source span, and unmapped memory as address-only.
+- Invalidate mappings when tracked title memory is released, decommitted or remapped.
+- Write local per-run `access.txt` beside the normal run summary; never include real title reports in Git, issues, PRs, public CI or public uploads.
+
+These statistics are a future input to repack.upload's measured repack priority and to controlled runtime-prefetch experiments. This implementation does not yet optimize RPF layout, automatically prefetch assets, or tune a storage medium. It also does not count arbitrary CPU loads/stores, GPU shader memory accesses, or every ordinary Win32/C runtime file read. Broader memory access sampling and OS/device-level I/O tracing remain separate instrumentation tasks.
 
 ## Sequencing and gates
 
