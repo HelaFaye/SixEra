@@ -52,8 +52,8 @@ public:
     void RegisterFileBackedMemory(const void* base, uint64_t size, std::string_view source, uint64_t sourceOffset,
                                   uint64_t sourceBytes, bool exact) noexcept;
     void RecordMemoryRead(const void* address, uint64_t bytes, uint64_t durationNs) noexcept;
-    void CopyMemoryOrigin(const void* source, const void* destination, uint64_t sourceBytes,
-                          uint64_t destinationBytes, bool exact) noexcept;
+    void CopyMemoryOrigin(const void* source, const void* destination, uint64_t sourceBytes, uint64_t destinationBytes,
+                          bool exact) noexcept;
     // size == 0 removes the region whose base is exactly address.
     void InvalidateMemory(const void* address, uint64_t size) noexcept;
 
