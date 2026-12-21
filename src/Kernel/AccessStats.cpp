@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <bit>
+#include <exception>
 #include <format>
 #include <iterator>
 #include <limits>
@@ -55,8 +56,19 @@ bool AccessStats::Key::operator<(const Key& other) const noexcept
 
 AccessStats& AccessStats::Instance() noexcept
 {
-    static AccessStats stats(false);
-    return stats;
+    // Keep the singleton process-lifetime and contain constructor allocation failures here.
+    static AccessStats* const stats = []() noexcept
+    {
+        try
+        {
+            return new AccessStats(false);
+        }
+        catch (...)
+        {
+            std::terminate();
+        }
+    }();
+    return *stats;
 }
 
 void AccessStats::Reset() noexcept
