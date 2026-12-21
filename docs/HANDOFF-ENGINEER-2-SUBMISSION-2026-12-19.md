@@ -352,3 +352,25 @@ All five PRs remain draft/open. These are separate exact-head host/synthetic CI 
 5. Jointly resolve `ConsoleDevice.cpp`, add the contract acceptance matrix (including atomic multi-list admission and same-lease invalidation during preparation), and run all four CI gates on one combined exact head.
 
 No Windows D3D12 runtime, GPU, live-title, GTA VI, Orange Pi/MI50 or performance qualification is claimed. No OpenEra backport is implied.
+## Descriptor validation API now available — 2026-12-21
+
+Engineer 1 has added the missing same-lease validation seam on PR #5:
+- Descriptor branch head including the handoff update: `4f75b27bfea59c222b3d790ce3f7c8edb4bbf0aa`.
+- `DescriptorSubmissionLease::SlotPin` retains the admitted slot generation; `ValidateForSubmit()` checks heap state, slot generation, validity and active-pin accounting under canonical shared-lock order.
+- `DescriptorSubmissionLease::Heaps()` exposes the exact retained tracker set.
+- `ValidateDescriptorSubmissionLease(const DescriptorSubmissionLease&)` is declared in `ConsoleDevice.h` and implemented in `ConsoleDevice.cpp`. It polls write-watch for each heap retained by that lease, then validates that same lease. It returns false on any unobservable/changed heap, closed/poisoned tracker, generation mismatch or invalid pin.
+- Focused tests cover invalidation while pinned, heap closure, multiple heaps and merged duplicate pins.
+- PR #5 exact-current-head [run #50852851923](https://github.com/HelaFaye/SixEra/actions/runs/50852851923) is queued at `4f75b27...`; code implementation is at `8c61ad9...`. Do not treat the earlier cancelled runs as evidence.
+
+### Concrete E2 integration instructions
+
+1. In the shared queue wrapper, before native execution and before any async preparation can begin, collect `PrepareDescriptorLease()` from every closed list with a bound layout. Treat acquisition failure as whole-batch rejection.
+2. Merge the per-list leases into one move-only batch lease before `ExecuteCommandLists`. Keep the existing all-lists-or-none and allocation-failure guarantees.
+3. In the ordered pre-submit callback, call `ValidateDescriptorSubmissionLease(batch.Lease)` on the exact lease admitted earlier. Do not call `PrepareDescriptorLease()` again or replace it with a new snapshot.
+4. Reserve descriptor-retirement storage before native execution. Transfer the actual lease together with recorder captures into the same queue-local ticket/owner before any operation can throw after native execution.
+5. On successful internal same-queue signal, retain the lease until that queue's fence reaches the recorded value. On failed signal/device removal/uncertain completion, quarantine the owner, including the descriptor lease, beyond queue-wrapper destruction.
+6. Extend the two-queue test to use actual `DescriptorSubmissionLease` instances: completion on queue A must not release queue B's active pin; only completion of both independent fence points releases the corresponding leases.
+
+The API does not make write-watch a write-protection barrier. A raw title CPU write can still race after a poll; this limitation and its failure policy must remain explicit. Native descriptor-byte mirror population and root-signature `DATA_*` enforcement are still separate blockers.
+
+PR #10's queue code has not yet been changed to use this API. The proposed batch-lifetime contract is still awaiting explicit joint approval; no shared `ConsoleDevice.cpp` integration is made by this handoff-only update.
