@@ -137,7 +137,7 @@ struct ConsolePresentPlaneParameters
 {
     UINT64 Token = 0;
     UINT ResourceCount = 0;
-    void* const* Resources = nullptr;
+    ID3D12Resource** Resources = nullptr;
     const D3D12_RECT* SourceRects = nullptr;
     const void* DestinationPlacementBase = nullptr;
     INT ColorSpace = 0;
@@ -7459,7 +7459,8 @@ struct Presentation
     Handle Done;
 };
 
-[[nodiscard]] bool PreservePresentationIfUnfinished(const std::shared_ptr<Presentation>& present) noexcept
+[[gsl::suppress("f.6")]] [[nodiscard]] bool PreservePresentationIfUnfinished(
+    const std::shared_ptr<Presentation>& present) noexcept
 {
     if (present == nullptr || present->Fence == nullptr)
     {
@@ -7689,8 +7690,7 @@ HRESULT ShowFrame(ID3D12CommandQueue& queue, Presentation& present, ID3D12Resour
     *sourceOwner = &shown;
     std::vector<std::shared_ptr<void>> captures;
     captures.emplace_back(std::move(sourceOwner));
-    auto prepared = present.SourceRetirement.Prepare(
-        std::vector<std::shared_ptr<CommandRecorder>>{}, std::move(captures));
+    auto prepared = present.SourceRetirement.Prepare({}, std::move(captures));
     if (!prepared)
     {
         return E_OUTOFMEMORY;
