@@ -207,7 +207,8 @@ TEST_CASE("Disabling access statistics drains in-flight reads and their provenan
     std::atomic<bool> operationActive{false};
     constexpr uintptr_t kDestination = 0x700000;
 
-    std::thread worker([&] {
+    std::thread worker([&]
+    {
         auto operation = stats.BeginOperation();
         operationActive.store(static_cast<bool>(operation), std::memory_order_relaxed);
         started.set_value();
@@ -222,7 +223,8 @@ TEST_CASE("Disabling access statistics drains in-flight reads and their provenan
     CHECK(operationActive.load(std::memory_order_relaxed));
 
     std::promise<void> freezeStarted;
-    auto freeze = std::async(std::launch::async, [&] {
+    auto freeze = std::async(std::launch::async, [&]
+    {
         freezeStarted.set_value();
         stats.SetEnabled(false);
     });
