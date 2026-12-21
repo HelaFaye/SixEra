@@ -81,8 +81,8 @@ void WriteAccessLocked(const Report& report) noexcept
                 return;
             }
         }
-        if (MoveFileExW(temporary.c_str(), final.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH) ==
-            FALSE)
+        if (MoveFileExW(temporary.c_str(), final.c_str(),
+                        MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH) == FALSE)
         {
             return;
         }
