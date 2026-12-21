@@ -150,3 +150,11 @@ PengVIn's Radicle identity rad:z2K8fticzSEZb5PF9YDFk2GHY3V3b was reviewed at rev
 ## DirectStorage access-profile v1 — 2026-12-21
 
 OpenEra PR #26 and SixEra PR #13 now emit access.txt plus versioned access.json. The JSON contains all stored ranges and redacts process virtual addresses; the text report remains capped at 128 rows and can expose raw addresses. Both stay local-only by default. Current producer metadata and source fingerprints remain null where not measured. The repack.upload PR #1 establishes the interchange and policy contract only; no importer or profile-guided repack is implemented. Exact-head CI for source heads 7c9ec605 and fcd3f704 was queued at this checkpoint. Both PRs remain draft. The seven shared core/report/test files were confirmed byte-identical; the per-repository CMake producer label is intentionally different.
+
+## Final access-profile snapshot and inspection boundary — 2026-12-21
+
+Final report ordering: disable the DirectStorage collector under its recording mutex before taking the final access.txt/access.json snapshot. This drains in-flight recording, rejects subsequent worker events, and keeps a separate per-run flag for emitting the frozen reports after disable. Regression tests assert post-finish calls cannot mutate either file.
+
+Validation: SixEra PR #13 head 6a53d6cfa0d228358546c62fed25c886b227069c passed 4/4 in [#50912372479](https://github.com/HelaFaye/SixEra/actions/runs/50912372479). Current head 29261df222bf9550df9a5f4c53d666872a750d8e adds the Windows interior-address release regression; exact-head run [#50913663239](https://github.com/HelaFaye/SixEra/actions/runs/50913663239) is queued.
+
+vicerpf draft PR #6 is a separate read-only v1 sidecar inspector. It validates schema and reports coverage/provenance with sanitized output; it does not open archives or map offsets. Source path alone is insufficient: null source size/SHA-256 blocks identity verification. repack.upload requires complete coverage and independently verified source identity before any later mapping/planning.
