@@ -67,6 +67,7 @@ OpenEra's run-report path is extended with a separate DirectStorage access repor
 - Preserve exact offsets only for one-to-one uncompressed copies. Mark decompressed or size-changing output as an approximate source span, and unmapped memory as address-only.
 - Invalidate mappings when tracked title memory is released, decommitted or remapped.
 - Write local per-run `access.txt` beside the normal run summary; never include real title reports in Git, issues, PRs, public CI or public uploads.
+- Make collection opt-in and default-off via diagnostics.access_stats. The launcher sets a one-shot next-run flag; StartRunReport consumes and clears it, and finishing the report disables collection.
 
 These statistics are a future input to repack.upload's measured repack priority and to controlled runtime-prefetch experiments. This implementation does not yet optimize RPF layout, automatically prefetch assets, or tune a storage medium. It also does not count arbitrary CPU loads/stores, GPU shader memory accesses, or every ordinary Win32/C runtime file read. Broader memory access sampling and OS/device-level I/O tracing remain separate instrumentation tasks.
 
@@ -78,6 +79,13 @@ The DirectStorage report is the source/provenance layer, not a profiler for arbi
 1. **Source acquisition (implemented in PR #13, pending exact-head CI):** DirectStorage file reads, explicit memory-source requests, source operation timing, and conservative memory-to-file provenance. This captures only the operations routed through the DirectStorage shim.
 2. **Guest CPU loads/stores (proposed FEX work):** instrument FEX's guest-memory IR operations, not its CPU-context/register operations. FEX's current IR documentation distinguishes explicit guest LoadMem/StoreMem-style operations from tracked x86 state; its Pass/PassManager architecture permits a narrowly scoped IR pass. The current tree includes LoadMem, StoreMem, pair/TSO forms and vector masked/gather paths, so an implementation must audit the full guest-memory opcode family rather than only scalar loads. Candidate reference revisions: [FEX IR documentation](https://github.com/FEX-Emu/FEX/blob/986fd6949b3c46853e5f9ad18836029a9ea87580/FEXCore/docs/IR.md), [IR pass manager](https://github.com/FEX-Emu/FEX/blob/5d3bcec8bc6427eaddf47a28dc9ee1bbff771789/FEXCore/Source/Interface/IR/PassManager.cpp), and [FEX profiler interface](https://github.com/FEX-Emu/FEX/blob/b13e348551369b0ed70d17936912ed01eaa5013b/FEXCore/include/FEXCore/Utils/Profiler.h). These are design references only; no FEX patch or per-memory-access feature is claimed.
 3. **GPU accesses (separate proposed work):** D3D12 descriptor/resource/queue telemetry identifies submitted resources and lifetimes, not actual shader reads. Exact or sampled shader accesses require instrumentation in the translated shader representation (and a bounded counter/readback path). Texture tiling/swizzle and compression mean shader coordinates cannot be naively treated as linear RPF byte offsets. Begin with resource/descriptor usage and instrument selected buffer ranges only after a concrete backend path is identified.
+
+
+### PengVIn inspiration review
+
+Reviewed [PengVIn on Radicle](https://radicle.network/nodes/iris.radicle.network/rad%3Az2K8fticzSEZb5PF9YDFk2GHY3V3b), source revision bd66bedcb0c35edd55cee7e90a3a0a9e207dce47. The workspace is GPL-3.0-or-later and targets Linux, AVX2 and AMD RDNA 2/3/4; that is not a direct fit for ARM64 RK3588 + MI50 gfx906/Vega 20. The requested clone could not resolve iris.radicle.network from the engineering environment, so review used the official Radicle node's project and raw-source views; no local checkout or local build is claimed.
+
+Use only the design lessons: opt-in probes at explicit runtime boundaries; separate probe events from persisted run profiles; refuse resource reclamation when writer/free coverage is incomplete; and account host/device texture residency explicitly. Do not copy PengVIn code, shaders, assets, glyph images or RDNA4 budget assumptions. Its workspace GPL and mixed third-party inventory require file-level review before any future source reuse. No PengVIn source or assets were copied into SixEra or OpenEra.
 
 ### Proposed CPU instrumentation contract
 
