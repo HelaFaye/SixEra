@@ -12,6 +12,8 @@ class StubRegistry;
 
 namespace OpenEra::Graphics
 {
+class DescriptorSubmissionLease;
+
 // The console Direct3D 12.x device (d3d12_xs.dll on Xbox Series X|S, d3d12_x.dll
 // on Xbox One). Its interfaces aren't publicly documented, so this is the
 // observation step of #27: D3D12XboxCreateDevice returns a recording stand-in.
@@ -30,6 +32,9 @@ bool AddConsoleDeviceExports(Kernel::ShimModule& module, Kernel::StubRegistry* s
 // Reports title-visible descriptor-memory write-watch pages to the descriptor tracker.
 void ObserveDescriptorWriteWatch(const void* base, uint64_t size, void* const* pages, uint64_t pageCount,
                                  uint64_t pageBytes) noexcept;
+
+// Polls all title-backed heaps held by the admitted lease, then validates the same slot generations.
+[[nodiscard]] bool ValidateDescriptorSubmissionLease(const DescriptorSubmissionLease& lease) noexcept;
 
 // Frames of console titles OpenEra has presented to their windows so far, in this process.
 [[nodiscard]] uint64_t PresentedFrames() noexcept;
