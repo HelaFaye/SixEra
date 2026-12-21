@@ -1,6 +1,6 @@
 # SixEra porting progress
 
-Last updated: 2026-12-19 (descriptor runtime review and handoff revision)
+Last updated: 2026-12-21 (DirectStorage telemetry CI and profile-consumer checkpoint)
 
 ## Mission and architecture
 
@@ -376,3 +376,13 @@ All profiles and report files remain local-only. CI remains synthetic-only. No a
 ## Full-allocation decommit clarification — 2026-12-21
 
 The latest telemetry code handles both whole-reservation VirtualFree(MEM_RELEASE) and zero-size VirtualFree(MEM_DECOMMIT). The shim captures the full VirtualQuery allocation extent before the operation and invalidates all overlapping provenance after successful decommit/release, including origins registered at interior destinations. Partial decommits continue to invalidate only the requested region. Both OpenEra and SixEra have identical MemoryShims.cpp and FileMemoryShimTests.cpp blobs for the two full-allocation regression tests. Exact-head CI is running on OpenEra caf4579fb2b6bd898e7f8180165ee9cf464890ba (workflow #50916956454) and SixEra 0689027d6c734218a077a0cac3650cda6333f9c3 (workflow #50916970598); keep both draft until their current-head workflows pass.
+## DirectStorage telemetry exact-head verification — 2026-12-21
+
+- OpenEra [PR #26](https://github.com/HelaFaye/OpenEra/pull/26) is open/draft/mergeable at `b5b3fd92f197a457cc972747ca83081fec4acf14`. Exact-head workflow [#50917607532](https://github.com/HelaFaye/OpenEra/actions/runs/50917607532) completed successfully: MSVC + Core Check/CTest, Clang-CL build/test, clang-format/clang-tidy, and compatibility docs.
+- SixEra [PR #13](https://github.com/HelaFaye/SixEra/pull/13) is open/draft/mergeable at `567d0a540b4340bcc705150fd929ae53c6c04aef`, stacked on `integration/victory-full-port-20261219`. Exact-head workflow [#50917611263](https://github.com/HelaFaye/SixEra/actions/runs/50917611263) completed successfully across the same four gates.
+- The two telemetry PRs retain the same generic collector, DirectStorage shim and regression-test implementation; the producer identity/build configuration and repository-specific integration records differ. OpenEra's original `CONTRIBUTING.md` remains authoritative; no VIctory-specific implementation is being backported.
+- vicerpf [PR #6](https://github.com/HelaFaye/vicerpf/pull/6) is open/draft/mergeable at `86cfe1f6258d30c3eded23d3080bac1debcd9783`. Exact-head workflow [#50920119840](https://github.com/HelaFaye/vicerpf/actions/runs/50920119840) is still active: Windows/Ubuntu tests and several application builds are running, while macOS jobs were queued at the last inspection. Do not treat it as green or superseded; leave it running.
+- repack.upload [PR #1](https://github.com/HelaFaye/repack.upload/pull/1) remains the documentation/policy contract. Its rules require complete ranges and independently verified source identity before mapping or layout planning.
+- The current OpenEra/SixEra exporter writes null source sizes and SHA-256 values. vicerpf's `profile inspect` is therefore the current implemented consumer; it validates and summarizes without opening archives, mapping entries, or planning changes. This identity blocker is intentional. A future mapper must not bypass it by matching paths or basenames.
+- No automatic repack, prefetch, warm-up, profile upload, real-title profile capture, real-game test, or hardware qualification is implemented or claimed. All CI fixtures remain synthetic.
+
