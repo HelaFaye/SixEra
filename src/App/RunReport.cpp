@@ -82,7 +82,7 @@ void WriteAccessLocked(const Report& report) noexcept
     }
     try
     {
-        const auto writeAtomic = [&report](const std::filesystem::path& final, const std::string& contents)
+        const auto writeAtomic = [](const std::filesystem::path& final, const std::string& contents)
         {
             auto temporary = final;
             temporary += ".tmp";
