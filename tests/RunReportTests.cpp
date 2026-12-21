@@ -60,7 +60,7 @@ TEST_CASE("A run report keeps its summary current and finishes once", "[app][rep
     OpenEra::Kernel::StubRegistry stubs(log);
     const auto summary = folder.Path / "summary.txt";
 
-    OpenEra::App::StartRunReport(folder.Path, stubs, "OpenEra report\r\n");
+    OpenEra::App::StartRunReport(folder.Path, stubs, "OpenEra report\r\n", true);
     OpenEra::Kernel::AccessStats::Instance().RecordFileRead("synthetic/fixture.rpf", 0x1000, 512, 250);
     std::string text = ReadAll(summary);
     CHECK(text.starts_with("OpenEra report\r\nStatus: running"));
