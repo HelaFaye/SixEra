@@ -32,6 +32,9 @@ The JSON export redacts process addresses. For an `address_only` range, `source_
 
 JSON source paths are UTF-8 and title-relative. Sources outside the title root use a generic `outside_title` scope and null path; unresolved sources use an `unknown` scope and null path.
 
+## Allocation lifetime invalidation
+
+Memory provenance is invalidated after successful VirtualFree operations. The shim obtains the full allocation range before MEM_RELEASE, and also for MEM_DECOMMIT with a zero byte count, which decommits the complete reservation. It removes all overlapping origins, including those registered at interior destinations, not only an origin keyed at the base pointer. Partial decommits invalidate only their requested region. Synthetic shim tests cover full release and zero-size full decommit with an interior tracked destination.
 ## Measurement boundaries
 
 This is **not** a general CPU/GPU memory profiler. It does not count arbitrary CPU loads/stores, GPU shader memory operations, cache hits/misses, or all ordinary Win32/C runtime file reads. It records the source operations routed through the current DirectStorage shim implementation and memory-origin relationships that those operations establish.
