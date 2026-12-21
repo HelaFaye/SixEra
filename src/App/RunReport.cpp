@@ -13,6 +13,7 @@
 
 #include <Windows.h>
 
+#include "Kernel/AccessStats.h"
 #include "Kernel/StubRegistry.h"
 
 namespace OpenEra::App
@@ -64,9 +65,37 @@ std::string Now()
                        std::chrono::floor<std::chrono::seconds>(std::chrono::system_clock::now()));
 }
 
+// Writes access counters separately so paths and range details stay out of the headline summary.
+void WriteAccessLocked(const Report& report) noexcept
+{
+    try
+    {
+        const auto final = report.Folder / "access.txt";
+        auto temporary = final;
+        temporary += ".tmp";
+        {
+            std::ofstream out(temporary, std::ios::binary | std::ios::trunc);
+            out << Kernel::AccessStats::Instance().FormatReport();
+            if (!out.flush())
+            {
+                return;
+            }
+        }
+        if (MoveFileExW(temporary.c_str(), final.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH) ==
+            FALSE)
+        {
+            return;
+        }
+    }
+    catch (...) // NOLINT(bugprone-empty-catch): diagnostics must never affect the title.
+    {
+    }
+}
+
 // Rewrites summary.txt if the summary or status changed. Called with the state locked.
 void WriteLocked(Report& report, std::string_view status) noexcept
 {
+    WriteAccessLocked(report);
     try
     {
         auto lines = report.Stubs->SummaryLines();
@@ -162,6 +191,7 @@ std::filesystem::path CreateReportFolder(const std::filesystem::path& titleData,
 void StartRunReport(const std::filesystem::path& folder, Kernel::StubRegistry& stubs, std::string header)
 {
     FinishRunReport("ended: another report started");
+    Kernel::AccessStats::Instance().Reset();
     const std::scoped_lock control(Control());
     auto& report = State();
     {
