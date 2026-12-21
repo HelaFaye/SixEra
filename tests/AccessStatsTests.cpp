@@ -8,8 +8,7 @@
 
 using namespace OpenEra::Kernel;
 
-TEST_CASE("Access statistics are opt-in and can be enabled for an individual run",
-          "[kernel][access-stats]")
+TEST_CASE("Access statistics are opt-in and can be enabled for an individual run", "[kernel][access-stats]")
 {
     AccessStats stats(false);
     stats.RecordFileRead("synthetic/fixture.rpf", 0x1000, 512, 10);
