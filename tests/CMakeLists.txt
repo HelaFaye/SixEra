@@ -13,6 +13,7 @@ list(APPEND CMAKE_MODULE_PATH ${catch2_SOURCE_DIR}/extras)
 include(Catch)
 
 add_executable(OpenEraTests
+    AccessStatsTests.cpp
     AdapterSelectionTests.cpp
     AssertTests.cpp
     AudioShimTests.cpp
