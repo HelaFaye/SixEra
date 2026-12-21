@@ -1,4 +1,5 @@
 #include <bit>
+#include <cstddef>
 #include <cstdint>
 #include <string>
 
@@ -8,8 +9,7 @@
 
 using namespace OpenEra::Kernel;
 
-TEST_CASE("Versioned access JSON exports all ranges and redacts raw process addresses",
-          "[kernel][access-stats]")
+TEST_CASE("JSON access profiles escape paths and redact process addresses", "[kernel][access-stats]")
 {
     AccessStats stats;
     constexpr uintptr_t kAddress = 0x7ABCDEF012;
