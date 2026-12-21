@@ -61,6 +61,7 @@ public:
     [[nodiscard]] size_t HeapCount() const noexcept { return m_heaps.size(); }
     [[nodiscard]] size_t SlotCount() const noexcept { return m_slots.size(); }
     [[nodiscard]] std::span<const DescriptorSlotSnapshot> Slots() const noexcept { return m_slots; }
+    [[nodiscard]] std::span<const std::shared_ptr<DescriptorHeapTracker>> Heaps() const noexcept { return m_heaps; }
 
     // Revalidates the exact admitted slot generations and live heap pins before native submission.
     [[nodiscard]] bool ValidateForSubmit() const noexcept;
