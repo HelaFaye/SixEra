@@ -199,26 +199,26 @@ AccessStats::OperationScope AccessStats::BeginOperation() noexcept
 {
     if (!m_enabled.load(std::memory_order_relaxed))
     {
-        return {};
+        return OperationScope{};
     }
     try
     {
         const std::scoped_lock lock(m_mutex);
         if (!m_enabled.load(std::memory_order_relaxed))
         {
-            return {};
+            return OperationScope{};
         }
         if (m_activeOperations == std::numeric_limits<uint64_t>::max())
         {
             m_droppedEvents.fetch_add(1, std::memory_order_relaxed);
-            return {};
+            return OperationScope{};
         }
         const auto thread = std::this_thread::get_id();
         auto& threadOperations = m_activeByThread[thread];
         if (threadOperations == std::numeric_limits<uint64_t>::max())
         {
             m_droppedEvents.fetch_add(1, std::memory_order_relaxed);
-            return {};
+            return OperationScope{};
         }
         ++threadOperations;
         ++m_activeOperations;
@@ -227,7 +227,7 @@ AccessStats::OperationScope AccessStats::BeginOperation() noexcept
     catch (...)
     {
         m_droppedEvents.fetch_add(1, std::memory_order_relaxed);
-        return {};
+        return OperationScope{};
     }
 }
 
