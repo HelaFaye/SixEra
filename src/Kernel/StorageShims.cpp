@@ -81,7 +81,8 @@ struct StandIn
     std::string_view Name;
     std::atomic<uint32_t> References{1};
     HANDLE File = INVALID_HANDLE_VALUE; // A file's handle, open for reading.
-    std::string FilePath;                     // Title-relative, never a host absolute path.
+    // Title-relative only; never store a host absolute path in the run report.
+    std::string FilePath;
     // Status arrays: each entry's result, E_PENDING until the requests before it are done.
     std::vector<std::atomic<int32_t>> Statuses;
     // Queues: their requests and the thread running them.
@@ -324,9 +325,9 @@ std::string_view RequestFailure(uint64_t options) noexcept
         {
             if ((request.Options & kMemorySource) != 0)
             {
-                AccessStats::Instance().CopyMemoryOrigin(
-                    std::bit_cast<const void*>(request.Source), output.data(), request.SourceSize, request.SourceSize,
-                    true);
+                const void* const source = std::bit_cast<const void*>(request.Source);
+                AccessStats::Instance().CopyMemoryOrigin(source, output.data(), request.SourceSize, request.SourceSize,
+                                                         true);
             }
             else
             {
@@ -360,9 +361,9 @@ std::string_view RequestFailure(uint64_t options) noexcept
         {
             if ((request.Options & kMemorySource) != 0)
             {
-                AccessStats::Instance().CopyMemoryOrigin(
-                    std::bit_cast<const void*>(request.Source), destination.data(), request.SourceSize, *inflated,
-                    false);
+                const void* const source = std::bit_cast<const void*>(request.Source);
+                AccessStats::Instance().CopyMemoryOrigin(source, destination.data(), request.SourceSize, *inflated,
+                                                         false);
             }
             else
             {
