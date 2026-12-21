@@ -1,0 +1,314 @@
+#include "AccessStats.h"
+
+#include <algorithm>
+#include <bit>
+#include <format>
+#include <limits>
+#include <span>
+#include <tuple>
+#include <utility>
+
+namespace OpenEra::Kernel
+{
+namespace
+{
+constexpr uint64_t kRangeBytes = 0x1'0000;
+constexpr std::string_view kUnknownSource = "<unknown-file>";
+constexpr std::string_view kMemorySource = "<memory-address>";
+
+uint64_t EndOf(uint64_t start, uint64_t size) noexcept
+{
+    return size > std::numeric_limits<uint64_t>::max() - start ? std::numeric_limits<uint64_t>::max()
+                                                               : start + size;
+}
+} // namespace
+
+bool AccessStats::Key::operator<(const Key& other) const noexcept
+{
+    return std::tie(Source, Offset, Precision) < std::tie(other.Source, other.Offset, other.Precision);
+}
+
+AccessStats& AccessStats::Instance() noexcept
+{
+    static AccessStats stats;
+    return stats;
+}
+
+void AccessStats::Reset() noexcept
+{
+    const std::scoped_lock lock(m_mutex);
+    m_ranges.clear();
+    m_origins.clear();
+    m_fileRequests = 0;
+    m_fileBytes = 0;
+    m_memoryRequests = 0;
+    m_memoryBytes = 0;
+    m_unattributedMemoryRequests = 0;
+}
+
+void AccessStats::AddRangeLocked(std::string_view source, uint64_t offset, uint64_t spanBytes,
+                                 uint64_t observedBytes, uint64_t durationNs, bool memory,
+                                 AccessPrecision precision)
+{
+    if (spanBytes == 0)
+    {
+        return;
+    }
+
+    const uint64_t end = EndOf(offset, spanBytes);
+    const uint64_t first = offset & ~(kRangeBytes - 1);
+    const uint64_t last = (end - 1) & ~(kRangeBytes - 1);
+    for (uint64_t bin = first;; bin += kRangeBytes)
+    {
+        const uint64_t overlapStart = std::max(offset, bin);
+        const uint64_t overlapEnd = precision == AccessPrecision::SourceSpan
+                                        ? std::min(end, bin + kRangeBytes)
+                                        : std::min(end, bin + kRangeBytes);
+        const uint64_t overlap = overlapEnd > overlapStart ? overlapEnd - overlapStart : 0;
+        auto& bucket = m_ranges[Key{.Source = std::string(source), .Offset = bin, .Precision = precision}];
+        if (memory)
+        {
+            ++bucket.MemoryRequests;
+            bucket.MemoryBytes += observedBytes == 0 ? overlap : std::min(observedBytes, overlap);
+        }
+        else
+        {
+            ++bucket.FileRequests;
+            bucket.FileBytes += overlap;
+        }
+        bucket.DurationNs += durationNs;
+        if (precision != AccessPrecision::Exact || bin == last || bin > std::numeric_limits<uint64_t>::max() - kRangeBytes)
+        {
+            break;
+        }
+    }
+}
+
+void AccessStats::RecordFileRead(std::string_view source, uint64_t offset, uint64_t bytes,
+                                 uint64_t durationNs) noexcept
+{
+    if (bytes == 0)
+    {
+        return;
+    }
+    try
+    {
+        const std::scoped_lock lock(m_mutex);
+        ++m_fileRequests;
+        m_fileBytes += bytes;
+        AddRangeLocked(source.empty() ? kUnknownSource : source, offset, bytes, bytes, durationNs, false,
+                       AccessPrecision::Exact);
+    }
+    catch (...) // NOLINT(bugprone-empty-catch): telemetry must not affect the read.
+    {
+    }
+}
+
+void AccessStats::InvalidateMemoryLocked(uintptr_t base, uint64_t size)
+{
+    if (size == 0)
+    {
+        m_origins.erase(base);
+        return;
+    }
+    const uint64_t end = EndOf(base, size);
+    for (auto at = m_origins.begin(); at != m_origins.end();)
+    {
+        const uint64_t originEnd = EndOf(at->second.Base, at->second.Size);
+        if (base < originEnd && at->second.Base < end)
+        {
+            at = m_origins.erase(at);
+        }
+        else
+        {
+            ++at;
+        }
+    }
+}
+
+void AccessStats::RegisterMemoryLocked(uintptr_t base, uint64_t size, std::string_view source,
+                                       uint64_t sourceOffset, uint64_t sourceBytes, bool exact)
+{
+    if (base == 0 || size == 0 || sourceBytes == 0 || source.empty())
+    {
+        return;
+    }
+    InvalidateMemoryLocked(base, size);
+    m_origins.insert_or_assign(base, Origin{.Base = base,
+                                            .Size = size,
+                                            .Source = std::string(source),
+                                            .SourceOffset = sourceOffset,
+                                            .SourceBytes = sourceBytes,
+                                            .Exact = exact && size == sourceBytes});
+}
+
+void AccessStats::RegisterFileBackedMemory(const void* base, uint64_t size, std::string_view source,
+                                           uint64_t sourceOffset, uint64_t sourceBytes, bool exact) noexcept
+{
+    try
+    {
+        const std::scoped_lock lock(m_mutex);
+        RegisterMemoryLocked(std::bit_cast<uintptr_t>(base), size, source, sourceOffset, sourceBytes, exact);
+    }
+    catch (...) // NOLINT(bugprone-empty-catch): mapping failure only loses attribution.
+    {
+    }
+}
+
+void AccessStats::RecordMemoryRead(const void* address, uint64_t bytes, uint64_t durationNs) noexcept
+{
+    if (address == nullptr || bytes == 0)
+    {
+        return;
+    }
+    try
+    {
+        const uintptr_t at = std::bit_cast<uintptr_t>(address);
+        const uint64_t end = EndOf(at, bytes);
+        const std::scoped_lock lock(m_mutex);
+        ++m_memoryRequests;
+        m_memoryBytes += bytes;
+
+        const auto next = m_origins.upper_bound(at);
+        if (next != m_origins.begin())
+        {
+            const auto found = std::prev(next);
+            const Origin& origin = found->second;
+            const uint64_t originEnd = EndOf(origin.Base, origin.Size);
+            if (at >= origin.Base && end <= originEnd)
+            {
+                if (origin.Exact)
+                {
+                    AddRangeLocked(origin.Source, origin.SourceOffset + (at - origin.Base), bytes, bytes, durationNs,
+                                   true, AccessPrecision::Exact);
+                }
+                else
+                {
+                    AddRangeLocked(origin.Source, origin.SourceOffset, origin.SourceBytes, bytes, durationNs, true,
+                                   AccessPrecision::SourceSpan);
+                }
+                return;
+            }
+        }
+
+        ++m_unattributedMemoryRequests;
+        AddRangeLocked(kMemorySource, at, bytes, bytes, durationNs, true, AccessPrecision::AddressOnly);
+    }
+    catch (...) // NOLINT(bugprone-empty-catch): telemetry must not affect the read.
+    {
+    }
+}
+
+void AccessStats::CopyMemoryOrigin(const void* source, const void* destination, uint64_t sourceBytes,
+                                   uint64_t destinationBytes, bool exact) noexcept
+{
+    if (source == nullptr || destination == nullptr || sourceBytes == 0 || destinationBytes == 0)
+    {
+        return;
+    }
+    try
+    {
+        const uintptr_t sourceAt = std::bit_cast<uintptr_t>(source);
+        const uintptr_t destinationAt = std::bit_cast<uintptr_t>(destination);
+        const uint64_t sourceEnd = EndOf(sourceAt, sourceBytes);
+        const std::scoped_lock lock(m_mutex);
+        const auto next = m_origins.upper_bound(sourceAt);
+        if (next == m_origins.begin())
+        {
+            return;
+        }
+        const Origin origin = std::prev(next)->second;
+        if (sourceAt < origin.Base || sourceEnd > EndOf(origin.Base, origin.Size))
+        {
+            return;
+        }
+
+        uint64_t sourceOffset = origin.SourceOffset;
+        uint64_t sourceSpan = origin.SourceBytes;
+        bool exactResult = false;
+        if (origin.Exact)
+        {
+            sourceOffset += sourceAt - origin.Base;
+            sourceSpan = sourceBytes;
+            exactResult = exact && sourceBytes == destinationBytes;
+        }
+        RegisterMemoryLocked(destinationAt, destinationBytes, origin.Source, sourceOffset, sourceSpan, exactResult);
+    }
+    catch (...) // NOLINT(bugprone-empty-catch): mapping failure only loses attribution.
+    {
+    }
+}
+
+void AccessStats::InvalidateMemory(const void* address, uint64_t size) noexcept
+{
+    if (address == nullptr)
+    {
+        return;
+    }
+    try
+    {
+        const std::scoped_lock lock(m_mutex);
+        InvalidateMemoryLocked(std::bit_cast<uintptr_t>(address), size);
+    }
+    catch (...) // NOLINT(bugprone-empty-catch): stale attribution is preferable to a runtime failure.
+    {
+    }
+}
+
+AccessStatsSnapshot AccessStats::Snapshot() const
+{
+    const std::scoped_lock lock(m_mutex);
+    AccessStatsSnapshot snapshot{.FileRequests = m_fileRequests,
+                                 .FileBytes = m_fileBytes,
+                                 .MemoryRequests = m_memoryRequests,
+                                 .MemoryBytes = m_memoryBytes,
+                                 .UnattributedMemoryRequests = m_unattributedMemoryRequests};
+    snapshot.Ranges.reserve(m_ranges.size());
+    for (const auto& [key, bucket] : m_ranges)
+    {
+        snapshot.Ranges.push_back(AccessRangeSummary{.Source = key.Source,
+                                                     .Offset = key.Offset,
+                                                     .Precision = key.Precision,
+                                                     .FileRequests = bucket.FileRequests,
+                                                     .MemoryRequests = bucket.MemoryRequests,
+                                                     .FileBytes = bucket.FileBytes,
+                                                     .MemoryBytes = bucket.MemoryBytes,
+                                                     .DurationNs = bucket.DurationNs});
+    }
+    std::ranges::stable_sort(snapshot.Ranges, [](const AccessRangeSummary& left, const AccessRangeSummary& right)
+                             {
+                                 const uint64_t leftCount = left.FileRequests + left.MemoryRequests;
+                                 const uint64_t rightCount = right.FileRequests + right.MemoryRequests;
+                                 return leftCount > rightCount;
+                             });
+    return snapshot;
+}
+
+std::string AccessStats::FormatReport() const
+{
+    const auto snapshot = Snapshot();
+    std::string report = std::format(
+        "Access telemetry (64 KiB bins; DirectStorage reads and explicit memory-source reads only; not arbitrary CPU/GPU load counts)\r\n"
+        "File reads: {} requests, {} bytes\r\n"
+        "Memory-source reads: {} requests, {} bytes ({} unattributed)\r\n"
+        "Ranges: source | offset | precision | file requests/bytes | memory requests/bytes | duration ns\r\n",
+        snapshot.FileRequests, snapshot.FileBytes, snapshot.MemoryRequests, snapshot.MemoryBytes,
+        snapshot.UnattributedMemoryRequests);
+    constexpr size_t kMaximumRanges = 128;
+    for (const auto& range : std::span(snapshot.Ranges).first(std::min(snapshot.Ranges.size(), kMaximumRanges)))
+    {
+        const std::string_view precision = range.Precision == AccessPrecision::Exact
+                                               ? "exact"
+                                               : range.Precision == AccessPrecision::SourceSpan ? "source-span"
+                                                                                               : "address-only";
+        report += std::format("{} | {:#x} | {} | {}/{} | {}/{} | {}\r\n", range.Source, range.Offset,
+                              precision, range.FileRequests, range.FileBytes, range.MemoryRequests,
+                              range.MemoryBytes, range.DurationNs);
+    }
+    if (snapshot.Ranges.empty())
+    {
+        report += "no access events recorded\r\n";
+    }
+    return report;
+}
+} // namespace OpenEra::Kernel
