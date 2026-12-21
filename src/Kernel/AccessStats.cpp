@@ -95,7 +95,10 @@ void AccessStats::SetEnabled(bool enabled) noexcept
             return;
         }
         m_enabled.store(false, std::memory_order_relaxed);
-        m_storage.reset();
+        if (m_storage)
+        {
+            m_storage->Origins.clear();
+        }
     }
     catch (...)
     {
