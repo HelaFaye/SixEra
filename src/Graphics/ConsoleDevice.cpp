@@ -7758,8 +7758,15 @@ HRESULT STDMETHODCALLTYPE QueuePresent(StandIn* self, UINT planeCount, const Con
                 return FromHresult(E_POINTER);
             }
 
-            const ConsolePresentPlaneParameters& picture = planes[0];
-            if (picture.ResourceCount != 1 || picture.Resources == nullptr || picture.Resources[0] == nullptr)
+            const std::span<const ConsolePresentPlaneParameters> planeRecords{planes, planeCount};
+            const ConsolePresentPlaneParameters& picture = planeRecords.front();
+            if (picture.ResourceCount != 1 || picture.Resources == nullptr)
+            {
+                Record("queue::slot032 present", "plane 0 must contain exactly one resource");
+                return FromHresult(E_INVALIDARG);
+            }
+            const std::span<ID3D12Resource*> resources{picture.Resources, picture.ResourceCount};
+            if (resources.front() == nullptr)
             {
                 Record("queue::slot032 present", "plane 0 must contain exactly one resource");
                 return FromHresult(E_INVALIDARG);
@@ -7767,16 +7774,16 @@ HRESULT STDMETHODCALLTYPE QueuePresent(StandIn* self, UINT planeCount, const Con
 
             // Resource arrays contain the title-facing COM objects. Check our stand-ins' kind
             // before unwrapping, while still accepting an already-native ID3D12Resource pointer.
-            if (IsStandIn(picture.Resources[0]))
+            if (IsStandIn(resources.front()))
             {
-                const void* const resourceObject = picture.Resources[0];
+                const void* const resourceObject = resources.front();
                 const auto* const standIn = static_cast<const StandIn*>(resourceObject);
                 if (standIn->Type != Kind::Resource)
                 {
                     return FromHresult(E_INVALIDARG);
                 }
             }
-            auto* const inner = Unwrap<ID3D12Resource>(picture.Resources[0]);
+            auto* const inner = Unwrap<ID3D12Resource>(resources.front());
             if (inner == nullptr)
             {
                 return FromHresult(E_INVALIDARG);
