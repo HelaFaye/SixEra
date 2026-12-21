@@ -1,5 +1,6 @@
 #pragma once
 
+#include <atomic>
 #include <cstdint>
 #include <map>
 #include <mutex>
@@ -43,10 +44,12 @@ struct AccessStatsSnapshot
 class AccessStats
 {
 public:
-    AccessStats() = default;
+    explicit AccessStats(bool enabled = true) noexcept : m_enabled(enabled) {}
 
     [[nodiscard]] static AccessStats& Instance() noexcept;
     void Reset() noexcept;
+    void SetEnabled(bool enabled) noexcept;
+    [[nodiscard]] bool IsEnabled() const noexcept;
 
     void RecordFileRead(std::string_view source, uint64_t offset, uint64_t bytes, uint64_t durationNs) noexcept;
     void RegisterFileBackedMemory(const void* base, uint64_t size, std::string_view source, uint64_t sourceOffset,
@@ -96,6 +99,7 @@ private:
                               uint64_t sourceBytes, bool exact);
     void InvalidateMemoryLocked(uintptr_t base, uint64_t size) noexcept;
 
+    std::atomic<bool> m_enabled;
     mutable std::mutex m_mutex;
     std::map<Key, Bucket> m_ranges;
     std::map<uintptr_t, Origin> m_origins;
