@@ -5,6 +5,7 @@
 #include <format>
 #include <iterator>
 #include <limits>
+#include <memory>
 #include <span>
 #include <tuple>
 #include <utility>
@@ -46,6 +47,69 @@ uint64_t EndOf(uint64_t start, uint64_t size) noexcept
     }
     return start + size;
 }
+
+std::string_view JsonPrecisionName(AccessPrecision precision) noexcept
+{
+    switch (precision)
+    {
+    case AccessPrecision::Exact:
+        return "exact";
+    case AccessPrecision::SourceSpan:
+        return "source_span";
+    case AccessPrecision::AddressOnly:
+        return "address_only";
+    }
+    return "unknown";
+}
+
+std::string EscapeJsonString(std::string_view value)
+{
+    constexpr char kHex[] = "0123456789abcdef";
+    std::string escaped;
+    escaped.reserve(value.size());
+    for (const char raw : value)
+    {
+        const auto character = static_cast<unsigned char>(raw);
+        switch (character)
+        {
+        case '"':
+            escaped += "\\\"";
+            break;
+        case '\\':
+            escaped += "\\\\";
+            break;
+        case '\b':
+            escaped += "\\b";
+            break;
+        case '\f':
+            escaped += "\\f";
+            break;
+        case '\n':
+            escaped += "\\n";
+            break;
+        case '\r':
+            escaped += "\\r";
+            break;
+        case '\t':
+            escaped += "\\t";
+            break;
+        default:
+            if (character < 0x20)
+            {
+                escaped += "\\u00";
+                escaped.push_back(kHex[character >> 4U]);
+                escaped.push_back(kHex[character & 0x0fU]);
+            }
+            else
+            {
+                escaped.push_back(raw);
+            }
+            break;
+        }
+    }
+    return escaped;
+}
+
 } // namespace
 
 bool AccessStats::Key::operator<(const Key& other) const noexcept
@@ -74,9 +138,12 @@ void AccessStats::Reset() noexcept
         m_memoryRequests = 0;
         m_memoryBytes = 0;
         m_unattributedMemoryRequests = 0;
+        m_droppedEvents.store(0, std::memory_order_relaxed);
     }
     catch (...)
     {
+        m_enabled.store(false, std::memory_order_relaxed);
+        m_droppedEvents.fetch_add(1, std::memory_order_relaxed);
     }
 }
 
@@ -89,7 +156,7 @@ void AccessStats::SetEnabled(bool enabled) noexcept
         {
             if (!m_storage)
             {
-                m_storage.emplace();
+                m_storage = std::make_unique<Storage>();
             }
             m_enabled.store(true, std::memory_order_relaxed);
             return;
@@ -103,6 +170,7 @@ void AccessStats::SetEnabled(bool enabled) noexcept
     catch (...)
     {
         m_enabled.store(false, std::memory_order_relaxed);
+        m_droppedEvents.fetch_add(1, std::memory_order_relaxed);
     }
 }
 
@@ -177,6 +245,7 @@ void AccessStats::RecordFileRead(std::string_view source, uint64_t offset, uint6
     }
     catch (...) // NOLINT(bugprone-empty-catch): telemetry must not affect the read.
     {
+        m_droppedEvents.fetch_add(1, std::memory_order_relaxed);
     }
 }
 
@@ -244,6 +313,7 @@ void AccessStats::RegisterFileBackedMemory(const void* base, uint64_t size, std:
     }
     catch (...) // NOLINT(bugprone-empty-catch): mapping failure only loses attribution.
     {
+        m_droppedEvents.fetch_add(1, std::memory_order_relaxed);
     }
 }
 
@@ -297,6 +367,7 @@ void AccessStats::RecordMemoryRead(const void* address, uint64_t bytes, uint64_t
     }
     catch (...) // NOLINT(bugprone-empty-catch): telemetry must not affect the read.
     {
+        m_droppedEvents.fetch_add(1, std::memory_order_relaxed);
     }
 }
 
@@ -347,6 +418,7 @@ void AccessStats::CopyMemoryOrigin(const void* source, const void* destination, 
     }
     catch (...) // NOLINT(bugprone-empty-catch): mapping failure only loses attribution.
     {
+        m_droppedEvents.fetch_add(1, std::memory_order_relaxed);
     }
 }
 
@@ -367,6 +439,7 @@ void AccessStats::InvalidateMemory(const void* address, uint64_t size) noexcept
     }
     catch (...) // NOLINT(bugprone-empty-catch): stale attribution is preferable to a runtime failure.
     {
+        m_droppedEvents.fetch_add(1, std::memory_order_relaxed);
     }
 }
 
@@ -378,6 +451,7 @@ AccessStatsSnapshot AccessStats::Snapshot() const
                                  .MemoryRequests = m_memoryRequests,
                                  .MemoryBytes = m_memoryBytes,
                                  .UnattributedMemoryRequests = m_unattributedMemoryRequests,
+                                 .DroppedEvents = m_droppedEvents.load(std::memory_order_relaxed),
                                  .Ranges = {}};
     if (!m_storage)
     {
@@ -417,6 +491,9 @@ std::string AccessStats::FormatReport() const
     report += " bytes (";
     report += std::to_string(snapshot.UnattributedMemoryRequests);
     report += " unattributed)\r\n";
+    report += "Dropped collector events: ";
+    report += std::to_string(snapshot.DroppedEvents);
+    report += " (nonzero means the profile is incomplete)\r\n";
     report += "Ranges: source | offset | precision | extent bytes | file requests/bytes | "
               "memory requests/bytes | duration ns\r\n";
 
@@ -464,4 +541,188 @@ std::string AccessStats::FormatReport() const
     }
     return report;
 }
+
+std::string AccessStats::FormatJsonReport() const
+{
+    const auto snapshot = Snapshot();
+    std::map<std::string, size_t> sourceIndexes;
+    for (const auto& range : snapshot.Ranges)
+    {
+        if (range.Precision != AccessPrecision::AddressOnly && range.Source != kMemorySource)
+        {
+            sourceIndexes.try_emplace(range.Source, 0);
+        }
+    }
+    size_t nextSourceIndex = 0;
+    for (auto& [source, index] : sourceIndexes)
+    {
+        static_cast<void>(source);
+        index = nextSourceIndex++;
+    }
+
+    std::string report;
+    report.reserve(1024 + snapshot.Ranges.size() * 192);
+    report += "{\n";
+    report += "  \"format\": \"repack.upload/access-profile\",\n";
+    report += "  \"format_version\": 1,\n";
+    report += "  \"producer\": {\"name\": \"OpenEra\", \"revision\": null, ";
+    report += "\"instrumentation\": \"directstorage-source-v1\"},\n";
+    report += "  \"run\": {\n";
+    report += "    \"started_at\": null,\n";
+    report += "    \"ended_at\": null,\n";
+    report += "    \"game_build\": null,\n";
+    report += "    \"workload_id\": null,\n";
+    report += "    \"cache_state\": \"unknown\",\n";
+    report += "    \"storage\": {\"medium\": \"unknown\", \"device\": null, \"filesystem\": null},\n";
+    report += "    \"host\": {\"os\": \"Windows\", \"architecture\": \"x86_64\"}\n";
+    report += "  },\n";
+    report += "  \"coverage\": {\n";
+    report += "    \"event_sources\": [\"directstorage_file_source\", ";
+    report += "\"directstorage_explicit_memory_source\"],\n";
+    report += "    \"cpu_loads\": \"not_observed\",\n";
+    report += "    \"gpu_shader_loads\": \"not_observed\",\n";
+    report += "    \"ordinary_file_io\": \"not_observed\",\n";
+    report += "    \"sampling\": \"unsampled\",\n";
+    report += "    \"ranges_complete\": ";
+    report += snapshot.DroppedEvents == 0 ? "true" : "false";
+    report += ",\n";
+    report += "    \"range_count\": ";
+    report += std::to_string(snapshot.Ranges.size());
+    report += ",\n";
+    report += "    \"omitted_range_count\": 0,\n";
+    report += "    \"dropped_event_count\": ";
+    report += std::to_string(snapshot.DroppedEvents);
+    report += ",\n";
+    report += "    \"duration_semantics\": ";
+    report += "\"source_operation_time_inclusive_per_touched_bucket\"\n";
+    report += "  },\n";
+    report += "  \"sources\": [";
+    size_t sourceIndex = 0;
+    for (const auto& [source, index] : sourceIndexes)
+    {
+        if (sourceIndex++ != 0)
+        {
+            report += ",";
+        }
+        report += "\n    {\"source_id\": \"s";
+        report += std::to_string(index);
+        report += "\", \"path\": ";
+        if (source == kUnknownSource || source == "<outside-title>" || source.empty())
+        {
+            report += "null";
+        }
+        else
+        {
+            report += "\"";
+            report += EscapeJsonString(source);
+            report += "\"";
+        }
+        report += ", \"path_scope\": \"";
+        if (source == "<outside-title>")
+        {
+            report += "outside_title";
+        }
+        else if (source == kUnknownSource || source.empty())
+        {
+            report += "unknown";
+        }
+        else
+        {
+            report += "title_relative";
+        }
+        report += "\", \"size_bytes\": null, \"sha256\": null}";
+    }
+    if (!sourceIndexes.empty())
+    {
+        report += "\n  ";
+    }
+    report += "],\n";
+    report += "  \"ranges\": [";
+    for (size_t index = 0; index < snapshot.Ranges.size(); ++index)
+    {
+        const auto& range = snapshot.Ranges.at(index);
+        if (index != 0)
+        {
+            report += ",";
+        }
+        report += "\n    {\"source_id\": ";
+        if (range.Precision == AccessPrecision::AddressOnly || range.Source == kMemorySource)
+        {
+            report += "null";
+        }
+        else
+        {
+            const auto found = sourceIndexes.find(range.Source);
+            if (found == sourceIndexes.end())
+            {
+                report += "null";
+            }
+            else
+            {
+                report += "\"s";
+                report += std::to_string(found->second);
+                report += "\"";
+            }
+        }
+        report += ", \"precision\": \"";
+        report += JsonPrecisionName(range.Precision);
+        report += "\", \"offset_bytes\": ";
+        if (range.Precision == AccessPrecision::AddressOnly || range.Source == kMemorySource)
+        {
+            report += "null";
+        }
+        else
+        {
+            report += std::to_string(range.Offset);
+        }
+        if (range.Precision == AccessPrecision::Exact)
+        {
+            report += ", \"bin_size_bytes\": 65536";
+        }
+        else
+        {
+            report += ", \"extent_bytes\": ";
+            report += std::to_string(range.ExtentBytes);
+        }
+        report += ", \"file_requests\": ";
+        report += std::to_string(range.FileRequests);
+        report += ", \"file_bytes\": ";
+        report += std::to_string(range.FileBytes);
+        report += ", \"memory_requests\": ";
+        report += std::to_string(range.MemoryRequests);
+        report += ", \"memory_bytes\": ";
+        report += std::to_string(range.MemoryBytes);
+        report += ", \"duration_ns\": ";
+        report += std::to_string(range.DurationNs);
+        report += "}";
+    }
+    if (!snapshot.Ranges.empty())
+    {
+        report += "\n  ";
+    }
+    report += "],\n";
+    report += "  \"totals\": {\n";
+    report += "    \"file_requests\": ";
+    report += std::to_string(snapshot.FileRequests);
+    report += ",\n";
+    report += "    \"file_bytes\": ";
+    report += std::to_string(snapshot.FileBytes);
+    report += ",\n";
+    report += "    \"memory_requests\": ";
+    report += std::to_string(snapshot.MemoryRequests);
+    report += ",\n";
+    report += "    \"memory_bytes\": ";
+    report += std::to_string(snapshot.MemoryBytes);
+    report += ",\n";
+    report += "    \"unattributed_memory_requests\": ";
+    report += std::to_string(snapshot.UnattributedMemoryRequests);
+    report += ",\n";
+    report += "    \"dropped_event_count\": ";
+    report += std::to_string(snapshot.DroppedEvents);
+    report += "\n";
+    report += "  }\n";
+    report += "}\n";
+    return report;
+}
+
 } // namespace OpenEra::Kernel
