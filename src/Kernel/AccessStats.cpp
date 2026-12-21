@@ -53,7 +53,7 @@ bool AccessStats::Key::operator<(const Key& other) const noexcept
     return std::tie(Source, Offset, Precision) < std::tie(other.Source, other.Offset, other.Precision);
 }
 
-AccessStats& AccessStats::Instance() noexcept
+AccessStats& AccessStats::Instance()
 {
     static AccessStats stats(false);
     return stats;
@@ -223,7 +223,7 @@ void AccessStats::RecordMemoryRead(const void* address, uint64_t bytes, uint64_t
     }
     try
     {
-        const uintptr_t at = std::bit_cast<uintptr_t>(address);
+        const auto at = std::bit_cast<uintptr_t>(address);
         const uint64_t end = EndOf(at, bytes);
         const std::scoped_lock lock(m_mutex);
         if (!m_enabled.load(std::memory_order_relaxed))
@@ -273,8 +273,8 @@ void AccessStats::CopyMemoryOrigin(const void* source, const void* destination, 
     }
     try
     {
-        const uintptr_t sourceAt = std::bit_cast<uintptr_t>(source);
-        const uintptr_t destinationAt = std::bit_cast<uintptr_t>(destination);
+        const auto sourceAt = std::bit_cast<uintptr_t>(source);
+        const auto destinationAt = std::bit_cast<uintptr_t>(destination);
         const uint64_t sourceEnd = EndOf(sourceAt, sourceBytes);
         const std::scoped_lock lock(m_mutex);
         if (!m_enabled.load(std::memory_order_relaxed))
