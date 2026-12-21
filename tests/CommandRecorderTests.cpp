@@ -419,6 +419,89 @@ TEST_CASE("Queue retirement quarantines all entries when the D3D12 device is rem
     CHECK(retirement.QuarantinedCount() == 1);
 }
 
+TEST_CASE("Pre-submit descriptor invalidation cancels the whole queue batch",
+          "[graphics][recording][retirement][descriptors]")
+{
+    auto heap = std::make_shared<DescriptorHeapTracker>(DescriptorHeapInfo{
+        .Id = 0,
+        .LifetimeGeneration = 1,
+        .Type = 0,
+        .Flags = 0,
+        .Increment = 32,
+        .LogicalCapacity = 8,
+        .NativeCapacity = 8,
+        .ReservedCapacity = 0,
+        .CpuStart = 0x7000,
+        .GpuStart = 0x8000,
+    });
+    REQUIRE(heap->Write(4));
+    auto lease = heap->AcquireRange(4, 1);
+    REQUIRE(lease);
+
+    auto admittedLease = std::make_shared<DescriptorSubmissionLease>(std::move(*lease));
+    std::vector<std::shared_ptr<void>> captures{admittedLease};
+    CommandRecordingRetirement retirement;
+    auto ticket = retirement.Prepare({}, std::move(captures));
+    REQUIRE(ticket);
+    REQUIRE(admittedLease->ValidateForSubmit());
+
+    // Simulate a descriptor change observed after admission but before Execute.
+    CHECK_FALSE(heap->InvalidateRange(4, 1));
+    CHECK_FALSE(admittedLease->ValidateForSubmit());
+
+    bool nativeExecuteCalled = false;
+    if (admittedLease->ValidateForSubmit())
+    {
+        nativeExecuteCalled = true;
+        ticket->MarkSubmitted();
+    }
+    ticket.reset(); // A rejected pre-submit ticket releases the admitted lease.
+    admittedLease.reset();
+
+    CHECK_FALSE(nativeExecuteCalled);
+    CHECK(retirement.BatchCount() == 0);
+}
+
+TEST_CASE("Failed second-list descriptor admission releases the first list lease",
+          "[graphics][recording][retirement][descriptors]")
+{
+    auto firstHeap = std::make_shared<DescriptorHeapTracker>(DescriptorHeapInfo{
+        .Id = 0,
+        .LifetimeGeneration = 1,
+        .Type = 0,
+        .Flags = 0,
+        .Increment = 32,
+        .LogicalCapacity = 8,
+        .NativeCapacity = 8,
+        .ReservedCapacity = 0,
+        .CpuStart = 0x9000,
+        .GpuStart = 0xA000,
+    });
+    auto secondHeap = std::make_shared<DescriptorHeapTracker>(DescriptorHeapInfo{
+        .Id = 0,
+        .LifetimeGeneration = 1,
+        .Type = 0,
+        .Flags = 0,
+        .Increment = 32,
+        .LogicalCapacity = 8,
+        .NativeCapacity = 8,
+        .ReservedCapacity = 0,
+        .CpuStart = 0xB000,
+        .GpuStart = 0xC000,
+    });
+    REQUIRE(firstHeap->Write(1));
+
+    auto firstLease = firstHeap->AcquireRange(1, 1);
+    REQUIRE(firstLease);
+    const auto secondLease = secondHeap->AcquireRange(2, 1);
+    REQUIRE_FALSE(secondLease); // The second list references an uninitialized descriptor slot.
+
+    // Whole-batch admission fails; destruction of the first temporary lease
+    // releases its pins and no native queue submission can occur.
+    firstLease.reset();
+    CHECK(firstHeap->Write(1));
+}
+
 TEST_CASE("Queue retirement retains real descriptor leases through independent queue fences",
           "[graphics][recording][retirement][descriptors][multi-queue]")
 {

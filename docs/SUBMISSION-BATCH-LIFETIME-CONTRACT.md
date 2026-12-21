@@ -128,3 +128,15 @@ The exact implementation gap is:
 Branch `integration/descriptor-queue-batch-20261221` combines the two exact engineering heads on top of integration tip `18526081d4600b3cce4c10b0a47a6e5fccb02d6a`. The three-way merge of `ConsoleDevice.cpp` against common ancestor `31f2e3d2ff592c2aa7f908fce230319b1fdadfe1` found 71 descriptor hunks and 84 queue hunks with zero overlapping hunks. Both CMake target lists combine the descriptor tracker/tests with the command recorder/scheduler/tests. This is source-level reconciliation only; no actual descriptor lease is yet transferred into the queue retirement ticket.
 
 The integration candidate must not be merged until its own exact-head CI passes and the queue-retirement owner is extended to carry the real descriptor lease through cancellation, execution, same-queue fence completion, and quarantine. Both original PR branches remain independent and unmodified.
+
+
+## Queue lease-retirement implementation checkpoint — 2026-12-21
+
+The integration candidate now implements the ownership transfer in `QueueExecuteCommandLists`:
+- Synchronously acquire one descriptor lease per stand-in list with descriptor bindings before any async work or return to the title; merge all leases or reject the complete batch.
+- Wrap the resulting move-only lease in a shared owner and pass it to `CommandRecordingRetirement::Prepare` as an additional type-erased capture, alongside recorder segments. Entry storage is reserved before native execution.
+- Revalidate the exact admitted lease immediately before native Execute. On failure, the ticket is destroyed unsubmitted, dropping all captures; the native execute and post-execute CPU-write mirror loop are skipped.
+- After Execute, mark the ticket submitted immediately. The same queue's internal signal commits the complete owner; failed signal/uncertain teardown leaves it quarantined.
+- Internal `QueuePresent` takes the queue submission mutex because it issues native Execute/Present/Signal calls directly.
+
+Synthetic tests now exercise actual descriptor leases with independent queue fences, pre-submit invalidation, second-list acquisition failure, pre-submit cancellation and quarantine. The bounded `SubmissionScheduler` still is not wired into this native adapter; no async-preparation claim is made. Combined exact-head CI must pass before the PR becomes mergeable.

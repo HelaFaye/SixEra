@@ -7632,6 +7632,8 @@ HRESULT STDMETHODCALLTYPE QueuePresent(StandIn* self, uint64_t first, uint64_t s
         "queue::present",
         [&]() -> Kernel::HResult
         {
+            // Presentation uses the native queue directly; serialize it with title Execute/Wait/Signal.
+            const std::scoped_lock submissionLock(self->QueueSubmissionMutex);
             NoteConsolePresent();
             Record("queue::slot032 present",
                    std::format("console present; arguments {}, {}, {}, {}, {}", Describe(first), Describe(second),

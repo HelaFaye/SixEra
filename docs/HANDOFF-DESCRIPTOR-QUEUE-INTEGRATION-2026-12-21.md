@@ -43,3 +43,14 @@ The queue-retirement code currently retains only `CommandRecorder` segments. It 
 Write-watch is page-granular detection/invalidation, not CPU write protection; an unsynchronized raw CPU write may race after a poll. Native descriptor-byte mirror population and root-signature `DATA_*` semantic enforcement remain incomplete. Scheduler wiring and total Execute/Wait/Signal/Present sequencing remain separate queue integration work.
 
 No Windows D3D12 runtime, real GPU, live GTA VI title, Orange Pi/MI50 qualification or performance result is claimed. No OpenEra backport is implied; OpenEra contributions remain subject to its original `CONTRIBUTING.md`.
+
+
+## Queue lease-retirement implementation — 2026-12-21
+
+The integration candidate now carries the actual move-only descriptor lease through queue retirement. The queue wrapper synchronously prepares per-list leases before returning to the title, merges them all-or-none, wraps the merged lease in a shared lifetime owner, and transfers that owner into the same queue-local retirement ticket as command-recorder segments. The ticket moves both owner collections into its retained entry only after `MarkSubmitted()`; cancellation before native execution drops the temporary owners, while uncertain post-execute teardown or failed signal quarantines both.
+
+The same admitted lease is revalidated immediately before native `ExecuteCommandLists` using `ValidateDescriptorSubmissionLease()`. A failed validation returns before native execution and before the post-execute CPU-write mirror loop. Synthetic tests now cover real tracker leases retained on independent queue fences, pre-submit invalidation cancellation, failed second-list admission releasing the first lease, pre-submit ticket cancellation, and quarantine after uncertain submission.
+
+The internal `QueuePresent` path also invokes native queue operations directly. It now takes the queue's submission mutex for its complete internal Execute/Present/Signal sequence, serializing it with title Execute/Wait/Signal calls. The bounded `SubmissionScheduler` remains a separately tested primitive and is not wired into this synchronous queue adapter.
+
+Exact-head combined CI on the current candidate is pending; use the latest PR #11 Actions run for the authoritative result. No Windows D3D12 runtime or live-title result is claimed.
