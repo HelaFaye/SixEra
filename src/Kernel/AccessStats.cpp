@@ -55,7 +55,7 @@ bool AccessStats::Key::operator<(const Key& other) const noexcept
 
 AccessStats& AccessStats::Instance() noexcept
 {
-    static AccessStats stats;
+    static AccessStats stats(false);
     return stats;
 }
 
@@ -69,6 +69,23 @@ void AccessStats::Reset() noexcept
     m_memoryRequests = 0;
     m_memoryBytes = 0;
     m_unattributedMemoryRequests = 0;
+}
+
+void AccessStats::SetEnabled(bool enabled) noexcept
+{
+    if (enabled)
+    {
+        m_enabled.store(true, std::memory_order_relaxed);
+        return;
+    }
+    const std::scoped_lock lock(m_mutex);
+    m_enabled.store(false, std::memory_order_relaxed);
+    m_origins.clear();
+}
+
+bool AccessStats::IsEnabled() const noexcept
+{
+    return m_enabled.load(std::memory_order_relaxed);
 }
 
 void AccessStats::AddRangeLocked(std::string_view source, uint64_t offset, uint64_t spanBytes, uint64_t observedBytes,
@@ -112,13 +129,17 @@ void AccessStats::AddRangeLocked(std::string_view source, uint64_t offset, uint6
 
 void AccessStats::RecordFileRead(std::string_view source, uint64_t offset, uint64_t bytes, uint64_t durationNs) noexcept
 {
-    if (bytes == 0)
+    if (bytes == 0 || !m_enabled.load(std::memory_order_relaxed))
     {
         return;
     }
     try
     {
         const std::scoped_lock lock(m_mutex);
+        if (!m_enabled.load(std::memory_order_relaxed))
+        {
+            return;
+        }
         ++m_fileRequests;
         m_fileBytes += bytes;
         AddRangeLocked(source.empty() ? kUnknownSource : source, offset, bytes, bytes, durationNs, false,
@@ -170,9 +191,17 @@ void AccessStats::RegisterMemoryLocked(uintptr_t base, uint64_t size, std::strin
 void AccessStats::RegisterFileBackedMemory(const void* base, uint64_t size, std::string_view source,
                                            uint64_t sourceOffset, uint64_t sourceBytes, bool exact) noexcept
 {
+    if (!m_enabled.load(std::memory_order_relaxed))
+    {
+        return;
+    }
     try
     {
         const std::scoped_lock lock(m_mutex);
+        if (!m_enabled.load(std::memory_order_relaxed))
+        {
+            return;
+        }
         RegisterMemoryLocked(std::bit_cast<uintptr_t>(base), size, source, sourceOffset, sourceBytes, exact);
     }
     catch (...) // NOLINT(bugprone-empty-catch): mapping failure only loses attribution.
@@ -182,7 +211,7 @@ void AccessStats::RegisterFileBackedMemory(const void* base, uint64_t size, std:
 
 void AccessStats::RecordMemoryRead(const void* address, uint64_t bytes, uint64_t durationNs) noexcept
 {
-    if (address == nullptr || bytes == 0)
+    if (address == nullptr || bytes == 0 || !m_enabled.load(std::memory_order_relaxed))
     {
         return;
     }
@@ -191,6 +220,10 @@ void AccessStats::RecordMemoryRead(const void* address, uint64_t bytes, uint64_t
         const uintptr_t at = std::bit_cast<uintptr_t>(address);
         const uint64_t end = EndOf(at, bytes);
         const std::scoped_lock lock(m_mutex);
+        if (!m_enabled.load(std::memory_order_relaxed))
+        {
+            return;
+        }
         ++m_memoryRequests;
         m_memoryBytes += bytes;
 
@@ -227,7 +260,8 @@ void AccessStats::RecordMemoryRead(const void* address, uint64_t bytes, uint64_t
 void AccessStats::CopyMemoryOrigin(const void* source, const void* destination, uint64_t sourceBytes,
                                    uint64_t destinationBytes, bool exact) noexcept
 {
-    if (source == nullptr || destination == nullptr || sourceBytes == 0 || destinationBytes == 0)
+    if (source == nullptr || destination == nullptr || sourceBytes == 0 || destinationBytes == 0 ||
+        !m_enabled.load(std::memory_order_relaxed))
     {
         return;
     }
@@ -237,6 +271,10 @@ void AccessStats::CopyMemoryOrigin(const void* source, const void* destination, 
         const uintptr_t destinationAt = std::bit_cast<uintptr_t>(destination);
         const uint64_t sourceEnd = EndOf(sourceAt, sourceBytes);
         const std::scoped_lock lock(m_mutex);
+        if (!m_enabled.load(std::memory_order_relaxed))
+        {
+            return;
+        }
         const auto next = m_origins.upper_bound(sourceAt);
         if (next == m_origins.begin())
         {
@@ -266,13 +304,17 @@ void AccessStats::CopyMemoryOrigin(const void* source, const void* destination, 
 
 void AccessStats::InvalidateMemory(const void* address, uint64_t size) noexcept
 {
-    if (address == nullptr)
+    if (address == nullptr || !m_enabled.load(std::memory_order_relaxed))
     {
         return;
     }
     try
     {
         const std::scoped_lock lock(m_mutex);
+        if (!m_enabled.load(std::memory_order_relaxed))
+        {
+            return;
+        }
         InvalidateMemoryLocked(std::bit_cast<uintptr_t>(address), size);
     }
     catch (...) // NOLINT(bugprone-empty-catch): stale attribution is preferable to a runtime failure.
