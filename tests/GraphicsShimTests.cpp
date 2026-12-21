@@ -405,9 +405,25 @@ TEST_CASE("Confirmed console device slots forward to a desktop device", "[graphi
     REQUIRE(method.operator()<HRESULT STDMETHODCALLTYPE(void*)>(listVtable, 9)(list) == S_OK);
     const std::array<void*, 1> lists = {list};
     method.operator()<void STDMETHODCALLTYPE(void*, UINT, void* const*)>(queueVtable, 10)(queue, 1, lists.data());
-    // There's no window in a test, so the present is recorded and skipped.
-    using Present = HRESULT STDMETHODCALLTYPE(void*, uint64_t, uint64_t, uint64_t, uint64_t, uint64_t);
-    CHECK(method.operator()<Present>(queueVtable, 32)(queue, 1, 0, 0, 0, 1) == S_OK);
+    // Exercise the verified three-argument PresentX ABI with a single valid resource plane.
+    struct TestPresentPlane
+    {
+        UINT64 Token = 0;
+        UINT ResourceCount = 0;
+        ID3D12Resource** Resources = nullptr;
+        const D3D12_RECT* SourceRects = nullptr;
+        const void* DestinationPlacementBase = nullptr;
+        INT ColorSpace = 0;
+        INT ScaleFilter = 0;
+        UINT ExtendedDescCount = 0;
+        const void* ExtendedDescs = nullptr;
+        UINT Flags = 0;
+    };
+    static_assert(sizeof(TestPresentPlane) == 0x48);
+    std::array<ID3D12Resource*, 1> planeResources = {static_cast<ID3D12Resource*>(backBuffer)};
+    const TestPresentPlane plane{.ResourceCount = 1, .Resources = planeResources.data()};
+    using Present = HRESULT STDMETHODCALLTYPE(void*, UINT, const TestPresentPlane*, const void*);
+    CHECK(method.operator()<Present>(queueVtable, 32)(queue, 1, &plane, nullptr) == S_OK);
     CHECK(stubs.GetHitCount(StubKind::Win32Import, "d3d12_xs.dll", "queue::present") == 1);
     REQUIRE(method.operator()<HRESULT STDMETHODCALLTYPE(void*, void*, UINT64)>(queueVtable, 16)(queue, fence, 1) ==
             S_OK);

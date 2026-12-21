@@ -7,6 +7,7 @@
 #include <chrono>
 #include <climits>
 #include <cmath>
+#include <cstddef>
 #include <cstdint>
 #include <cstring>
 #include <format>
@@ -128,6 +129,28 @@ using SlotFunction = HRESULT(STDMETHODCALLTYPE*)(StandIn* self, uint64_t first, 
 // A COM object as callers see it: a vtable pointer first. `Inner` is the desktop
 // object it stands for, or null when there's none.
 struct Presentation;
+[[nodiscard]] bool PreservePresentationIfUnfinished(const std::shared_ptr<Presentation>& present) noexcept;
+
+// D3D12XBOX_PRESENT_PLANE_PARAMETERS: verified x64 layout from the public GDK bindings.
+// The title passes resource stand-ins in Resources; Unwrap() translates them to desktop resources.
+struct ConsolePresentPlaneParameters
+{
+    UINT64 Token = 0;
+    UINT ResourceCount = 0;
+    ID3D12Resource** Resources = nullptr;
+    const D3D12_RECT* SourceRects = nullptr;
+    const void* DestinationPlacementBase = nullptr;
+    INT ColorSpace = 0;
+    INT ScaleFilter = 0;
+    UINT ExtendedDescCount = 0;
+    const void* ExtendedDescs = nullptr;
+    UINT Flags = 0;
+};
+static_assert(sizeof(ConsolePresentPlaneParameters) == 0x48);
+static_assert(offsetof(ConsolePresentPlaneParameters, Resources) == 0x10);
+static_assert(offsetof(ConsolePresentPlaneParameters, SourceRects) == 0x18);
+static_assert(offsetof(ConsolePresentPlaneParameters, ColorSpace) == 0x28);
+static_assert(offsetof(ConsolePresentPlaneParameters, Flags) == 0x40);
 
 // Buffers GPU memory commands on a list use, kept until the list is reset, and their timestamp query.
 // A value a list writes to memory the GPU can't address: written by the CPU when the list is executed.
@@ -152,6 +175,8 @@ struct QueueRetirementState
     ComPtr<ID3D12Fence> Marker;
     uint64_t NextFenceValue = 1;
     CommandRecordingRetirement Captures;
+    // Retains the presentation object if its source-copy completion becomes uncertain at queue teardown.
+    std::shared_ptr<void> PresentationOwner;
     std::shared_ptr<QueueRetirementState> NextQuarantined;
 };
 [[gsl::suppress("f.6")]] void RetireCompletedQueueCaptures(QueueRetirementState& state) noexcept
@@ -1373,10 +1398,14 @@ struct StandIn
         if (Type == Kind::Queue && QueueRetirement != nullptr)
         {
             RetireCompletedQueueCaptures(*QueueRetirement);
-            if (QueueRetirement->Captures.BatchCount() != 0)
+            if (PreservePresentationIfUnfinished(Present))
             {
-                // A queue may disappear while work is still in flight or after a
-                // failed marker. Keep those captures alive for process lifetime.
+                QueueRetirement->PresentationOwner = Present;
+            }
+            if (QueueRetirement->Captures.BatchCount() != 0 || QueueRetirement->PresentationOwner != nullptr)
+            {
+                // A queue may disappear while submitted work or a present-source copy is still in flight.
+                // Retain both owners for process lifetime when completion is uncertain.
                 PreserveQueueRetirement(QueueRetirement);
             }
         }
@@ -7188,8 +7217,8 @@ bool EnsureQueueRetirement(StandIn& self, ID3D12CommandQueue& queue) noexcept
 // queue slot 32: the console's present, called once per frame between ExecuteCommandLists and Signal.
 // Its arguments describe console display planes, which OpenEra doesn't use: it shows the display
 // resource the frame made presentable, through its own swap chain on the title's window.
-HRESULT STDMETHODCALLTYPE QueuePresent(StandIn* self, uint64_t first, uint64_t second, uint64_t third, uint64_t fourth,
-                                       uint64_t fifth) noexcept;
+HRESULT STDMETHODCALLTYPE QueuePresent(StandIn* self, UINT planeCount, const ConsolePresentPlaneParameters* planes,
+                                       const void* presentParameters) noexcept;
 
 // slot 6 of every object: ID3D12Object::SetName. Observed on root signatures and pipeline states with a
 // UTF-16 name.
@@ -7333,7 +7362,7 @@ Vtable MakeVtable(Kind kind) noexcept
         table.at(18) = AsSlot(&QueueGetTimestampFrequency);
         table.at(17) = AsSlot(&QueueWait);
         table.at(19) = AsSlot(&QueueGetClockCalibration);
-        table.at(32) = &QueuePresent;
+        table.at(32) = AsSlot(&QueuePresent);
     }
     else if (kind == Kind::Fence)
     {
@@ -7426,8 +7455,34 @@ struct Presentation
     ComPtr<ID3D12GraphicsCommandList> List;
     ComPtr<ID3D12Fence> Fence;
     UINT64 FenceValue = 0;
+    CommandRecordingRetirement SourceRetirement;
     Handle Done;
 };
+
+[[gsl::suppress("f.6")]] [[nodiscard]] bool PreservePresentationIfUnfinished(
+    const std::shared_ptr<Presentation>& present) noexcept
+{
+    if (present == nullptr || present->Fence == nullptr)
+    {
+        return false;
+    }
+
+    const UINT64 completed = present->Fence->GetCompletedValue();
+    if (completed == UINT64_MAX)
+    {
+        present->SourceRetirement.QuarantineAll();
+        return true;
+    }
+
+    std::ignore = present->SourceRetirement.RetireCompleted(completed);
+    if (present->SourceRetirement.BatchCount() == 0 && present->SourceRetirement.QuarantinedCount() == 0)
+    {
+        return false;
+    }
+
+    present->SourceRetirement.QuarantineAll();
+    return true;
+}
 
 std::atomic<uint64_t>& Presented() noexcept
 {
@@ -7569,14 +7624,39 @@ D3D12_RESOURCE_BARRIER Transition(ID3D12Resource* resource, D3D12_RESOURCE_STATE
 // Copies the shown resource into the swap chain's current buffer and presents it, then waits for the copy.
 HRESULT ShowFrame(ID3D12CommandQueue& queue, Presentation& present, ID3D12Resource& shown)
 {
-    // The allocator can only be reused once the GPU is done with the last copy. While the title keeps the
-    // GPU busy for longer than that, the frame isn't shown.
-    if (present.Fence->GetCompletedValue() < present.FenceValue &&
-        (FAILED(present.Fence->SetEventOnCompletion(present.FenceValue, present.Done.get())) ||
-         WaitForSingleObject(present.Done.get(), 1'000) != WAIT_OBJECT_0))
+    // Reuse the allocator and release prior source buffers only after their copy fence completes.
+    UINT64 completed = present.Fence->GetCompletedValue();
+    if (completed == UINT64_MAX)
     {
-        return S_FALSE;
+        present.SourceRetirement.QuarantineAll();
+        return DXGI_ERROR_DEVICE_REMOVED;
     }
+    std::ignore = present.SourceRetirement.RetireCompleted(completed);
+    if (completed < present.FenceValue)
+    {
+        if (FAILED(present.Fence->SetEventOnCompletion(present.FenceValue, present.Done.get())) ||
+            WaitForSingleObject(present.Done.get(), 1'000) != WAIT_OBJECT_0)
+        {
+            return S_FALSE;
+        }
+        completed = present.Fence->GetCompletedValue();
+        if (completed == UINT64_MAX)
+        {
+            present.SourceRetirement.QuarantineAll();
+            return DXGI_ERROR_DEVICE_REMOVED;
+        }
+        std::ignore = present.SourceRetirement.RetireCompleted(completed);
+        if (completed < present.FenceValue)
+        {
+            return S_FALSE;
+        }
+    }
+
+    if (present.FenceValue == UINT64_MAX)
+    {
+        return E_FAIL;
+    }
+
     ComPtr<ID3D12Resource> target;
     HRESULT result =
         present.SwapChain->GetBuffer(present.SwapChain->GetCurrentBackBufferIndex(), IID_PPV_ARGS(&target));
@@ -7604,27 +7684,57 @@ HRESULT ShowFrame(ID3D12CommandQueue& queue, Presentation& present, ID3D12Resour
     {
         return result;
     }
+
+    // Reserve and own the source before native execution; no post-Execute allocation is needed.
+    auto sourceOwner = std::make_shared<ComPtr<ID3D12Resource>>();
+    *sourceOwner = &shown;
+    std::vector<std::shared_ptr<void>> captures;
+    captures.emplace_back(std::move(sourceOwner));
+    auto prepared = present.SourceRetirement.Prepare({}, std::move(captures));
+    if (!prepared)
+    {
+        return E_OUTOFMEMORY;
+    }
+    auto ticket = std::move(*prepared);
+    const UINT64 fenceValue = present.FenceValue + 1;
+    present.FenceValue = fenceValue;
+
     std::array<ID3D12CommandList*, 1> lists = {present.List.Get()};
     queue.ExecuteCommandLists(1, lists.data());
+    ticket.MarkSubmitted();
+
     result = present.SwapChain->Present(1, 0);
     if (SUCCEEDED(result))
     {
         Presented().fetch_add(1);
     }
-    // The copy reads the title's buffer, so it finishes before the title draws into it again.
-    ++present.FenceValue;
-    if (SUCCEEDED(queue.Signal(present.Fence.Get(), present.FenceValue)) &&
-        present.Fence->GetCompletedValue() < present.FenceValue &&
-        SUCCEEDED(present.Fence->SetEventOnCompletion(present.FenceValue, present.Done.get())))
+
+    const HRESULT signalResult = queue.Signal(present.Fence.Get(), fenceValue);
+    if (FAILED(signalResult))
+    {
+        ticket.Quarantine();
+        Record("queue::present", "source-copy fence signal failed; source resource quarantined");
+        return signalResult;
+    }
+
+    ticket.Commit(fenceValue);
+    completed = present.Fence->GetCompletedValue();
+    std::ignore = present.SourceRetirement.RetireCompleted(completed);
+    if (completed != UINT64_MAX && completed < fenceValue &&
+        SUCCEEDED(present.Fence->SetEventOnCompletion(fenceValue, present.Done.get())))
     {
         WaitForSingleObject(present.Done.get(), 1'000);
     }
     return result;
 }
 
-HRESULT STDMETHODCALLTYPE QueuePresent(StandIn* self, uint64_t first, uint64_t second, uint64_t third, uint64_t fourth,
-                                       uint64_t fifth) noexcept
+HRESULT STDMETHODCALLTYPE QueuePresent(StandIn* self, UINT planeCount, const ConsolePresentPlaneParameters* planes,
+                                       const void* /*presentParameters*/) noexcept
 {
+    if (self == nullptr)
+    {
+        return E_POINTER;
+    }
     auto* const queue = InnerAs<ID3D12CommandQueue>(self);
     if (queue == nullptr)
     {
@@ -7634,31 +7744,85 @@ HRESULT STDMETHODCALLTYPE QueuePresent(StandIn* self, uint64_t first, uint64_t s
         "queue::present",
         [&]() -> Kernel::HResult
         {
-            // Presentation uses the native queue directly; serialize it with title Execute/Wait/Signal.
+            // PresentX and title Execute/Wait/Signal share one per-queue order domain.
             const std::scoped_lock submissionLock(self->QueueSubmissionMutex);
             NoteConsolePresent();
-            Record("queue::slot032 present",
-                   std::format("console present; arguments {}, {}, {}, {}, {}", Describe(first), Describe(second),
-                               Describe(third), Describe(fourth), Describe(fifth)));
-            if (!self->Shown)
+
+            if (planeCount == 0)
             {
-                Record("queue::present", "nothing to show: no display resource was made presentable");
+                Record("queue::slot032 present", "zero-plane blank presentation is not yet emulated");
                 return Kernel::kHResultOk;
+            }
+            if (planes == nullptr)
+            {
+                return FromHresult(E_POINTER);
+            }
+
+            const std::span<const ConsolePresentPlaneParameters> planeRecords{planes, planeCount};
+            const ConsolePresentPlaneParameters& picture = planeRecords.front();
+            if (picture.ResourceCount != 1 || picture.Resources == nullptr)
+            {
+                Record("queue::slot032 present", "plane 0 must contain exactly one resource");
+                return FromHresult(E_INVALIDARG);
+            }
+            const std::span<ID3D12Resource*> resources{picture.Resources, picture.ResourceCount};
+            if (resources.front() == nullptr)
+            {
+                Record("queue::slot032 present", "plane 0 must contain exactly one resource");
+                return FromHresult(E_INVALIDARG);
+            }
+
+            // Resource arrays contain the title-facing COM objects. Check our stand-ins' kind
+            // before unwrapping, while still accepting an already-native ID3D12Resource pointer.
+            if (IsStandIn(resources.front()))
+            {
+                const void* const resourceObject = resources.front();
+                const auto* const standIn = static_cast<const StandIn*>(resourceObject);
+                if (standIn->Type != Kind::Resource)
+                {
+                    return FromHresult(E_INVALIDARG);
+                }
+            }
+            auto* const inner = Unwrap<ID3D12Resource>(resources.front());
+            if (inner == nullptr)
+            {
+                return FromHresult(E_INVALIDARG);
+            }
+            const ComPtr<ID3D12Resource> shown = inner;
+
+            if (planeCount > 1)
+            {
+                Record("queue::slot032 present",
+                       "additional UI/display planes are not yet composited; showing plane 0");
+            }
+
+            if (!EnsureQueueRetirement(*self, *queue))
+            {
+                Record("queue::present", "could not initialize queue lifetime tracking for presentation");
+                return FromHresult(E_OUTOFMEMORY);
             }
             if (!self->Present)
             {
-                self->Present = CreatePresentation(*queue, *self->Shown.Get());
-                if (!self->Present)
+                try
                 {
-                    return Kernel::kHResultOk;
+                    self->Present = CreatePresentation(*queue, *shown.Get());
+                }
+                catch (...)
+                {
+                    Record("queue::present", "presentation initialization failed");
                 }
             }
-            const HRESULT result = ShowFrame(*queue, *self->Present, *self->Shown.Get());
+            if (!self->Present)
+            {
+                return Kernel::kHResultOk;
+            }
+
+            const HRESULT result = ShowFrame(*queue, *self->Present, *shown.Get());
             if (FAILED(result))
             {
                 Record(std::format("queue::present {:#x}", std::bit_cast<uint32_t>(result)), "presenting failed");
             }
-            return Kernel::kHResultOk;
+            return FromHresult(result);
         }));
 }
 
