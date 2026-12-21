@@ -61,26 +61,46 @@ AccessStats& AccessStats::Instance() noexcept
 
 void AccessStats::Reset() noexcept
 {
-    const std::scoped_lock lock(m_mutex);
-    m_ranges.clear();
-    m_origins.clear();
-    m_fileRequests = 0;
-    m_fileBytes = 0;
-    m_memoryRequests = 0;
-    m_memoryBytes = 0;
-    m_unattributedMemoryRequests = 0;
+    try
+    {
+        const std::scoped_lock lock(m_mutex);
+        if (m_storage)
+        {
+            m_storage->Ranges.clear();
+            m_storage->Origins.clear();
+        }
+        m_fileRequests = 0;
+        m_fileBytes = 0;
+        m_memoryRequests = 0;
+        m_memoryBytes = 0;
+        m_unattributedMemoryRequests = 0;
+    }
+    catch (...)
+    {
+    }
 }
 
 void AccessStats::SetEnabled(bool enabled) noexcept
 {
-    if (enabled)
+    try
     {
-        m_enabled.store(true, std::memory_order_relaxed);
-        return;
+        const std::scoped_lock lock(m_mutex);
+        if (enabled)
+        {
+            if (!m_storage)
+            {
+                m_storage.emplace();
+            }
+            m_enabled.store(true, std::memory_order_relaxed);
+            return;
+        }
+        m_enabled.store(false, std::memory_order_relaxed);
+        m_storage.reset();
     }
-    const std::scoped_lock lock(m_mutex);
-    m_enabled.store(false, std::memory_order_relaxed);
-    m_origins.clear();
+    catch (...)
+    {
+        m_enabled.store(false, std::memory_order_relaxed);
+    }
 }
 
 bool AccessStats::IsEnabled() const noexcept
@@ -91,11 +111,12 @@ bool AccessStats::IsEnabled() const noexcept
 void AccessStats::AddRangeLocked(std::string_view source, uint64_t offset, uint64_t spanBytes, uint64_t observedBytes,
                                  uint64_t durationNs, bool memory, AccessPrecision precision)
 {
-    if (spanBytes == 0)
+    if (!m_storage || spanBytes == 0)
     {
         return;
     }
 
+    auto& ranges = m_storage->Ranges;
     const uint64_t end = EndOf(offset, spanBytes);
     const uint64_t first = offset & ~(kRangeBytes - 1);
     const uint64_t last = (end - 1) & ~(kRangeBytes - 1);
@@ -109,7 +130,7 @@ void AccessStats::AddRangeLocked(std::string_view source, uint64_t offset, uint6
         const uint64_t overlap = overlapEnd > overlapStart ? overlapEnd - overlapStart : 0;
         const uint64_t rangeOffset = precision == AccessPrecision::Exact ? bin : offset;
         const Key key{.Source = std::string(source), .Offset = rangeOffset, .Precision = precision};
-        auto& bucket = m_ranges[key];
+        auto& bucket = ranges[key];
         if (precision != AccessPrecision::Exact)
         {
             bucket.ExtentBytes = std::max(bucket.ExtentBytes, spanBytes);
@@ -158,18 +179,23 @@ void AccessStats::RecordFileRead(std::string_view source, uint64_t offset, uint6
 
 void AccessStats::InvalidateMemoryLocked(uintptr_t base, uint64_t size) noexcept
 {
+    if (!m_storage)
+    {
+        return;
+    }
+    auto& origins = m_storage->Origins;
     if (size == 0)
     {
-        m_origins.erase(base);
+        origins.erase(base);
         return;
     }
     const uint64_t end = EndOf(base, size);
-    for (auto at = m_origins.begin(); at != m_origins.end();)
+    for (auto at = origins.begin(); at != origins.end();)
     {
         const uint64_t originEnd = EndOf(at->second.Base, at->second.Size);
         if (base < originEnd && at->second.Base < end)
         {
-            at = m_origins.erase(at);
+            at = origins.erase(at);
         }
         else
         {
@@ -181,12 +207,12 @@ void AccessStats::InvalidateMemoryLocked(uintptr_t base, uint64_t size) noexcept
 void AccessStats::RegisterMemoryLocked(uintptr_t base, uint64_t size, std::string_view source, uint64_t sourceOffset,
                                        uint64_t sourceBytes, bool exact)
 {
-    if (base == 0 || size == 0 || sourceBytes == 0 || source.empty())
+    if (!m_storage || base == 0 || size == 0 || sourceBytes == 0 || source.empty())
     {
         return;
     }
     InvalidateMemoryLocked(base, size);
-    m_origins.insert_or_assign(base, Origin{.Base = base,
+    m_storage->Origins.insert_or_assign(base, Origin{.Base = base,
                                             .Size = size,
                                             .Source = std::string(source),
                                             .SourceOffset = sourceOffset,
@@ -233,8 +259,13 @@ void AccessStats::RecordMemoryRead(const void* address, uint64_t bytes, uint64_t
         ++m_memoryRequests;
         m_memoryBytes += bytes;
 
-        const auto next = m_origins.upper_bound(at);
-        if (next != m_origins.begin())
+        if (!m_storage)
+        {
+            return;
+        }
+        const auto& origins = m_storage->Origins;
+        const auto next = origins.upper_bound(at);
+        if (next != origins.begin())
         {
             const auto found = std::prev(next);
             const Origin& origin = found->second;
@@ -281,8 +312,13 @@ void AccessStats::CopyMemoryOrigin(const void* source, const void* destination, 
         {
             return;
         }
-        const auto next = m_origins.upper_bound(sourceAt);
-        if (next == m_origins.begin())
+        if (!m_storage)
+        {
+            return;
+        }
+        const auto& origins = m_storage->Origins;
+        const auto next = origins.upper_bound(sourceAt);
+        if (next == origins.begin())
         {
             return;
         }
@@ -337,8 +373,12 @@ AccessStatsSnapshot AccessStats::Snapshot() const
                                  .MemoryBytes = m_memoryBytes,
                                  .UnattributedMemoryRequests = m_unattributedMemoryRequests,
                                  .Ranges = {}};
-    snapshot.Ranges.reserve(m_ranges.size());
-    for (const auto& [key, bucket] : m_ranges)
+    if (!m_storage)
+    {
+        return snapshot;
+    }
+    snapshot.Ranges.reserve(m_storage->Ranges.size());
+    for (const auto& [key, bucket] : m_storage->Ranges)
     {
         snapshot.Ranges.push_back(AccessRangeSummary{.Source = key.Source,
                                                      .Offset = key.Offset,
