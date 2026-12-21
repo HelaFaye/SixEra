@@ -259,6 +259,24 @@ TEST_CASE("Disabling access statistics drains in-flight reads and their provenan
     CHECK(stats.Snapshot().FileRequests == 1);
 }
 
+TEST_CASE("Finalizing on an active DirectStorage worker revokes its own scope without self-deadlock",
+          "[kernel][access-stats][concurrency]")
+{
+    AccessStats stats;
+    auto operation = stats.BeginOperation();
+    REQUIRE(static_cast<bool>(operation));
+
+    stats.RecordFileRead("synthetic/crash-worker.rpf", 0x10000, 0x1000, 10, &operation);
+    stats.SetEnabled(false);
+
+    CHECK_FALSE(stats.IsEnabled());
+    const auto snapshot = stats.Snapshot();
+    CHECK(snapshot.FileRequests == 1);
+    CHECK(snapshot.DroppedEvents == 1);
+    stats.RecordFileRead("synthetic/late-after-crash.rpf", 0x20000, 0x1000, 10, &operation);
+    CHECK(stats.Snapshot().FileRequests == 1);
+}
+
 TEST_CASE("Access reports disclose omitted rows when the display limit is reached", "[kernel][access-stats]")
 {
     AccessStats stats;
