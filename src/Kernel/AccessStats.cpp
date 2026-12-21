@@ -107,11 +107,17 @@ void AccessStats::AddRangeLocked(std::string_view source, uint64_t offset, uint6
                                     : bin + kRangeBytes;
         const uint64_t overlapEnd = std::min(end, binEnd);
         const uint64_t overlap = overlapEnd > overlapStart ? overlapEnd - overlapStart : 0;
-        auto& bucket = m_ranges[Key{.Source = std::string(source), .Offset = bin, .Precision = precision}];
+        const uint64_t rangeOffset = precision == AccessPrecision::Exact ? bin : offset;
+        auto& bucket =
+            m_ranges[Key{.Source = std::string(source), .Offset = rangeOffset, .Precision = precision}];
+        if (precision != AccessPrecision::Exact)
+        {
+            bucket.ExtentBytes = std::max(bucket.ExtentBytes, spanBytes);
+        }
         if (memory)
         {
             ++bucket.MemoryRequests;
-            bucket.MemoryBytes += precision == AccessPrecision::SourceSpan ? observedBytes : overlap;
+            bucket.MemoryBytes += precision == AccessPrecision::Exact ? overlap : observedBytes;
         }
         else
         {
@@ -336,6 +342,7 @@ AccessStatsSnapshot AccessStats::Snapshot() const
     {
         snapshot.Ranges.push_back(AccessRangeSummary{.Source = key.Source,
                                                      .Offset = key.Offset,
+                                                     .ExtentBytes = bucket.ExtentBytes,
                                                      .Precision = key.Precision,
                                                      .FileRequests = bucket.FileRequests,
                                                      .MemoryRequests = bucket.MemoryRequests,
@@ -355,7 +362,7 @@ std::string AccessStats::FormatReport() const
         "not arbitrary CPU/GPU load counts)\r\n"
         "File reads: {} requests, {} bytes\r\n"
         "Memory-source reads: {} requests, {} bytes ({} unattributed)\r\n"
-        "Ranges: source | offset | precision | file requests/bytes | memory requests/bytes | duration ns\r\n",
+        "Ranges: source | offset | precision | extent bytes | file requests/bytes | memory requests/bytes | duration ns\r\n",
         snapshot.FileRequests, snapshot.FileBytes, snapshot.MemoryRequests, snapshot.MemoryBytes,
         snapshot.UnattributedMemoryRequests);
 
@@ -369,6 +376,8 @@ std::string AccessStats::FormatReport() const
         report += std::format("{:#x}", range.Offset);
         report += " | ";
         report += PrecisionName(range.Precision);
+        report += " | ";
+        report += std::to_string(range.ExtentBytes);
         report += " | ";
         report += std::to_string(range.FileRequests);
         report += "/";
