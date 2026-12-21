@@ -108,8 +108,8 @@ void AccessStats::AddRangeLocked(std::string_view source, uint64_t offset, uint6
         const uint64_t overlapEnd = std::min(end, binEnd);
         const uint64_t overlap = overlapEnd > overlapStart ? overlapEnd - overlapStart : 0;
         const uint64_t rangeOffset = precision == AccessPrecision::Exact ? bin : offset;
-        auto& bucket =
-            m_ranges[Key{.Source = std::string(source), .Offset = rangeOffset, .Precision = precision}];
+        const Key key{.Source = std::string(source), .Offset = rangeOffset, .Precision = precision};
+        auto& bucket = m_ranges[key];
         if (precision != AccessPrecision::Exact)
         {
             bucket.ExtentBytes = std::max(bucket.ExtentBytes, spanBytes);
@@ -357,14 +357,22 @@ AccessStatsSnapshot AccessStats::Snapshot() const
 std::string AccessStats::FormatReport() const
 {
     const auto snapshot = Snapshot();
-    std::string report = std::format(
-        "Access telemetry (64 KiB bins; DirectStorage reads and explicit memory-source reads only; "
-        "not arbitrary CPU/GPU load counts)\r\n"
-        "File reads: {} requests, {} bytes\r\n"
-        "Memory-source reads: {} requests, {} bytes ({} unattributed)\r\n"
-        "Ranges: source | offset | precision | extent bytes | file requests/bytes | memory requests/bytes | duration ns\r\n",
-        snapshot.FileRequests, snapshot.FileBytes, snapshot.MemoryRequests, snapshot.MemoryBytes,
-        snapshot.UnattributedMemoryRequests);
+    std::string report = "Access telemetry (64 KiB bins; DirectStorage reads and explicit memory-source reads only; "
+                         "not arbitrary CPU/GPU load counts)\r\n";
+    report += "File reads: ";
+    report += std::to_string(snapshot.FileRequests);
+    report += " requests, ";
+    report += std::to_string(snapshot.FileBytes);
+    report += " bytes\r\n";
+    report += "Memory-source reads: ";
+    report += std::to_string(snapshot.MemoryRequests);
+    report += " requests, ";
+    report += std::to_string(snapshot.MemoryBytes);
+    report += " bytes (";
+    report += std::to_string(snapshot.UnattributedMemoryRequests);
+    report += " unattributed)\r\n";
+    report += "Ranges: source | offset | precision | extent bytes | file requests/bytes | "
+              "memory requests/bytes | duration ns\r\n";
 
     constexpr size_t kMaximumRanges = 128;
     const size_t rangeCount = std::min(snapshot.Ranges.size(), kMaximumRanges);
