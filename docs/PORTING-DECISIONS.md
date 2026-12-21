@@ -132,3 +132,16 @@ SixEra PR #13 is at 10bf61a6e7ce1b6af9d3c39b9de37be5a40bb5a2 (docs follow-up), a
 The DirectStorage option is opt-in/default-off and one-shot: SetNextRunAccessStats sets the next report's state, StartRunReport consumes and clears it atomically, FinishRunReport disables it. Do not conflate this source telemetry with the separate proposed FEX guest-memory sampler or GPU shader instrumentation.
 
 PengVIn Radicle identity rad:z2K8fticzSEZb5PF9YDFk2GHY3V3b was reviewed at revision bd66bedcb0c35edd55cee7e90a3a0a9e207dce47. Its GPL-3.0-or-later license, Linux/AVX2/RDNA 2/3/4 target and mixed third-party assets make it reference-only here. Transfer only the patterns of opt-in boundary probes, probe/profile separation, fail-closed coverage checks and explicit host/device residency accounting. No PengVIn code or assets were copied. The local clone was blocked by DNS resolution for iris.radicle.network.
+
+## Latest exact-head parity and validation checkpoint — 2026-12-21
+
+- SixEra PR #13 branch head before this handoff refresh: 2cb4dda783daabbab920f364dc3fab2f6ba32843. Exact-head workflow [#50892640503](https://github.com/HelaFaye/SixEra/actions/runs/50892640503) is queued.
+- OpenEra PR #26 source head: e4b0196b787538d3de67cb2b47d9aa7ba226fb43. Exact-head workflow [#50892534873](https://github.com/HelaFaye/OpenEra/actions/runs/50892534873) is queued.
+- At those exact refs, all 16 telemetry implementation, app/config/report, memory/storage shim, CMake and test files have identical content and identical Git blob SHAs. The source branch is still draft/unmerged; exact-head CI is still required.
+- The one-shot access-stats launch option leaves StartRunReport's original public signature unchanged: ReportScope sets the next-run flag, StartRunReport consumes and clears it atomically, and FinishRunReport turns collection off.
+- SixEra PR #12 PresentX ABI and source-retirement head 3ae3aca029c393c59d7392efae1939abb160bdc2 passed its four exact-head CI gates in [#50890157582](https://github.com/HelaFaye/SixEra/actions/runs/50890157582). It remains draft pending review and runtime scope.
+- PengVIn was reviewed at Radicle revision bd66bedcb0c35edd55cee7e90a3a0a9e207dce47. GPL-3.0-or-later and Linux/AVX2/RDNA2/3/4 assumptions make it reference-only for RK3588 ARM64 + MI50 gfx906. No code or assets were copied. The requested direct clone failed because iris.radicle.network did not resolve in this environment.
+
+## PengVIn licensing and platform decision
+
+PengVIn's Radicle identity rad:z2K8fticzSEZb5PF9YDFk2GHY3V3b was reviewed at revision bd66bedcb0c35edd55cee7e90a3a0a9e207dce47. Its GPL-3.0-or-later workspace and stated Linux + AVX2 + AMD RDNA 2/3/4 target make it unsuitable as a direct backend for the ARM64 RK3588 + gfx906 MI50 platform. Use only architectural ideas: optional low-overhead boundary probes, separate profile storage, completeness gates before resource reclamation, and explicit host/card residency accounting. No PengVIn source/assets were copied; clone DNS resolution failed in this environment.
