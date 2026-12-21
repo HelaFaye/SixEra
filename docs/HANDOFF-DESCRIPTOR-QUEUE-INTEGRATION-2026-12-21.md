@@ -1,0 +1,45 @@
+# Descriptor and queue integration handoff
+
+Date: 2026-12-21
+Branch: `integration/descriptor-queue-batch-20261221`
+Base integration tip: `18526081d4600b3cce4c10b0a47a6e5fccb02d6a`
+
+## Source inputs and CI state
+
+- Engineer 1 descriptor PR #5: `6c57ef6099a156b5f1913c80af0e006e6fc0c021`; exact-head CI [#50877718353](https://github.com/HelaFaye/SixEra/actions/runs/50877718353) pending.
+- Engineer 2 queue-retirement PR #10: `936065703ddaec6b3edacb6bd1e7ea101e48efd1`; exact-head CI [#50853220862](https://github.com/HelaFaye/SixEra/actions/runs/50853220862) passed 4/4.
+- Belobug source-only CI: [#50851850800](https://github.com/HelaFaye/vicerpf/actions/runs/50851850800) passed on private source SHA `48bac6e6623726f166e65289749262c20de6e720`. Bundle-specific smoke was intentionally skipped.
+
+## Merge method and result
+
+The descriptor and queue branches share source ancestor `31f2e3d2ff592c2aa7f908fce230319b1fdadfe1`. The `ConsoleDevice.cpp` versions were merged three-way against that exact ancestor: descriptor contributed 71 hunks and queue contributed 84; the line-level merge detected zero overlapping hunks. The result retains both sides' edits. CMake registration was combined so the graphics library includes descriptor tracker, command recorder and submission scheduler sources, and the test executable includes all three corresponding test suites.
+
+The tree is based on integration tip `18526081d4600b3cce4c10b0a47a6e5fccb02d6a`, preserving the integration-line documentation and history. The commit is intended to have the integration tip as first parent and the two engineering heads as additional parents. The original PR branches are not changed.
+
+## Descriptor lease API now available
+
+The descriptor branch exposes:
+- `DescriptorSubmissionLease::ValidateForSubmit()`, checking retained heap state, admitted slot generation, validity and active-pin accounting under canonical shared-lock order.
+- `DescriptorSubmissionLease::Heaps()`, exposing the tracked heaps retained by that exact lease.
+- `ValidateDescriptorSubmissionLease(const DescriptorSubmissionLease&)`, which polls write-watch across the lease's heaps and validates the same lease, without reacquiring a new snapshot.
+
+The lease's pin retains generation alongside heap and slot. Merge sorts/deduplicates heap owners while preserving per-acquisition pin multiplicity. Tests cover validation success, pinned invalidation, heap close, multi-heap validation and merged pins.
+
+## Remaining blocking engineering work
+
+The queue-retirement code currently retains only `CommandRecorder` segments. It does not yet consume the real `DescriptorSubmissionLease`. The next implementation must:
+
+1. Acquire every per-list descriptor lease synchronously at queue admission, before returning to the title and before asynchronous preparation.
+2. Reject the whole submission if any list's lease cannot be acquired or the leases cannot be merged; no partial command-list execution.
+3. Move the admitted leases and recorder captures into one move-only batch owner with strong allocation-failure semantics.
+4. At the ordered pre-submit seam, call `ValidateDescriptorSubmissionLease()` on the exact admitted lease. If it fails, cancel before native Execute; do not reacquire a replacement snapshot.
+5. Reserve queue-local retirement capacity before Execute. Mark the batch possibly submitted immediately after ExecuteCommandLists.
+6. Transfer the whole owner to the same queue's fence ticket. Retire only after that queue's completion point; retain independent references for every queue that references the same descriptor/resource version.
+7. Quarantine the whole owner after failed marker signaling, device removal, or uncertain teardown.
+8. Add integration tests: second-list acquisition failure, invalidation during delayed preparation, two-queue independent retirement of actual descriptor leases, post-execute signal failure, device removal and queue teardown.
+
+## Limitations and boundaries
+
+Write-watch is page-granular detection/invalidation, not CPU write protection; an unsynchronized raw CPU write may race after a poll. Native descriptor-byte mirror population and root-signature `DATA_*` semantic enforcement remain incomplete. Scheduler wiring and total Execute/Wait/Signal/Present sequencing remain separate queue integration work.
+
+No Windows D3D12 runtime, real GPU, live GTA VI title, Orange Pi/MI50 qualification or performance result is claimed. No OpenEra backport is implied; OpenEra contributions remain subject to its original `CONTRIBUTING.md`.
