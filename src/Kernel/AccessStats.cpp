@@ -487,7 +487,7 @@ void AccessStats::CopyMemoryOrigin(const void* source, const void* destination, 
                                    const OperationScope* operation) noexcept
 {
     if (source == nullptr || destination == nullptr || sourceBytes == 0 || destinationBytes == 0 ||
-        !CanRecord(operation)
+        !CanRecord(operation))
     {
         return;
     }
