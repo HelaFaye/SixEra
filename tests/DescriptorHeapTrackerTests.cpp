@@ -323,6 +323,35 @@ TEST_CASE("Descriptor heap tracker acquires table ranges as a fail-closed submis
     CHECK_FALSE(heap->AcquireRange(4, 1));
 }
 
+TEST_CASE("Descriptor submission lease revalidates its admitted slot generations", "[graphics][descriptors]")
+{
+    auto heap = std::make_shared<DescriptorHeapTracker>(HeapInfo());
+    REQUIRE(heap->Write(2));
+    REQUIRE(heap->Write(3));
+
+    auto lease = heap->AcquireRange(2, 2);
+    REQUIRE(lease);
+    CHECK(lease->ValidateForSubmit());
+
+    // A write-watch mutation of a pinned slot poisons the heap. Validation
+    // rejects this same lease rather than reacquiring a newer generation.
+    CHECK_FALSE(heap->InvalidateRange(3, 1));
+    CHECK(heap->IsPoisoned());
+    CHECK_FALSE(lease->ValidateForSubmit());
+}
+
+TEST_CASE("Descriptor submission lease validation observes heap closure", "[graphics][descriptors]")
+{
+    auto heap = std::make_shared<DescriptorHeapTracker>(HeapInfo());
+    REQUIRE(heap->Write(1));
+    auto lease = heap->AcquireRange(1, 1);
+    REQUIRE(lease);
+    CHECK(lease->ValidateForSubmit());
+
+    heap->Close();
+    CHECK_FALSE(lease->ValidateForSubmit());
+}
+
 TEST_CASE("Descriptor submission lease prevents heap close from destroying captured state", "[graphics][descriptors]")
 {
     auto owner = std::make_shared<uint64_t>(0xfeed);
