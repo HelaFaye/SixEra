@@ -291,9 +291,8 @@ public:
 
     // Reserves one retirement entry before native queue execution. On failure,
     // no ticket is returned and the caller must not submit the batch.
-    [[nodiscard]] std::optional<Ticket> Prepare(
-        std::vector<std::shared_ptr<CommandRecorder>> segments,
-        std::vector<std::shared_ptr<void>> additionalCaptures = {}) noexcept;
+    [[nodiscard]] std::optional<Ticket> Prepare(std::vector<std::shared_ptr<CommandRecorder>> segments,
+                                                std::vector<std::shared_ptr<void>> additionalCaptures = {}) noexcept;
 
     // Releases entries whose same-queue marker completed. UINT64_MAX is the
     // D3D12 device-removed sentinel and quarantines every outstanding entry.
