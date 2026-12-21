@@ -70,6 +70,40 @@ OpenEra's run-report path is extended with a separate DirectStorage access repor
 
 These statistics are a future input to repack.upload's measured repack priority and to controlled runtime-prefetch experiments. This implementation does not yet optimize RPF layout, automatically prefetch assets, or tune a storage medium. It also does not count arbitrary CPU loads/stores, GPU shader memory accesses, or every ordinary Win32/C runtime file read. Broader memory access sampling and OS/device-level I/O tracing remain separate instrumentation tasks.
 
+
+## Follow-on CPU/GPU memory-access profiling — planned, not implemented
+
+The DirectStorage report is the source/provenance layer, not a profiler for arbitrary accesses after data is resident in memory. Keep three measurement layers separate:
+
+1. **Source acquisition (implemented in PR #13, pending exact-head CI):** DirectStorage file reads, explicit memory-source requests, source operation timing, and conservative memory-to-file provenance. This captures only the operations routed through the DirectStorage shim.
+2. **Guest CPU loads/stores (proposed FEX work):** instrument FEX's guest-memory IR operations, not its CPU-context/register operations. FEX's current IR documentation distinguishes explicit guest LoadMem/StoreMem-style operations from tracked x86 state; its Pass/PassManager architecture permits a narrowly scoped IR pass. The current tree includes LoadMem, StoreMem, pair/TSO forms and vector masked/gather paths, so an implementation must audit the full guest-memory opcode family rather than only scalar loads. Candidate reference revisions: [FEX IR documentation](https://github.com/FEX-Emu/FEX/blob/986fd6949b3c46853e5f9ad18836029a9ea87580/FEXCore/docs/IR.md), [IR pass manager](https://github.com/FEX-Emu/FEX/blob/5d3bcec8bc6427eaddf47a28dc9ee1bbff771789/FEXCore/Source/Interface/IR/PassManager.cpp), and [FEX profiler interface](https://github.com/FEX-Emu/FEX/blob/b13e348551369b0ed70d17936912ed01eaa5013b/FEXCore/include/FEXCore/Utils/Profiler.h). These are design references only; no FEX patch or per-memory-access feature is claimed.
+3. **GPU accesses (separate proposed work):** D3D12 descriptor/resource/queue telemetry identifies submitted resources and lifetimes, not actual shader reads. Exact or sampled shader accesses require instrumentation in the translated shader representation (and a bounded counter/readback path). Texture tiling/swizzle and compression mean shader coordinates cannot be naively treated as linear RPF byte offsets. Begin with resource/descriptor usage and instrument selected buffer ranges only after a concrete backend path is identified.
+
+### Proposed CPU instrumentation contract
+
+- Keep collection opt-in and default-off, consistent with diagnostics.access_stats. The disabled path must not allocate event buffers, take per-access locks, or add calls to generated guest code.
+- Add a profiling mode distinct from DirectStorage counters: sampled guest memory events versus fully counted events must be labelled differently. Never present weighted samples as exact counts.
+- Event identity should include profile schema version, title/build identity, workload/scene label, guest PC (when reliably available), guest virtual address, access width, read/write direction, vector/gather lane information where available, thread/worker identity, sample probability/weight, and provenance precision.
+- Prefer per-thread bounded rings or counters with aggregation outside the hot path; avoid a global mutex or formatting/report I/O on each translated memory operation. Drop/overflow counts must be explicit.
+- Instrument only guest memory IR operations; exclude FEX context-state operations, translator metadata and host runtime accesses. Validate all scalar, pair, TSO, masked and gather/vector forms. Guest PC attribution must be proven from instruction-boundary metadata; where unavailable, report block-level or address-only attribution rather than inventing a PC.
+- Join sampled guest addresses with the existing provenance map only when the complete access range is inside a tracked origin. Report exact, source-span and address-only separately; invalidate mappings on decommit/release/remap as the current DirectStorage layer does.
+- Benchmark the disabled path and sampled path independently on ARM64 RK3588. Full event instrumentation can materially perturb the game; sampling/filtering is the initial mode, and any result must disclose sampling rate and overhead.
+
+### Proposed GPU instrumentation contract
+
+- Preserve the current descriptor/queue lifetime work as a resource-level foundation; do not call resource binds or barriers actual shader reads.
+- Identify one concrete shader translation path first. Prototype counters for selected storage buffers/resource ranges with per-shader/per-dispatch attribution, a bounded GPU counter buffer, and fence-safe readback. Keep shader instrumentation opt-in.
+- Treat images/textures separately: record resource/subresource and logical texel/region where possible; do not claim exact archive byte offsets without a verified mapping through tiling, compression and format layout.
+- Validate counters against synthetic shaders with known reads/writes, multiple queues, shader variants, barriers, device removal and readback lifetime. Measure instrumentation overhead before considering a real title run.
+
+### Profile/repack contract and gates
+
+- Store schema version, build identity, scene/workload, storage medium, cold/warm-cache state, hardware/driver, instrumentation mode and sample rate with every run. Keep real title-derived reports local-only.
+- Keep acquisition, CPU-consumption and GPU-consumption records distinct and join them only through explicit provenance with a precision label. Unknown mappings remain unknown.
+- Compare only equivalent builds/workloads/cache states. A later repack.upload importer may rank hot source ranges and co-access groups, but it must not rewrite archive layout or enable prefetch automatically from a single unqualified run.
+- Acceptance gates: deterministic synthetic IR/shader fixtures; zero/near-zero disabled-path overhead demonstrated; bounded buffers and explicit drop counters; complete opcode coverage; address/provenance invalidation tests; exact-versus-sampled semantics; repeated controlled A/B measurements. No CPU/GPU memory profiler, shader instrumentation, automatic repacking or prefetch is implemented by PR #13.
+
+
 ## Sequencing and gates
 
 1. **Foundation**: source pin, clean-room boundary, licences and two-tree build/test baseline.
