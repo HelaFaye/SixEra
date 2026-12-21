@@ -1,6 +1,6 @@
 # SixEra porting decisions and provenance
 
-Last updated: 2026-12-19
+Last updated: 2026-12-21
 
 ## Source roles
 
@@ -29,6 +29,7 @@ SixEra is not a conservative general-purpose subset and is not a second engine l
 | Ray tracing/BVH/indirect lighting and visual workarounds | Port licensed source implementation with attribution, optional switch and known limitations; do not claim correctness until actual-title tests. |
 | FSR/FidelityFX integration | Port bridge and capability logic; SDK binaries remain external unless redistribution rights are verified. |
 | Frame capture/replay, pass timing, shader variants, diagnostics and HUD | Full parity; synthetic CI only, real title traces outside Git. |
+| Run-scoped DirectStorage file-offset and memory-origin access telemetry | Adapt generic OpenEra telemetry at PR #26 source head `f78695cbd3b683765dc5501cc2ca82b79a7911ef`; this port is OpenEra-derived, not VIctory-derived. See `docs/ACCESS-TELEMETRY.md`; synthetic tests only. |
 | Asset-policy guard, runtime path guard, hooks and CLI workflows | Adapt into SixEra's native repository and C++/PowerShell conventions. |
 
 ## Explicit exclusions / blockers
@@ -97,3 +98,83 @@ Keep write-watch as a conservative invalidation signal only. Probe each title-pr
 Do not read or guess undocumented descriptor-byte layouts. The current tracker stores generations and opaque resource-lifetime references; it is not a populated native descriptor-byte mirror. Do not claim write-watch prevents a raw CPU write racing after the poll. A separate synchronization/ownership contract is needed before treating a prepared lease as atomic against title CPU writes.
 
 Root-signature descriptor flags are retained and static descriptor generations are validated; resource-data `DATA_*` promises are not yet enforced. Direct heap indexing remains rejected. Queue/fence attachment is not implemented. PR #5 exact-head run #50564569532 has Clang-CL and compatibility docs passing, with MSVC/Core Check and clang-tidy failing; see the current Engineer 1 handoff. No OpenEra backport is implied.
+
+
+## Run-scoped access telemetry provenance — 2026-12-21
+
+**Source:** HelaFaye/OpenEra, PR [#26](https://github.com/HelaFaye/OpenEra/pull/26), source branch checkpoint `5b7140b8f394e4cc27527777a550f56344e127ca` (draft/unmerged at the time of this port). The source implementation is in `src/Kernel/AccessStats.h/.cpp` and `tests/AccessStatsTests.cpp`; integration points are `src/Kernel/StorageShims.cpp`, `src/Kernel/MemoryShims.cpp`, `src/App/RunReport.cpp`, and their CMake/test lists.
+
+**SixEra destinations:** same native C++ paths plus `docs/ACCESS-TELEMETRY.md` and `docs/HANDOFF-ACCESS-TELEMETRY-2026-12-21.md`.
+
+**Provenance and licence:** this is a generic extension of the OpenEra C++ base (GPL-3.0), not a port from the pinned private VIctory source. Keep OpenEra attribution and licence notices as applicable. No VIctory-only title logic, game assets, captures, memory dumps, private API layouts or proprietary data are introduced. The source PR is not merged yet; revalidate this port against the final OpenEra reviewed revision if that source changes.
+
+**Semantic adaptation:** SixEra retains the source module's 64 KiB aggregation, source path/offset counters, exact one-to-one provenance, approximate transformed source spans, and address-only unknowns. SixEra run reports use the inherited report-directory mechanism. The feature is measurement-only: it does not yet implement repacking, prefetch, automatic layout changes, or general CPU/GPU load sampling.
+
+**Validation:** synthetic unit and report tests are included. CI and formatting results are pending exact-head runs. No real title run, storage-medium comparison or performance claim is made.
+
+
+## DirectStorage telemetry and future access profiling checkpoint — 2026-12-21
+
+**Generic source:** OpenEra PR [#26](https://github.com/HelaFaye/OpenEra/pull/26), draft/unmerged branch checkpoint `5b7140b8f394e4cc27527777a550f56344e127ca`. SixEra PR [#13](https://github.com/HelaFaye/SixEra/pull/13) is at `9ef707da66ac2f81fdec9b4c7e495fe9ed3122e4`. Exact-head workflows are pending: OpenEra [#50892077383](https://github.com/HelaFaye/OpenEra/actions/runs/50892077383), SixEra [#50892108782](https://github.com/HelaFaye/SixEra/actions/runs/50892108782). Previous branch heads and CI runs are superseded; do not use them as current provenance.
+
+**Current scope:** DirectStorage file-source and explicit memory-source events only; default-off opt-in; 64 KiB exact file-range buckets; exact one-to-one provenance; transformed source spans retain starting offset plus complete extent; unknown remains address-only; mappings invalidate on release/decommit/remap. No arbitrary CPU load/store counts, GPU shader loads, general OS file I/O, repack rewrite, or prefetch.
+
+**Second-stage decision:** keep CPU consumption profiling in a separate FEX workstream. FEX's IR distinguishes guest LoadMem/StoreMem operations from context-state loads/stores and provides an IR Pass/PassManager seam. A dedicated SixEra FEX patch can test sampled guest PC/address/width/read-write instrumentation with per-thread bounded buffers; all guest-memory op variants (scalar, pair, TSO, masked and gather/vector) must be included. Start sampled, opt-in, and disclose sample probability and overhead. FEX references: [IR documentation](https://github.com/FEX-Emu/FEX/blob/986fd6949b3c46853e5f9ad18836029a9ea87580/FEXCore/docs/IR.md) and [PassManager](https://github.com/FEX-Emu/FEX/blob/5d3bcec8bc6427eaddf47a28dc9ee1bbff771789/FEXCore/Source/Interface/IR/PassManager.cpp).
+
+**GPU decision:** descriptors, resource barriers and queue fences demonstrate resource binding/use ordering, not actual shader reads. Actual GPU profiling needs shader-side instrumentation and bounded fence-safe counter readback. Start with one selected storage-buffer path; texture offsets need a proven tiled-layout mapping. Keep GPU events distinct from CPU and DirectStorage events.
+
+**No false precision:** only join CPU/GPU events to source file ranges when address coverage is fully inside a tracked origin. Preserve exact/source-span/address-only. Sampled values are not exact counts. Do not automatically alter repack layouts or enable prefetch from unqualified data.
+
+## Verified telemetry checkpoint and PengVIn boundary — 2026-12-21
+
+SixEra PR #13 is at 10bf61a6e7ce1b6af9d3c39b9de37be5a40bb5a2 (docs follow-up), and OpenEra PR #26 source is at 5b7140b8f394e4cc27527777a550f56344e127ca. The source code parity check at SixEra 9ef707d and OpenEra 5b7140b verified 16/16 implementation, integration, CMake and test files byte-identical. The latest exact-head SixEra documentation workflow is #50892316923 (queued); OpenEra exact-head workflow #50892077383 is in progress. SixEra PR #12 PresentX ABI/source-retirement passed all four gates on exact head 3ae3aca in run #50890157582.
+
+The DirectStorage option is opt-in/default-off and one-shot: SetNextRunAccessStats sets the next report's state, StartRunReport consumes and clears it atomically, FinishRunReport disables it. Do not conflate this source telemetry with the separate proposed FEX guest-memory sampler or GPU shader instrumentation.
+
+PengVIn Radicle identity rad:z2K8fticzSEZb5PF9YDFk2GHY3V3b was reviewed at revision bd66bedcb0c35edd55cee7e90a3a0a9e207dce47. Its GPL-3.0-or-later license, Linux/AVX2/RDNA 2/3/4 target and mixed third-party assets make it reference-only here. Transfer only the patterns of opt-in boundary probes, probe/profile separation, fail-closed coverage checks and explicit host/device residency accounting. No PengVIn code or assets were copied. The local clone was blocked by DNS resolution for iris.radicle.network.
+
+## Latest exact-head parity and validation checkpoint — 2026-12-21
+
+- SixEra PR #13 branch head before this handoff refresh: 2cb4dda783daabbab920f364dc3fab2f6ba32843. Exact-head workflow [#50892640503](https://github.com/HelaFaye/SixEra/actions/runs/50892640503) is queued.
+- OpenEra PR #26 source head: e4b0196b787538d3de67cb2b47d9aa7ba226fb43. Exact-head workflow [#50892534873](https://github.com/HelaFaye/OpenEra/actions/runs/50892534873) is queued.
+- At those exact refs, all 16 telemetry implementation, app/config/report, memory/storage shim, CMake and test files have identical content and identical Git blob SHAs. The source branch is still draft/unmerged; exact-head CI is still required.
+- The one-shot access-stats launch option leaves StartRunReport's original public signature unchanged: ReportScope sets the next-run flag, StartRunReport consumes and clears it atomically, and FinishRunReport turns collection off.
+- SixEra PR #12 PresentX ABI and source-retirement head 3ae3aca029c393c59d7392efae1939abb160bdc2 passed its four exact-head CI gates in [#50890157582](https://github.com/HelaFaye/SixEra/actions/runs/50890157582). It remains draft pending review and runtime scope.
+- PengVIn was reviewed at Radicle revision bd66bedcb0c35edd55cee7e90a3a0a9e207dce47. GPL-3.0-or-later and Linux/AVX2/RDNA2/3/4 assumptions make it reference-only for RK3588 ARM64 + MI50 gfx906. No code or assets were copied. The requested direct clone failed because iris.radicle.network did not resolve in this environment.
+
+## PengVIn licensing and platform decision
+
+PengVIn's Radicle identity rad:z2K8fticzSEZb5PF9YDFk2GHY3V3b was reviewed at revision bd66bedcb0c35edd55cee7e90a3a0a9e207dce47. Its GPL-3.0-or-later workspace and stated Linux + AVX2 + AMD RDNA 2/3/4 target make it unsuitable as a direct backend for the ARM64 RK3588 + gfx906 MI50 platform. Use only architectural ideas: optional low-overhead boundary probes, separate profile storage, completeness gates before resource reclamation, and explicit host/card residency accounting. No PengVIn source/assets were copied; clone DNS resolution failed in this environment.
+
+
+## DirectStorage access-profile v1 — 2026-12-21
+
+OpenEra PR #26 and SixEra PR #13 now emit access.txt plus versioned access.json. The JSON contains all stored ranges and redacts process virtual addresses; the text report remains capped at 128 rows and can expose raw addresses. Both stay local-only by default. Current producer metadata and source fingerprints remain null where not measured. The repack.upload PR #1 establishes the interchange and policy contract only; no importer or profile-guided repack is implemented. Exact-head CI for source heads 7c9ec605 and fcd3f704 was queued at this checkpoint. Both PRs remain draft. The seven shared core/report/test files were confirmed byte-identical; the per-repository CMake producer label is intentionally different.
+
+## Final access-profile snapshot and inspection boundary — 2026-12-21
+
+Final report ordering: disable the DirectStorage collector under its recording mutex before taking the final access.txt/access.json snapshot. This drains in-flight recording, rejects subsequent worker events, and keeps a separate per-run flag for emitting the frozen reports after disable. Regression tests assert post-finish calls cannot mutate either file.
+
+Validation: SixEra PR #13 head 6a53d6cfa0d228358546c62fed25c886b227069c passed 4/4 in [#50912372479](https://github.com/HelaFaye/SixEra/actions/runs/50912372479). Current head 29261df222bf9550df9a5f4c53d666872a750d8e adds the Windows interior-address release regression; exact-head run [#50913663239](https://github.com/HelaFaye/SixEra/actions/runs/50913663239) is queued.
+
+vicerpf draft PR #6 is a separate read-only v1 sidecar inspector. It validates schema and reports coverage/provenance with sanitized output; it does not open archives or map offsets. Source path alone is insufficient: null source size/SHA-256 blocks identity verification. repack.upload requires complete coverage and independently verified source identity before any later mapping/planning.
+
+
+## Access telemetry synchronization checkpoint — 2026-12-21
+
+Current exact branch state:
+- OpenEra PR #26: `4f98966f6df7e8745384b4ac13c1593cbc025a3b`, based on `main`. Exact-head workflow [#50914969359](https://github.com/HelaFaye/OpenEra/actions/runs/50914969359): Compatibility docs and Clang-CL build/test passed; MSVC + Core Check and clang-format/clang-tidy were still running at this checkpoint.
+- SixEra PR #13: `ccc8b4eaf3679ffcbe0006cda798a5d7304e0b99`, based on `integration/victory-full-port-20261219`. Exact-head workflow [#50916048517](https://github.com/HelaFaye/SixEra/actions/runs/50916048517) was pending; the preceding run on `2b54746fad86c5964e30f8e3cda66f90bf534cc9` had Compatibility docs passed, with Clang-CL, MSVC/Core Check and clang-tidy still running.
+- vicerpf PR #6: `da7a46c924f6a0f80e4266304942dbd7966e050c`. Exact-head workflow [#50915966107](https://github.com/HelaFaye/vicerpf/actions/runs/50915966107) was queued.
+- repack.upload PR #1: documentation head `a96c23d4b065b36a66231643908b1cb198630bc4`; source contract and synthetic sample are documented. No runtime importer or archive rewrite is implemented here.
+
+The two telemetry branches now contain the same implementation and regression-test blobs across 16 of 17 shared source/config/test files. The only intentional content difference is `src/Kernel/CMakeLists.txt`, which sets the producer identity to `OpenEra` or `SixEra`. The current code adds full-allocation invalidation for intercepted `VirtualFree(MEM_RELEASE)`, a shim-level interior-destination regression, and final report freezing: collector disable drains the recorder mutex before the final snapshot; a per-run output flag still writes the frozen reports afterward.
+
+The v1 counter contract was clarified from the actual collector aggregation: exact file bytes partition successful file-source bytes; request counts are per touched bucket. Exact memory provenance partitions attributed bytes. Non-exact `source_span` and `address_only` full-extent rows fold each 64 KiB bucket contribution into one record, so their memory request/byte/duration fields can exceed run-level totals. Consumers must not interpret these per-bucket aggregates as unique-operation totals. The read-only vicerpf inspector now accepts this shape with a synthetic multi-bucket test; it remains unable to map offsets because source size and SHA-256 are not currently emitted and no local archive identity is verified.
+
+All profiles and report files remain local-only. CI remains synthetic-only. No automatic upload, warm-up, prefetch, profile-guided repack, general CPU-load sampling, or GPU shader instrumentation is enabled. Keep the PRs draft until the current exact-head jobs pass.
+
+
+## Full-allocation decommit clarification — 2026-12-21
+
+The latest telemetry code handles both whole-reservation VirtualFree(MEM_RELEASE) and zero-size VirtualFree(MEM_DECOMMIT). The shim captures the full VirtualQuery allocation extent before the operation and invalidates all overlapping provenance after successful decommit/release, including origins registered at interior destinations. Partial decommits continue to invalidate only the requested region. Both OpenEra and SixEra have identical MemoryShims.cpp and FileMemoryShimTests.cpp blobs for the two full-allocation regression tests. Exact-head CI is running on OpenEra caf4579fb2b6bd898e7f8180165ee9cf464890ba (workflow #50916956454) and SixEra 0689027d6c734218a077a0cac3650cda6333f9c3 (workflow #50916970598); keep both draft until their current-head workflows pass.

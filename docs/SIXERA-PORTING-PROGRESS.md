@@ -1,6 +1,6 @@
 # SixEra porting progress
 
-Last updated: 2026-12-19 (descriptor runtime review and handoff revision)
+Last updated: 2026-12-21 (DirectStorage telemetry CI and profile-consumer checkpoint)
 
 ## Mission and architecture
 
@@ -318,3 +318,71 @@ The latest exact-head [workflow #50590900640](https://github.com/HelaFaye/SixEra
 OpenEra [PR #25](https://github.com/HelaFaye/OpenEra/pull/25) has been fast-forward-synchronized with current OpenEra `main` (head `a7af92fc1a9fff46a9f094b205ad03733371be85`) using two-parent merge commit [`994a1ece380890587e91c5660ab1713ec12319a6`](https://github.com/HelaFaye/OpenEra/commit/994a1ece380890587e91c5660ab1713ec12319a6). The merge includes the two main-branch commits, which only add/update `AGENTS.md` tool-cost guidance; comparison from current `main` to the PR branch shows exactly one changed file, `docs/HANDOFF-SIXERA-BOUNDARY-2026-12-19.md`. No OpenEra source or original `CONTRIBUTING.md` was changed.
 
 The previous PR #25 head `b4581efed2d709c7cf232f7f0966ca8b1525ef50` passed all four gates in [workflow #50536708366](https://github.com/HelaFaye/OpenEra/actions/runs/50536708366), but that does not validate the synchronized merge head. Current exact-head [workflow #50591125389](https://github.com/HelaFaye/OpenEra/actions/runs/50591125389) is queued for `994a1ece...`. PR #25 remains draft/open/mergeable; its exact-head CI and maintainer review are still required. No descriptor implementation is backported.
+
+
+## DirectStorage access telemetry — latest verified checkpoint 2026-12-21
+
+SixEra PR #13 branch head before the handoff docs update: 2cb4dda783daabbab920f364dc3fab2f6ba32843. Exact-head workflow [#50892640503](https://github.com/HelaFaye/SixEra/actions/runs/50892640503) is queued. OpenEra PR #26 is at source head e4b0196b787538d3de67cb2b47d9aa7ba226fb43, with exact-head workflow [#50892534873](https://github.com/HelaFaye/OpenEra/actions/runs/50892534873) queued.
+
+All 16 telemetry implementation and test files were byte-identical between those two exact refs. The feature is generic OpenEra-derived instrumentation, not private VIctory code; OpenEra's original CONTRIBUTING.md remains authoritative. The OpenEra PR is draft/unmerged.
+
+Scope is DirectStorage file-source reads and explicit memory-source requests, source-operation timing, 64 KiB exact file-offset buckets, exact one-to-one provenance, approximate transformed source spans retaining full extent bytes, address-only unknowns, and invalidation on release/decommit/remap. Collection is opt-in/default-off and uses a one-shot next-run flag consumed by StartRunReport; FinishRunReport disables it. access.txt remains a local-only report; no source payload bytes are captured.
+
+It does not count ordinary CPU loads/stores from resident game assets, GPU shader reads, all normal OS file I/O, or physical disk service time. No CPU/GPU profiler, repack rewrite, runtime prefetch, real-title profile or performance claim is included. CI uses synthetic fixtures; real report files stay outside Git and public CI.
+
+## PresentX follow-up
+
+SixEra PR #12 at head 3ae3aca029c393c59d7392efae1939abb160bdc2 passed all four exact-head gates in [#50890157582](https://github.com/HelaFaye/SixEra/actions/runs/50890157582): MSVC/Core Check, Clang-CL, clang-format/clang-tidy, and compatibility docs. It remains draft; no live title or physical GPU qualification is claimed.
+
+## PengVIn inspiration and future memory profiling
+
+PengVIn Radicle revision bd66bedcb0c35edd55cee7e90a3a0a9e207dce47 was reviewed. Its GPL-3.0-or-later license and Linux/AVX2/RDNA2/3/4 target do not fit RK3588 ARM64 + MI50 gfx906 as a direct implementation. Transfer only opt-in boundary probes, separate profile recording, fail-closed lifetime reclamation and host/device residency accounting. No code/assets copied; local clone failed due Radicle host DNS resolution.
+
+For actual loaded-memory access counts, the proposed CPU stage is an opt-in FEX guest-memory IR pass covering scalar, pair, TSO, masked and gather/vector operations, using per-thread bounded sampling and provenance joins. The proposed GPU stage requires shader-side counters and fence-safe readback; descriptor/resource bindings alone are not access counts. Texture tiling/format mapping must be validated before reporting archive offsets. Neither stage is implemented by PR #13.
+
+
+## DirectStorage access telemetry v1 — source heads 2026-12-21
+
+OpenEra PR #26 source head 7c9ec605a704fcce8e9480bbc053c24925f824bb had exact-head workflow #50901041611 queued. SixEra PR #13 source head fcd3f7041280bbd147194e48226d4055585d0ace had exact-head workflow #50901052178 queued. Both PRs remain draft/open. SixEra remains stacked on integration/victory-full-port-20261219.
+
+Both branches write human-readable access.txt and versioned access.json. JSON exports every stored range and redacts raw process addresses; text is capped at 128 rows and may expose them. Both remain local-only by default. The exporter records dropped-event completeness and retains exact/source-span/address-only distinctions. Unknown build/run/storage/source-fingerprint metadata remains null. No importer, warm-up/prefetch, CPU/GPU profiler or profile-guided archive mutation is in this PR.
+
+The seven shared runtime/report/test files were rechecked byte-identical between the two source heads. Only the build-time producer label intentionally differs in CMake. The original OpenEra CONTRIBUTING.md remains unchanged and contains clean-room/source rules; no private VIctory implementation or proprietary game data entered this feature.
+
+## Access telemetry finalization and vicerpf consumer — 2026-12-21
+
+SixEra PR #13 code head 6a53d6cfa0d228358546c62fed25c886b227069c passed all four gates in [#50912372479](https://github.com/HelaFaye/SixEra/actions/runs/50912372479). Current head 29261df222bf9550df9a5f4c53d666872a750d8e adds a Windows VirtualFree(MEM_RELEASE) test for invalidation of provenance registered inside an allocation; exact-head CI [#50913663239](https://github.com/HelaFaye/SixEra/actions/runs/50913663239) is queued.
+
+The final report lifecycle is now ordered correctly: FinishRunReport disables collection through the collector mutex before writing the final text/JSON snapshot. In-flight recorders complete before the snapshot; late worker events are rejected. A separate per-run flag ensures report files still emit after disable. Regression tests check frozen output and post-disable snapshots.
+
+vicerpf draft PR #6 (branch feat/access-profile-inspect-20261221) implements a read-only profile inspect command. It validates the v1 envelope and provides sanitized source/precision/coverage totals. It intentionally performs no archive opening, mapping, repack planning, prefetch or writes. Since current profile source SHA-256 and size remain null, it reports identity blockers rather than inferring by path.
+
+
+## Access telemetry synchronization checkpoint — 2026-12-21
+
+Current exact branch state:
+- OpenEra PR #26: `4f98966f6df7e8745384b4ac13c1593cbc025a3b`, based on `main`. Exact-head workflow [#50914969359](https://github.com/HelaFaye/OpenEra/actions/runs/50914969359): Compatibility docs and Clang-CL build/test passed; MSVC + Core Check and clang-format/clang-tidy were still running at this checkpoint.
+- SixEra PR #13: `ccc8b4eaf3679ffcbe0006cda798a5d7304e0b99`, based on `integration/victory-full-port-20261219`. Exact-head workflow [#50916048517](https://github.com/HelaFaye/SixEra/actions/runs/50916048517) was pending; the preceding run on `2b54746fad86c5964e30f8e3cda66f90bf534cc9` had Compatibility docs passed, with Clang-CL, MSVC/Core Check and clang-tidy still running.
+- vicerpf PR #6: `da7a46c924f6a0f80e4266304942dbd7966e050c`. Exact-head workflow [#50915966107](https://github.com/HelaFaye/vicerpf/actions/runs/50915966107) was queued.
+- repack.upload PR #1: documentation head `a96c23d4b065b36a66231643908b1cb198630bc4`; source contract and synthetic sample are documented. No runtime importer or archive rewrite is implemented here.
+
+The two telemetry branches now contain the same implementation and regression-test blobs across 16 of 17 shared source/config/test files. The only intentional content difference is `src/Kernel/CMakeLists.txt`, which sets the producer identity to `OpenEra` or `SixEra`. The current code adds full-allocation invalidation for intercepted `VirtualFree(MEM_RELEASE)`, a shim-level interior-destination regression, and final report freezing: collector disable drains the recorder mutex before the final snapshot; a per-run output flag still writes the frozen reports afterward.
+
+The v1 counter contract was clarified from the actual collector aggregation: exact file bytes partition successful file-source bytes; request counts are per touched bucket. Exact memory provenance partitions attributed bytes. Non-exact `source_span` and `address_only` full-extent rows fold each 64 KiB bucket contribution into one record, so their memory request/byte/duration fields can exceed run-level totals. Consumers must not interpret these per-bucket aggregates as unique-operation totals. The read-only vicerpf inspector now accepts this shape with a synthetic multi-bucket test; it remains unable to map offsets because source size and SHA-256 are not currently emitted and no local archive identity is verified.
+
+All profiles and report files remain local-only. CI remains synthetic-only. No automatic upload, warm-up, prefetch, profile-guided repack, general CPU-load sampling, or GPU shader instrumentation is enabled. Keep the PRs draft until the current exact-head jobs pass.
+
+
+## Full-allocation decommit clarification — 2026-12-21
+
+The latest telemetry code handles both whole-reservation VirtualFree(MEM_RELEASE) and zero-size VirtualFree(MEM_DECOMMIT). The shim captures the full VirtualQuery allocation extent before the operation and invalidates all overlapping provenance after successful decommit/release, including origins registered at interior destinations. Partial decommits continue to invalidate only the requested region. Both OpenEra and SixEra have identical MemoryShims.cpp and FileMemoryShimTests.cpp blobs for the two full-allocation regression tests. Exact-head CI is running on OpenEra caf4579fb2b6bd898e7f8180165ee9cf464890ba (workflow #50916956454) and SixEra 0689027d6c734218a077a0cac3650cda6333f9c3 (workflow #50916970598); keep both draft until their current-head workflows pass.
+## DirectStorage telemetry exact-head verification — 2026-12-21
+
+- OpenEra [PR #26](https://github.com/HelaFaye/OpenEra/pull/26) is open/draft/mergeable at `b5b3fd92f197a457cc972747ca83081fec4acf14`. Exact-head workflow [#50917607532](https://github.com/HelaFaye/OpenEra/actions/runs/50917607532) completed successfully: MSVC + Core Check/CTest, Clang-CL build/test, clang-format/clang-tidy, and compatibility docs.
+- SixEra [PR #13](https://github.com/HelaFaye/SixEra/pull/13) is open/draft/mergeable at `567d0a540b4340bcc705150fd929ae53c6c04aef`, stacked on `integration/victory-full-port-20261219`. Exact-head workflow [#50917611263](https://github.com/HelaFaye/SixEra/actions/runs/50917611263) completed successfully across the same four gates.
+- The two telemetry PRs retain the same generic collector, DirectStorage shim and regression-test implementation; the producer identity/build configuration and repository-specific integration records differ. OpenEra's original `CONTRIBUTING.md` remains authoritative; no VIctory-specific implementation is being backported.
+- vicerpf [PR #6](https://github.com/HelaFaye/vicerpf/pull/6) is open/draft/mergeable at `86cfe1f6258d30c3eded23d3080bac1debcd9783`. Exact-head workflow [#50920119840](https://github.com/HelaFaye/vicerpf/actions/runs/50920119840) is still active: Windows/Ubuntu tests and several application builds are running, while macOS jobs were queued at the last inspection. Do not treat it as green or superseded; leave it running.
+- repack.upload [PR #1](https://github.com/HelaFaye/repack.upload/pull/1) remains the documentation/policy contract. Its rules require complete ranges and independently verified source identity before mapping or layout planning.
+- The current OpenEra/SixEra exporter writes null source sizes and SHA-256 values. vicerpf's `profile inspect` is therefore the current implemented consumer; it validates and summarizes without opening archives, mapping entries, or planning changes. This identity blocker is intentional. A future mapper must not bypass it by matching paths or basenames.
+- No automatic repack, prefetch, warm-up, profile upload, real-title profile capture, real-game test, or hardware qualification is implemented or claimed. All CI fixtures remain synthetic.
+

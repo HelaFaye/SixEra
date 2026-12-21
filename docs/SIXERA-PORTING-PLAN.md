@@ -1,6 +1,6 @@
 # SixEra porting plan
 
-Last revised: 2026-12-19
+Last revised: 2026-12-21
 
 ## Objective
 
@@ -57,6 +57,60 @@ This is not limited to general-purpose ideas. Every meaningful VIctory subsystem
 - CLI commands (run, census, inspect, shaders/translate, warm, replay/record and diagnostics), config, log/report formats, crash reporting, device-removal data and performance HUD.
 - Frame record/replay, per-pass timings, shader variant comparison and divergence reporting. Use synthetic traces in CI; title captures remain local.
 - Asset policy guard, repository-output-path guard, git hooks and CI policy checks.
+
+## Run-scoped storage and memory-origin profiling
+
+OpenEra's run-report path is extended with a separate DirectStorage access report. SixEra ports the generic implementation and keeps it aligned with OpenEra's clean-room contribution boundary.
+
+- Count DirectStorage file-source reads by title-relative source path and 64 KiB source-offset bucket; track successful bytes and time spent inside the source operation.
+- Count explicit DirectStorage memory-source requests. Correlate them to previously tracked file-backed destination ranges when provenance is available.
+- Preserve exact offsets only for one-to-one uncompressed copies. Mark decompressed or size-changing output as an approximate source span, and unmapped memory as address-only.
+- Invalidate mappings when tracked title memory is released, decommitted or remapped.
+- Write local per-run `access.txt` beside the normal run summary; never include real title reports in Git, issues, PRs, public CI or public uploads.
+- Make collection opt-in and default-off via diagnostics.access_stats. The launcher sets a one-shot next-run flag; StartRunReport consumes and clears it, and finishing the report disables collection.
+
+These statistics are a future input to repack.upload's measured repack priority and to controlled runtime-prefetch experiments. This implementation does not yet optimize RPF layout, automatically prefetch assets, or tune a storage medium. It also does not count arbitrary CPU loads/stores, GPU shader memory accesses, or every ordinary Win32/C runtime file read. Broader memory access sampling and OS/device-level I/O tracing remain separate instrumentation tasks.
+
+
+## Follow-on CPU/GPU memory-access profiling — planned, not implemented
+
+The DirectStorage report is the source/provenance layer, not a profiler for arbitrary accesses after data is resident in memory. Keep three measurement layers separate:
+
+1. **Source acquisition (implemented in PR #13, pending exact-head CI):** DirectStorage file reads, explicit memory-source requests, source operation timing, and conservative memory-to-file provenance. This captures only the operations routed through the DirectStorage shim.
+2. **Guest CPU loads/stores (proposed FEX work):** instrument FEX's guest-memory IR operations, not its CPU-context/register operations. FEX's current IR documentation distinguishes explicit guest LoadMem/StoreMem-style operations from tracked x86 state; its Pass/PassManager architecture permits a narrowly scoped IR pass. The current tree includes LoadMem, StoreMem, pair/TSO forms and vector masked/gather paths, so an implementation must audit the full guest-memory opcode family rather than only scalar loads. Candidate reference revisions: [FEX IR documentation](https://github.com/FEX-Emu/FEX/blob/986fd6949b3c46853e5f9ad18836029a9ea87580/FEXCore/docs/IR.md), [IR pass manager](https://github.com/FEX-Emu/FEX/blob/5d3bcec8bc6427eaddf47a28dc9ee1bbff771789/FEXCore/Source/Interface/IR/PassManager.cpp), and [FEX profiler interface](https://github.com/FEX-Emu/FEX/blob/b13e348551369b0ed70d17936912ed01eaa5013b/FEXCore/include/FEXCore/Utils/Profiler.h). These are design references only; no FEX patch or per-memory-access feature is claimed.
+3. **GPU accesses (separate proposed work):** D3D12 descriptor/resource/queue telemetry identifies submitted resources and lifetimes, not actual shader reads. Exact or sampled shader accesses require instrumentation in the translated shader representation (and a bounded counter/readback path). Texture tiling/swizzle and compression mean shader coordinates cannot be naively treated as linear RPF byte offsets. Begin with resource/descriptor usage and instrument selected buffer ranges only after a concrete backend path is identified.
+
+
+### PengVIn inspiration review
+
+Reviewed [PengVIn on Radicle](https://radicle.network/nodes/iris.radicle.network/rad%3Az2K8fticzSEZb5PF9YDFk2GHY3V3b), source revision bd66bedcb0c35edd55cee7e90a3a0a9e207dce47. The workspace is GPL-3.0-or-later and targets Linux, AVX2 and AMD RDNA 2/3/4; that is not a direct fit for ARM64 RK3588 + MI50 gfx906/Vega 20. The requested clone could not resolve iris.radicle.network from the engineering environment, so review used the official Radicle node's project and raw-source views; no local checkout or local build is claimed.
+
+Use only the design lessons: opt-in probes at explicit runtime boundaries; separate probe events from persisted run profiles; refuse resource reclamation when writer/free coverage is incomplete; and account host/device texture residency explicitly. Do not copy PengVIn code, shaders, assets, glyph images or RDNA4 budget assumptions. Its workspace GPL and mixed third-party inventory require file-level review before any future source reuse. No PengVIn source or assets were copied into SixEra or OpenEra.
+
+### Proposed CPU instrumentation contract
+
+- Keep collection opt-in and default-off, consistent with diagnostics.access_stats. The disabled path must not allocate event buffers, take per-access locks, or add calls to generated guest code.
+- Add a profiling mode distinct from DirectStorage counters: sampled guest memory events versus fully counted events must be labelled differently. Never present weighted samples as exact counts.
+- Event identity should include profile schema version, title/build identity, workload/scene label, guest PC (when reliably available), guest virtual address, access width, read/write direction, vector/gather lane information where available, thread/worker identity, sample probability/weight, and provenance precision.
+- Prefer per-thread bounded rings or counters with aggregation outside the hot path; avoid a global mutex or formatting/report I/O on each translated memory operation. Drop/overflow counts must be explicit.
+- Instrument only guest memory IR operations; exclude FEX context-state operations, translator metadata and host runtime accesses. Validate all scalar, pair, TSO, masked and gather/vector forms. Guest PC attribution must be proven from instruction-boundary metadata; where unavailable, report block-level or address-only attribution rather than inventing a PC.
+- Join sampled guest addresses with the existing provenance map only when the complete access range is inside a tracked origin. Report exact, source-span and address-only separately; invalidate mappings on decommit/release/remap as the current DirectStorage layer does.
+- Benchmark the disabled path and sampled path independently on ARM64 RK3588. Full event instrumentation can materially perturb the game; sampling/filtering is the initial mode, and any result must disclose sampling rate and overhead.
+
+### Proposed GPU instrumentation contract
+
+- Preserve the current descriptor/queue lifetime work as a resource-level foundation; do not call resource binds or barriers actual shader reads.
+- Identify one concrete shader translation path first. Prototype counters for selected storage buffers/resource ranges with per-shader/per-dispatch attribution, a bounded GPU counter buffer, and fence-safe readback. Keep shader instrumentation opt-in.
+- Treat images/textures separately: record resource/subresource and logical texel/region where possible; do not claim exact archive byte offsets without a verified mapping through tiling, compression and format layout.
+- Validate counters against synthetic shaders with known reads/writes, multiple queues, shader variants, barriers, device removal and readback lifetime. Measure instrumentation overhead before considering a real title run.
+
+### Profile/repack contract and gates
+
+- Store schema version, build identity, scene/workload, storage medium, cold/warm-cache state, hardware/driver, instrumentation mode and sample rate with every run. Keep real title-derived reports local-only.
+- Keep acquisition, CPU-consumption and GPU-consumption records distinct and join them only through explicit provenance with a precision label. Unknown mappings remain unknown.
+- Compare only equivalent builds/workloads/cache states. A later repack.upload importer may rank hot source ranges and co-access groups, but it must not rewrite archive layout or enable prefetch automatically from a single unqualified run.
+- Acceptance gates: deterministic synthetic IR/shader fixtures; zero/near-zero disabled-path overhead demonstrated; bounded buffers and explicit drop counters; complete opcode coverage; address/provenance invalidation tests; exact-versus-sampled semantics; repeated controlled A/B measurements. No CPU/GPU memory profiler, shader instrumentation, automatic repacking or prefetch is implemented by PR #13.
+
 
 ## Sequencing and gates
 
@@ -208,3 +262,31 @@ Target-specific feature gates:
 - Probe the exact MI50/RADV capabilities. A Vega 20/GFX906 sibling test reports native wave64 only and no mesh-shader or native fragment-barycentric extension; SixEra therefore needs wave64 support and tested mesh/barycentric fallbacks instead of RDNA-only requirements.
 - Keep texture retention, cache budgets, residency, upload/readback and PCIe traffic bounded. The MI50's 32 GiB VRAM does not replace the Orange Pi's 16 GiB system RAM.
 - CI continues to validate host semantics, synthetic fixtures and package/runtime wiring. Final GTA VI qualification requires user-owned local title files and the actual Orange Pi + MI50 hardware; no proprietary title data goes into CI.
+
+## Access telemetry output and finalization — 2026-12-21
+
+The implementation writes top-128 human-readable access.txt with omitted-row disclosure and full versioned access.json with process-address redaction. Both are local-only by default. At report finish, collection is disabled under the recorder mutex before the final snapshot, so in-flight calls drain and late calls cannot mutate the saved reports. A separate run flag keeps the frozen reports eligible for output after disable.
+
+SixEra PR #13 code head 6a53d6cfa0d228358546c62fed25c886b227069c passed all four CI gates in [#50912372479](https://github.com/HelaFaye/SixEra/actions/runs/50912372479). Current PR head 29261df222bf9550df9a5f4c53d666872a750d8e adds a Windows VirtualFree(MEM_RELEASE) invalidation regression; exact-head CI [#50913663239](https://github.com/HelaFaye/SixEra/actions/runs/50913663239) is queued.
+
+A separate read-only vicerpf profile inspector exists as draft PR #6; it validates/summarizes v1 only and cannot yet map profile offsets to entries. The current producer does not measure source sizes or SHA-256, so identity verification is a hard blocker. No profile-guided layout change, warm-up or prefetch is enabled.
+
+
+## Access telemetry synchronization checkpoint — 2026-12-21
+
+Current exact branch state:
+- OpenEra PR #26: `4f98966f6df7e8745384b4ac13c1593cbc025a3b`, based on `main`. Exact-head workflow [#50914969359](https://github.com/HelaFaye/OpenEra/actions/runs/50914969359): Compatibility docs and Clang-CL build/test passed; MSVC + Core Check and clang-format/clang-tidy were still running at this checkpoint.
+- SixEra PR #13: `ccc8b4eaf3679ffcbe0006cda798a5d7304e0b99`, based on `integration/victory-full-port-20261219`. Exact-head workflow [#50916048517](https://github.com/HelaFaye/SixEra/actions/runs/50916048517) was pending; the preceding run on `2b54746fad86c5964e30f8e3cda66f90bf534cc9` had Compatibility docs passed, with Clang-CL, MSVC/Core Check and clang-tidy still running.
+- vicerpf PR #6: `da7a46c924f6a0f80e4266304942dbd7966e050c`. Exact-head workflow [#50915966107](https://github.com/HelaFaye/vicerpf/actions/runs/50915966107) was queued.
+- repack.upload PR #1: documentation head `a96c23d4b065b36a66231643908b1cb198630bc4`; source contract and synthetic sample are documented. No runtime importer or archive rewrite is implemented here.
+
+The two telemetry branches now contain the same implementation and regression-test blobs across 16 of 17 shared source/config/test files. The only intentional content difference is `src/Kernel/CMakeLists.txt`, which sets the producer identity to `OpenEra` or `SixEra`. The current code adds full-allocation invalidation for intercepted `VirtualFree(MEM_RELEASE)`, a shim-level interior-destination regression, and final report freezing: collector disable drains the recorder mutex before the final snapshot; a per-run output flag still writes the frozen reports afterward.
+
+The v1 counter contract was clarified from the actual collector aggregation: exact file bytes partition successful file-source bytes; request counts are per touched bucket. Exact memory provenance partitions attributed bytes. Non-exact `source_span` and `address_only` full-extent rows fold each 64 KiB bucket contribution into one record, so their memory request/byte/duration fields can exceed run-level totals. Consumers must not interpret these per-bucket aggregates as unique-operation totals. The read-only vicerpf inspector now accepts this shape with a synthetic multi-bucket test; it remains unable to map offsets because source size and SHA-256 are not currently emitted and no local archive identity is verified.
+
+All profiles and report files remain local-only. CI remains synthetic-only. No automatic upload, warm-up, prefetch, profile-guided repack, general CPU-load sampling, or GPU shader instrumentation is enabled. Keep the PRs draft until the current exact-head jobs pass.
+
+
+## Full-allocation decommit clarification — 2026-12-21
+
+The latest telemetry code handles both whole-reservation VirtualFree(MEM_RELEASE) and zero-size VirtualFree(MEM_DECOMMIT). The shim captures the full VirtualQuery allocation extent before the operation and invalidates all overlapping provenance after successful decommit/release, including origins registered at interior destinations. Partial decommits continue to invalidate only the requested region. Both OpenEra and SixEra have identical MemoryShims.cpp and FileMemoryShimTests.cpp blobs for the two full-allocation regression tests. Exact-head CI is running on OpenEra caf4579fb2b6bd898e7f8180165ee9cf464890ba (workflow #50916956454) and SixEra 0689027d6c734218a077a0cac3650cda6333f9c3 (workflow #50916970598); keep both draft until their current-head workflows pass.

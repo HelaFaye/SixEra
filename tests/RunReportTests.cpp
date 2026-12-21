@@ -10,6 +10,7 @@
 
 #include "App/RunReport.h"
 #include "Core/Logger.h"
+#include "Kernel/AccessStats.h"
 #include "Kernel/StubRegistry.h"
 
 namespace
@@ -59,7 +60,9 @@ TEST_CASE("A run report keeps its summary current and finishes once", "[app][rep
     OpenEra::Kernel::StubRegistry stubs(log);
     const auto summary = folder.Path / "summary.txt";
 
+    OpenEra::App::SetNextRunAccessStats(true);
     OpenEra::App::StartRunReport(folder.Path, stubs, "OpenEra report\r\n");
+    OpenEra::Kernel::AccessStats::Instance().RecordFileRead("synthetic/fixture.rpf", 0x1000, 512, 250);
     std::string text = ReadAll(summary);
     CHECK(text.starts_with("OpenEra report\r\nStatus: running"));
     CHECK(text.find("no unimplemented calls") != std::string::npos);
@@ -79,6 +82,19 @@ TEST_CASE("A run report keeps its summary current and finishes once", "[app][rep
     text = ReadAll(summary);
     CHECK(text.find("Status: finished: test\r\n") != std::string::npos);
     CHECK(text.find("test.dll!Missing") != std::string::npos);
+    const std::string access = ReadAll(folder.Path / "access.txt");
+    const std::string profile = ReadAll(folder.Path / "access.json");
+    CHECK(access.find("synthetic/fixture.rpf") != std::string::npos);
+    CHECK(access.find("File reads: 1 requests, 512 bytes") != std::string::npos);
+    CHECK(profile.find("\"format\": \"repack.upload/access-profile\"") != std::string::npos);
+    CHECK(profile.find("\"format_version\": 1") != std::string::npos);
+    CHECK(profile.find("synthetic/fixture.rpf") != std::string::npos);
+    CHECK_FALSE(OpenEra::Kernel::AccessStats::Instance().IsEnabled());
+
+    // A late worker call must not change the frozen final profile.
+    OpenEra::Kernel::AccessStats::Instance().RecordFileRead("synthetic/late.rpf", 0x2000, 128, 500);
+    CHECK(ReadAll(folder.Path / "access.txt") == access);
+    CHECK(ReadAll(folder.Path / "access.json") == profile);
 
     // Finishing again, or after more calls, changes nothing.
     std::ignore = stubs.RecordHit(OpenEra::Kernel::StubKind::Win32Import, "test.dll", "Later");

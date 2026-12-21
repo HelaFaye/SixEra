@@ -17,6 +17,7 @@
 #include <Windows.h>
 
 #include "Core/Logger.h"
+#include "Kernel/AccessStats.h"
 #include "Kernel/PhysicalMemory.h"
 #include "Kernel/ShimGuard.h"
 #include "Kernel/ShimModule.h"
@@ -428,9 +429,51 @@ LPVOID WINAPI VirtualAllocShim(LPVOID address, SIZE_T size, DWORD allocationType
                              });
 }
 
+namespace
+{
+struct AccessInvalidationRange
+{
+    LPVOID Base = nullptr;
+    SIZE_T Size = 0;
+};
+
+AccessInvalidationRange MemoryRangeForFree(LPVOID address, SIZE_T size, DWORD freeType) noexcept
+{
+    const bool fullAllocation = (freeType & MEM_RELEASE) != 0 || ((freeType & MEM_DECOMMIT) != 0 && size == 0);
+    if (!fullAllocation)
+    {
+        return {.Base = address, .Size = size};
+    }
+
+    MEMORY_BASIC_INFORMATION information{};
+    if (address == nullptr || VirtualQuery(address, &information, sizeof(information)) == 0 ||
+        information.AllocationBase == nullptr)
+    {
+        return {.Base = address, .Size = 0};
+    }
+
+    auto* const allocationBase = information.AllocationBase;
+    auto cursor = std::bit_cast<uintptr_t>(allocationBase);
+    MEMORY_BASIC_INFORMATION region{};
+    while (VirtualQuery(std::bit_cast<LPCVOID>(cursor), &region, sizeof(region)) != 0 &&
+           region.AllocationBase == allocationBase && region.RegionSize != 0)
+    {
+        const auto regionEnd = std::bit_cast<uintptr_t>(region.BaseAddress) + region.RegionSize;
+        if (regionEnd <= cursor)
+        {
+            break;
+        }
+        cursor = regionEnd;
+    }
+    const auto base = std::bit_cast<uintptr_t>(allocationBase);
+    return {.Base = allocationBase, .Size = cursor > base ? static_cast<SIZE_T>(cursor - base) : 0};
+}
+} // namespace
+
 // The trace line's formatting may throw only on a bad format string.
 [[gsl::suppress("f.6")]] BOOL WINAPI VirtualFreeShim(LPVOID address, SIZE_T size, DWORD freeType) noexcept
 {
+    const AccessInvalidationRange invalidation = MemoryRangeForFree(address, size, freeType);
     // Reservations physical pages are mapped into are released as a whole.
     const int physical = GuardShim<int>("VirtualFree", FALSE, FALSE,
                                         [=]
@@ -449,20 +492,37 @@ LPVOID WINAPI VirtualAllocShim(LPVOID address, SIZE_T size, DWORD allocationType
                                         });
     if (physical != -1)
     {
+        if (physical != FALSE)
+        {
+            AccessStats::Instance().InvalidateMemory(invalidation.Base, invalidation.Size);
+        }
         return physical;
     }
     if (const int reserved =
             GuardShim<int>("VirtualFree", FALSE, FALSE, [=] { return Reservations().Free(address, size, freeType); });
         reserved != -1)
     {
+        if (reserved != FALSE)
+        {
+            AccessStats::Instance().InvalidateMemory(invalidation.Base, invalidation.Size);
+        }
         return reserved;
     }
+    // MEM_RELEASE can contain origins starting inside the allocation; keep the full precomputed range.
     int result = FALSE;
     if (auto* const graphics = Hooks().Free.load(); graphics != nullptr && graphics(address, size, freeType, result))
     {
+        if (result != FALSE)
+        {
+            AccessStats::Instance().InvalidateMemory(invalidation.Base, invalidation.Size);
+        }
         return result;
     }
     const BOOL freed = VirtualFree(address, size, freeType);
+    if (freed != FALSE)
+    {
+        AccessStats::Instance().InvalidateMemory(invalidation.Base, invalidation.Size);
+    }
     Core::LogTrace("VirtualFree({}, {:#x}, {:#x}) = {} (error {})", address, size, freeType, freed,
                    freed != FALSE ? 0 : GetLastError());
     return freed;
@@ -583,6 +643,10 @@ PVOID WINAPI XMemMapPhysicalPagesShim(PVOID address, ULONG_PTR count, const ULON
                                 const auto list =
                                     pages == nullptr ? std::span<const ULONG_PTR>() : std::span(pages, count);
                                 const bool mapped = PhysicalMemory::Instance().Map(address, count, list);
+                                if (mapped)
+                                {
+                                    AccessStats::Instance().InvalidateMemory(address, count * kGranularity);
+                                }
                                 Core::LogTrace("XMemMapPhysicalPages({}, {}) = {} (error {})", address, count, mapped,
                                                mapped ? 0 : GetLastError());
                                 return mapped ? address : nullptr;
@@ -601,8 +665,15 @@ BOOL WINAPI XMemMapPhysicalPagesScatter(PVOID* addresses, ULONG_PTR count, const
                 SetLastError(ERROR_INVALID_PARAMETER);
                 return FALSE;
             }
-            return PhysicalMemory::Instance().MapScatter(std::span(addresses, count), std::span(pages, count)) ? TRUE
-                                                                                                               : FALSE;
+            if (PhysicalMemory::Instance().MapScatter(std::span(addresses, count), std::span(pages, count)))
+            {
+                for (auto* const address : std::span(addresses, count))
+                {
+                    AccessStats::Instance().InvalidateMemory(address, kGranularity);
+                }
+                return TRUE;
+            }
+            return FALSE;
         });
 }
 

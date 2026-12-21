@@ -20,6 +20,7 @@ namespace OpenEra::App
 // never half-written) within about a second of a change, so a crash or a killed process
 // leaves the last state behind. Closing the console finishes it as ended early. One report
 // runs at a time; starting another finishes the first.
+void SetNextRunAccessStats(bool enabled) noexcept;
 void StartRunReport(const std::filesystem::path& folder, Kernel::StubRegistry& stubs, std::string header);
 
 // Writes the final summary with `status` and stops updating. Does nothing without a running
