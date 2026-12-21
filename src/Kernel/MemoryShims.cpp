@@ -17,6 +17,7 @@
 #include <Windows.h>
 
 #include "Core/Logger.h"
+#include "Kernel/AccessStats.h"
 #include "Kernel/PhysicalMemory.h"
 #include "Kernel/ShimGuard.h"
 #include "Kernel/ShimModule.h"
@@ -449,20 +450,36 @@ LPVOID WINAPI VirtualAllocShim(LPVOID address, SIZE_T size, DWORD allocationType
                                         });
     if (physical != -1)
     {
+        if (physical != FALSE)
+        {
+            AccessStats::Instance().InvalidateMemory(address, 0);
+        }
         return physical;
     }
     if (const int reserved =
             GuardShim<int>("VirtualFree", FALSE, FALSE, [=] { return Reservations().Free(address, size, freeType); });
         reserved != -1)
     {
+        if (reserved != FALSE)
+        {
+            AccessStats::Instance().InvalidateMemory(address, (freeType & MEM_RELEASE) != 0 ? 0 : size);
+        }
         return reserved;
     }
     int result = FALSE;
     if (auto* const graphics = Hooks().Free.load(); graphics != nullptr && graphics(address, size, freeType, result))
     {
+        if (result != FALSE)
+        {
+            AccessStats::Instance().InvalidateMemory(address, (freeType & MEM_RELEASE) != 0 ? 0 : size);
+        }
         return result;
     }
     const BOOL freed = VirtualFree(address, size, freeType);
+    if (freed != FALSE)
+    {
+        AccessStats::Instance().InvalidateMemory(address, (freeType & MEM_RELEASE) != 0 ? 0 : size);
+    }
     Core::LogTrace("VirtualFree({}, {:#x}, {:#x}) = {} (error {})", address, size, freeType, freed,
                    freed != FALSE ? 0 : GetLastError());
     return freed;
@@ -583,6 +600,10 @@ PVOID WINAPI XMemMapPhysicalPagesShim(PVOID address, ULONG_PTR count, const ULON
                                 const auto list =
                                     pages == nullptr ? std::span<const ULONG_PTR>() : std::span(pages, count);
                                 const bool mapped = PhysicalMemory::Instance().Map(address, count, list);
+                                if (mapped)
+                                {
+                                    AccessStats::Instance().InvalidateMemory(address, count * kGranularity);
+                                }
                                 Core::LogTrace("XMemMapPhysicalPages({}, {}) = {} (error {})", address, count, mapped,
                                                mapped ? 0 : GetLastError());
                                 return mapped ? address : nullptr;
@@ -601,8 +622,15 @@ BOOL WINAPI XMemMapPhysicalPagesScatter(PVOID* addresses, ULONG_PTR count, const
                 SetLastError(ERROR_INVALID_PARAMETER);
                 return FALSE;
             }
-            return PhysicalMemory::Instance().MapScatter(std::span(addresses, count), std::span(pages, count)) ? TRUE
-                                                                                                               : FALSE;
+            const bool mapped = PhysicalMemory::Instance().MapScatter(std::span(addresses, count), std::span(pages, count));
+            if (mapped)
+            {
+                for (const PVOID address : std::span(addresses, count))
+                {
+                    AccessStats::Instance().InvalidateMemory(address, kGranularity);
+                }
+            }
+            return mapped ? TRUE : FALSE;
         });
 }
 
