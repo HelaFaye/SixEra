@@ -50,7 +50,7 @@ public:
     {
     }
 
-    [[nodiscard]] static AccessStats& Instance();
+    [[nodiscard]] static AccessStats& Instance() noexcept;
     void Reset() noexcept;
     void SetEnabled(bool enabled) noexcept;
     [[nodiscard]] bool IsEnabled() const noexcept;
