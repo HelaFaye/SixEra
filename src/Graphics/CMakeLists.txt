@@ -5,6 +5,12 @@ add_library(OpenEraGraphics STATIC
     Bitcode.cpp
     DeviceDiagnostics.h
     DeviceDiagnostics.cpp
+    DescriptorDirtySet.h
+    DescriptorDirtySet.cpp
+    DescriptorRecordTable.h
+    DescriptorRecordTable.cpp
+    DescriptorHeapTracker.h
+    DescriptorHeapTracker.cpp
     DxgiFactory.h
     DxgiFactory.cpp
     DxilContainer.h
@@ -22,6 +28,10 @@ add_library(OpenEraGraphics STATIC
     ShaderCompiler.cpp
     ShaderMemory.h
     ShaderMemory.cpp
+    CommandRecorder.h
+    CommandRecorder.cpp
+    SubmissionScheduler.h
+    SubmissionScheduler.cpp
     ConsoleDevice.h
     ConsoleDevice.cpp
     ConsoleFormats.h

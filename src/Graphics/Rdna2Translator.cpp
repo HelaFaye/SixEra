@@ -453,7 +453,7 @@ struct Decoded
     return offset + 4 + static_cast<uint32_t>(static_cast<int32_t>(static_cast<int16_t>(immediate & 0xFFFFU)) * 4);
 }
 
-// A typed source or result: f f32, h f16, d f64, u u32, i i32, U u64, I i64.
+// A typed source or result: f f32, h f16, d f64, u u32, i i32, U u64, I i64, b raw 32 bits that take abs/neg.
 constexpr bool IsFloat(char type) noexcept
 {
     return type == 'f' || type == 'h' || type == 'd';
@@ -522,7 +522,7 @@ const std::unordered_map<std::string_view, ValuOp>& ValuOps()
 {
     // NOLINTBEGIN(modernize-use-designated-initializers): a table.
     static const std::unordered_map<std::string_view, ValuOp> kOps{
-        {"v_mov_b32", {"u>u", "$0"}},
+        {"v_mov_b32", {"b>u", "$0"}},
         {"v_add_f32", {"ff>f", "$0 + $1"}},
         {"v_sub_f32", {"ff>f", "$0 - $1"}},
         {"v_subrev_f32", {"ff>f", "$1 - $0"}},
@@ -1125,6 +1125,17 @@ std::string Translator::TypedSource(const ValuForm& form, size_t index, char typ
         }
         return std::format("D64({}, {})", raw, high);
     }
+    case 'b':
+        // A move's abs and neg act on the sign bit alone. A float operation could flush a denormal or quiet a NaN.
+        if (form.Abs.at(index))
+        {
+            raw = std::format("({} & 0x7fffffffu)", raw);
+        }
+        if (form.Neg.at(index))
+        {
+            raw = std::format("({} ^ 0x80000000u)", raw);
+        }
+        return raw;
     case 'i':
         return std::format("int({})", raw);
     case 'U':

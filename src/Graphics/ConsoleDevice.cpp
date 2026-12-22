@@ -10,8 +10,11 @@
 #include <cstdint>
 #include <cstring>
 #include <format>
+#include <initializer_list>
+#include <map>
 #include <memory>
 #include <mutex>
+#include <new>
 #include <optional>
 #include <span>
 #include <string>
@@ -27,7 +30,9 @@
 #include <wrl/client.h>
 
 #include "Core/Logger.h"
+#include "Graphics/CommandRecorder.h"
 #include "Graphics/ConsoleFormats.h"
+#include "Graphics/DescriptorHeapTracker.h"
 #include "Graphics/DeviceDiagnostics.h"
 #include "Graphics/DxgiFactory.h"
 #include "Graphics/DxilContainer.h"
@@ -51,6 +56,8 @@ using Microsoft::WRL::ComPtr;
 constexpr std::string_view kModule = "d3d12_xs.dll";
 // The 64-bit write's flag for writing the GPU timestamp instead of the value (observed as 1).
 constexpr uint32_t kBottomOfPipeTimestamp = 0x1;
+// Initial device-wide logical capture budget; tune only from measured title workloads.
+constexpr size_t kCommandRecordingBudgetBytes = size_t{64} << 20;
 
 // HRESULT is long and Kernel::HResult is int32_t: the same 32 bits.
 HRESULT ToHresult(Kernel::HResult value) noexcept
@@ -138,6 +145,56 @@ struct ListCommands
     std::vector<CpuWrite> CpuWrites;
 };
 
+// One internal same-queue fence protects command-recording captures after a
+// title resets or releases its command-list stand-in.
+struct QueueRetirementState
+{
+    ComPtr<ID3D12Fence> Marker;
+    uint64_t NextFenceValue = 1;
+    CommandRecordingRetirement Captures;
+    std::shared_ptr<QueueRetirementState> NextQuarantined;
+};
+[[gsl::suppress("f.6")]] void RetireCompletedQueueCaptures(QueueRetirementState& state) noexcept
+{
+    if (state.Marker == nullptr)
+    {
+        return;
+    }
+    const size_t retiredCount = state.Captures.RetireCompleted(state.Marker->GetCompletedValue());
+    static_cast<void>(retiredCount);
+}
+
+struct QueueRetirementQuarantineRegistry
+{
+    std::atomic<std::shared_ptr<QueueRetirementState>> Head;
+};
+
+QueueRetirementQuarantineRegistry& QuarantineRegistry() noexcept
+{
+    static QueueRetirementQuarantineRegistry registry;
+    return registry;
+}
+
+void PreserveQueueRetirement(const std::shared_ptr<QueueRetirementState>& state) noexcept
+{
+    if (state == nullptr)
+    {
+        return;
+    }
+    state->Captures.QuarantineAll();
+    auto current = QuarantineRegistry().Head.load(std::memory_order_acquire);
+    constexpr auto kSuccessOrder = std::memory_order_acq_rel;
+    constexpr auto kFailureOrder = std::memory_order_acquire;
+    for (;;)
+    {
+        state->NextQuarantined = current;
+        if (QuarantineRegistry().Head.compare_exchange_weak(current, state, kSuccessOrder, kFailureOrder))
+        {
+            break;
+        }
+    }
+}
+
 // Console descriptor heaps live in the title's memory: the runtime asks the title's allocation routines
 // for them (XALLOC object type 4 in bits 0-13, allocator 128 in bits 16-23: a retail title's routines
 // look up the callbacks it registered for that allocator), and a title can hand back an address it
@@ -149,6 +206,26 @@ constexpr uint64_t kDescriptorHeapAllocation = 4 | (uint64_t{128} << 16);
 // creates its render targets, then checks the block was used up.
 constexpr uint64_t kResourceAllocation = (uint64_t{2} << 14) | (uint64_t{128} << 16);
 
+struct DescriptorHeapLifetime
+{
+    DescriptorHeapLifetime() = default;
+    DescriptorHeapLifetime(const DescriptorHeapLifetime&) = delete;
+    DescriptorHeapLifetime& operator=(const DescriptorHeapLifetime&) = delete;
+    DescriptorHeapLifetime(DescriptorHeapLifetime&&) = delete;
+    DescriptorHeapLifetime& operator=(DescriptorHeapLifetime&&) = delete;
+
+    ComPtr<ID3D12DescriptorHeap> Heap;
+    void* TitleMemory = nullptr;
+
+    ~DescriptorHeapLifetime()
+    {
+        if (TitleMemory != nullptr)
+        {
+            Kernel::FreeThroughTitle(TitleMemory, kDescriptorHeapAllocation);
+        }
+    }
+};
+
 struct DescriptorRange
 {
     uint64_t Title = 0;
@@ -157,7 +234,40 @@ struct DescriptorRange
     // The desktop heap may be smaller (a capped view heap); handles past it have no desktop place.
     uint64_t DesktopBytes = 0;
     uint64_t Increment = 0;
+    std::shared_ptr<DescriptorHeapTracker> State;
+    bool WriteWatchRequired = false;
+    bool WriteWatchAvailable = false;
+    uint64_t WriteWatchGranularity = 0;
 };
+
+struct DescriptorLocation
+{
+    std::shared_ptr<DescriptorHeapTracker> Heap;
+    uint32_t Slot = 0;
+};
+
+[[gsl::suppress("type.1")]] std::optional<uint32_t> CheckedDescriptorSlot(uint64_t slot, uint32_t capacity) noexcept
+{
+    if (slot >= capacity)
+    {
+        return std::nullopt;
+    }
+    return static_cast<uint32_t>(slot);
+}
+
+[[gsl::suppress("type.1")]] std::optional<uint32_t> CheckedDescriptorCount(uint64_t count) noexcept
+{
+    if (count > UINT32_MAX)
+    {
+        return std::nullopt;
+    }
+    return static_cast<uint32_t>(count);
+}
+
+constexpr uint64_t CeilDivide(uint64_t value, uint64_t divisor) noexcept
+{
+    return (value / divisor) + static_cast<uint64_t>(value % divisor != 0);
+}
 
 struct DesktopDescriptor
 {
@@ -165,6 +275,55 @@ struct DesktopDescriptor
     // Not a whole number of increments into its heap: the title stepped by sizes of its own.
     bool OffIncrement = false;
 };
+
+bool ResetDescriptorWriteWatch(uint64_t base, uint64_t bytes, uint64_t& pageBytes) noexcept
+{
+    if (base == 0 || bytes == 0)
+    {
+        return false;
+    }
+
+    SYSTEM_INFO systemInfo{};
+    GetSystemInfo(&systemInfo);
+    const uint64_t systemPageBytes = systemInfo.dwPageSize;
+    if (systemPageBytes == 0)
+    {
+        return false;
+    }
+
+    const uint64_t pageOffset = base % systemPageBytes;
+    if (bytes > UINT64_MAX - pageOffset)
+    {
+        return false;
+    }
+    const uint64_t covered = pageOffset + bytes;
+    const uint64_t pageCount = CeilDivide(covered, systemPageBytes);
+    const auto capacity = CheckedDescriptorCount(pageCount);
+    if (!capacity || *capacity == 0 || bytes > SIZE_MAX)
+    {
+        return false;
+    }
+
+    try
+    {
+        std::vector<PVOID> pages(*capacity);
+        ULONG_PTR found = *capacity;
+        ULONG granularity = 0;
+        auto* const allocation = std::bit_cast<void*>(base);
+        const UINT result =
+            GetWriteWatch(WRITE_WATCH_FLAG_RESET, allocation, bytes, pages.data(), &found, &granularity);
+        if (result != ERROR_SUCCESS || granularity == 0)
+        {
+            return false;
+        }
+        pageBytes = granularity;
+        return true;
+    }
+    catch (...)
+    {
+        return false;
+    }
+}
 
 class DescriptorRanges
 {
@@ -177,10 +336,40 @@ public:
 
     bool Add(DescriptorRange range) noexcept
     {
+        if (range.WriteWatchRequired)
+        {
+            range.WriteWatchAvailable =
+                ResetDescriptorWriteWatch(range.Title, range.TitleBytes, range.WriteWatchGranularity);
+            if (!range.WriteWatchAvailable)
+            {
+                Record("device::CreateDescriptorHeap",
+                       "title descriptor allocation is not write-watch enabled; submission will fail closed");
+            }
+        }
         const std::scoped_lock lock(m_lock);
+        if (range.Title == 0 || range.TitleBytes == 0 || range.Increment == 0 || range.State == nullptr ||
+            range.TitleBytes > UINT64_MAX - range.Title || range.DesktopBytes > UINT64_MAX - range.Desktop)
+        {
+            return false;
+        }
+
+        const uint64_t end = range.Title + range.TitleBytes;
+        for (const DescriptorRange& existing : m_ranges)
+        {
+            if (existing.TitleBytes == 0 || existing.TitleBytes > UINT64_MAX - existing.Title)
+            {
+                return false;
+            }
+            const uint64_t existingEnd = existing.Title + existing.TitleBytes;
+            if (range.Title < existingEnd && existing.Title < end)
+            {
+                return false;
+            }
+        }
+
         try
         {
-            m_ranges.push_back(range);
+            m_ranges.push_back(std::move(range));
             return true;
         }
         catch (...)
@@ -189,10 +378,223 @@ public:
         }
     }
 
-    void Remove(uint64_t title) noexcept
+    // Invalidates every descriptor slot touched by a dirty write-watch page.
+    bool ObserveWriteWatch(const void* base, uint64_t size, void* const* pages, uint64_t pageCount,
+                           uint64_t pageBytes) noexcept
+    {
+        if (pageCount == 0)
+        {
+            return true;
+        }
+        if (base == nullptr || pages == nullptr || pageBytes == 0)
+        {
+            return false;
+        }
+
+        const auto watchStart = std::bit_cast<uint64_t>(base);
+        if (size == 0 || size > UINT64_MAX - watchStart)
+        {
+            return false;
+        }
+        const uint64_t watchEnd = watchStart + size;
+
+        std::vector<DescriptorRange> overlapping;
+        try
+        {
+            const std::scoped_lock lock(m_lock);
+            overlapping.reserve(m_ranges.size());
+            for (const DescriptorRange& range : m_ranges)
+            {
+                const uint64_t rangeEnd = range.Title + range.TitleBytes;
+                if (range.WriteWatchRequired && range.State != nullptr && watchStart < rangeEnd &&
+                    range.Title < watchEnd)
+                {
+                    overlapping.push_back(range);
+                }
+            }
+        }
+        catch (...)
+        {
+            PoisonOverlapping(watchStart, watchEnd);
+            return false;
+        }
+
+        for (const DescriptorRange& range : overlapping)
+        {
+            if (!range.WriteWatchAvailable || range.Increment == 0)
+            {
+                range.State->Poison();
+                return false;
+            }
+
+            const uint64_t rangeEnd = range.Title + range.TitleBytes;
+            for (const void* const page : std::span(pages, pageCount))
+            {
+                const auto pageStart = std::bit_cast<uint64_t>(page);
+                if (pageStart > UINT64_MAX - pageBytes)
+                {
+                    range.State->Poison();
+                    return false;
+                }
+                const uint64_t dirtyStart = std::max(pageStart, range.Title);
+                const uint64_t dirtyEnd = std::min(pageStart + pageBytes, rangeEnd);
+                if (dirtyStart >= dirtyEnd)
+                {
+                    continue;
+                }
+
+                const uint64_t relativeStart = dirtyStart - range.Title;
+                const uint64_t relativeEnd = dirtyEnd - range.Title;
+                const uint64_t first = relativeStart / range.Increment;
+                const uint64_t end = CeilDivide(relativeEnd, range.Increment);
+                const uint64_t capacity = range.State->Size();
+                if (first >= capacity)
+                {
+                    continue;
+                }
+                const uint64_t boundedEnd = std::min(end, capacity);
+                const auto startSlot = CheckedDescriptorSlot(first, range.State->Size());
+                const auto slotCount = CheckedDescriptorCount(boundedEnd - first);
+                if (!startSlot || !slotCount || *slotCount == 0 ||
+                    !range.State->InvalidateRange(*startSlot, *slotCount))
+                {
+                    range.State->Poison();
+                    return false;
+                }
+            }
+        }
+        return true;
+    }
+
+    // Polls before preparing a submission lease. Unsupported title allocations fail closed.
+    bool PollWriteWatch(const std::shared_ptr<DescriptorHeapTracker>& heap) noexcept
+    {
+        if (heap == nullptr)
+        {
+            return false;
+        }
+
+        DescriptorRange range{};
+        bool foundRange = false;
+        try
+        {
+            const std::scoped_lock lock(m_lock);
+            for (const DescriptorRange& candidate : m_ranges)
+            {
+                if (candidate.State.get() == heap.get())
+                {
+                    range = candidate;
+                    foundRange = true;
+                    break;
+                }
+            }
+        }
+        catch (...)
+        {
+            heap->Poison();
+            return false;
+        }
+
+        if (!foundRange)
+        {
+            heap->Poison();
+            return false;
+        }
+        if (!range.WriteWatchRequired)
+        {
+            return true;
+        }
+        if (!range.WriteWatchAvailable || range.WriteWatchGranularity == 0 || range.TitleBytes > SIZE_MAX)
+        {
+            return false;
+        }
+
+        const uint64_t pageOffset = range.Title % range.WriteWatchGranularity;
+        if (range.TitleBytes > UINT64_MAX - pageOffset)
+        {
+            heap->Poison();
+            return false;
+        }
+        const uint64_t covered = pageOffset + range.TitleBytes;
+        const uint64_t pageCapacity = CeilDivide(covered, range.WriteWatchGranularity);
+        const auto capacity = CheckedDescriptorCount(pageCapacity);
+        if (!capacity || *capacity == 0)
+        {
+            heap->Poison();
+            return false;
+        }
+
+        try
+        {
+            std::vector<PVOID> pages(*capacity);
+            ULONG_PTR found = *capacity;
+            ULONG pageBytes = 0;
+            auto* const allocation = std::bit_cast<void*>(range.Title);
+            const UINT result =
+                GetWriteWatch(WRITE_WATCH_FLAG_RESET, allocation, range.TitleBytes, pages.data(), &found, &pageBytes);
+            const auto* const titleBase = std::bit_cast<const void*>(range.Title);
+            if (result != ERROR_SUCCESS || pageBytes == 0 ||
+                !ObserveWriteWatch(titleBase, range.TitleBytes, pages.data(), found, pageBytes))
+            {
+                heap->Poison();
+                return false;
+            }
+            return true;
+        }
+        catch (...)
+        {
+            heap->Poison();
+            return false;
+        }
+    }
+
+    void Remove(uint64_t heapId) noexcept
     {
         const std::scoped_lock lock(m_lock);
-        std::erase_if(m_ranges, [&](const DescriptorRange& range) noexcept { return range.Title == title; });
+        std::erase_if(m_ranges, [&](const DescriptorRange& range) noexcept
+                      { return range.State != nullptr && range.State->Info().Id == heapId; });
+    }
+
+    [[nodiscard]] std::shared_ptr<DescriptorHeapTracker> Owner(uint64_t handle)
+    {
+        const std::scoped_lock lock(m_lock);
+        for (const DescriptorRange& range : m_ranges)
+        {
+            if (handle >= range.Title && handle - range.Title < range.TitleBytes)
+            {
+                return range.State;
+            }
+        }
+        return nullptr;
+    }
+
+    // Resolves a CPU handle into a tracked heap slot. Unaligned, unbacked and
+    // unknown handles fail closed; callers still forward native D3D12 handles
+    // through ToDesktop when they are outside the title's translated ranges.
+    std::optional<DescriptorLocation> Locate(uint64_t handle)
+    {
+        const std::scoped_lock lock(m_lock);
+        for (const DescriptorRange& range : m_ranges)
+        {
+            if (handle < range.Title || handle - range.Title >= range.TitleBytes || range.Increment == 0 ||
+                range.State == nullptr)
+            {
+                continue;
+            }
+            const uint64_t offset = handle - range.Title;
+            if (offset % range.Increment != 0 || offset >= range.DesktopBytes)
+            {
+                return std::nullopt;
+            }
+            const uint64_t slot = offset / range.Increment;
+            const auto checkedSlot = CheckedDescriptorSlot(slot, range.State->Size());
+            if (!checkedSlot)
+            {
+                return std::nullopt;
+            }
+            return DescriptorLocation{.Heap = range.State, .Slot = *checkedSlot};
+        }
+        return std::nullopt;
     }
 
     // The desktop handle for a title one: unchanged outside title ranges, 0 past the desktop heap.
@@ -211,10 +613,147 @@ public:
         return {.Handle = handle};
     }
 
+    void PoisonOverlapping(uint64_t start, uint64_t end) noexcept
+    {
+        try
+        {
+            const std::scoped_lock lock(m_lock);
+            for (const DescriptorRange& range : m_ranges)
+            {
+                if (range.State != nullptr && start < range.Title + range.TitleBytes && range.Title < end)
+                {
+                    range.State->Poison();
+                }
+            }
+        }
+        catch (...) // NOLINT(bugprone-empty-catch): fail-closed fallback after a failed metadata copy.
+        {
+        }
+    }
+
 private:
     std::mutex m_lock;
     std::vector<DescriptorRange> m_ranges;
 };
+
+bool PollDescriptorWriteWatch(std::span<const std::optional<DescriptorLocation>> locations) noexcept
+{
+    std::vector<const DescriptorHeapTracker*> polled;
+    try
+    {
+        polled.reserve(locations.size());
+        for (const auto& location : locations)
+        {
+            if (!location || location->Heap == nullptr)
+            {
+                continue;
+            }
+
+            const DescriptorHeapTracker* const heap = location->Heap.get();
+            if (std::ranges::find(polled, heap) != polled.end())
+            {
+                continue;
+            }
+            polled.push_back(heap);
+
+            if (!DescriptorRanges::Instance().PollWriteWatch(location->Heap))
+            {
+                location->Heap->Poison();
+                return false;
+            }
+        }
+        return true;
+    }
+    catch (...)
+    {
+        for (const auto& location : locations)
+        {
+            if (location && location->Heap != nullptr)
+            {
+                location->Heap->Poison();
+            }
+        }
+        return false;
+    }
+}
+
+void TrackDescriptorWrite(D3D12_CPU_DESCRIPTOR_HANDLE handle, D3D12_DESCRIPTOR_HEAP_TYPE expectedType,
+                          std::span<ID3D12Resource* const> resources, std::string_view method,
+                          DescriptorNativeWrite nativeWrite, void* context) noexcept
+{
+    std::optional<DescriptorLocation> location;
+    try
+    {
+        location = DescriptorRanges::Instance().Locate(handle.ptr);
+    }
+    catch (...)
+    {
+        Record(method, "descriptor heap lookup failed; write rejected");
+        return;
+    }
+    if (!location)
+    {
+        try
+        {
+            if (auto owner = DescriptorRanges::Instance().Owner(handle.ptr))
+            {
+                owner->Poison();
+                Record(method, "tracked descriptor handle is unaligned or outside native backing; write rejected");
+                return;
+            }
+        }
+        catch (...)
+        {
+            Record(method, "descriptor heap ownership lookup failed; write rejected");
+            return;
+        }
+
+        try
+        {
+            if (nativeWrite == nullptr || context == nullptr || !nativeWrite(context))
+            {
+                Record(method, "untracked native descriptor write could not be executed");
+            }
+        }
+        catch (...)
+        {
+            Record(method, "native descriptor write raised an exception");
+        }
+        return;
+    }
+    if (location->Heap->Info().Type != static_cast<uint32_t>(expectedType))
+    {
+        location->Heap->Poison();
+        Record(method, "descriptor heap type does not match the write operation");
+        return;
+    }
+
+    try
+    {
+        std::vector<DescriptorResourceRef> retained;
+        retained.reserve(resources.size());
+        for (ID3D12Resource* const resource : resources)
+        {
+            if (resource == nullptr)
+            {
+                continue;
+            }
+            auto reference = std::make_shared<ComPtr<ID3D12Resource>>();
+            *reference = resource;
+            retained.emplace_back(std::move(reference));
+        }
+        if (!location->Heap->WriteWithContext(location->Slot, retained, nativeWrite, context))
+        {
+            location->Heap->Poison();
+            Record(method, "descriptor write could not be published; heap tracking poisoned");
+        }
+    }
+    catch (...)
+    {
+        location->Heap->Poison();
+        Record(method, "descriptor resource retention failed; heap tracking poisoned");
+    }
+}
 
 // Logs why the desktop device was removed, once.
 void ReportRemoval(ID3D12Device& device) noexcept
@@ -389,6 +928,215 @@ struct NativeGraphics
     std::vector<std::pair<DrawTargets, ComPtr<ID3D12PipelineState>>> Made; // Null where the desktop refused.
 };
 
+struct DescriptorTableRangeLayout
+{
+    D3D12_DESCRIPTOR_RANGE_TYPE Type = D3D12_DESCRIPTOR_RANGE_TYPE_SRV;
+    UINT NumDescriptors = 0;
+    UINT BaseShaderRegister = 0;
+    UINT RegisterSpace = 0;
+    UINT Flags = D3D12_DESCRIPTOR_RANGE_FLAG_NONE;
+    UINT Offset = 0;
+};
+
+struct RootParameterLayout
+{
+    D3D12_ROOT_PARAMETER_TYPE Type = D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE;
+    D3D12_SHADER_VISIBILITY Visibility = D3D12_SHADER_VISIBILITY_ALL;
+    std::optional<D3D12_DESCRIPTOR_HEAP_TYPE> HeapType;
+    std::vector<DescriptorTableRangeLayout> Ranges;
+};
+
+struct RootSignatureLayout
+{
+    D3D_ROOT_SIGNATURE_VERSION Version = D3D_ROOT_SIGNATURE_VERSION_1_0;
+    D3D12_ROOT_SIGNATURE_FLAGS Flags = D3D12_ROOT_SIGNATURE_FLAG_NONE;
+    std::vector<RootParameterLayout> Parameters;
+};
+
+struct DescriptorTableSlotRange
+{
+    uint32_t FirstSlot = 0;
+    uint32_t Count = 0;
+    UINT Flags = D3D12_DESCRIPTOR_RANGE_FLAG_NONE;
+    std::vector<uint64_t> InitialGenerations;
+};
+
+struct BoundDescriptorTable
+{
+    std::shared_ptr<DescriptorHeapTracker> Heap;
+    std::vector<DescriptorTableSlotRange> Ranges;
+};
+
+bool DescriptorHeapTypeForRange(D3D12_DESCRIPTOR_RANGE_TYPE type, D3D12_DESCRIPTOR_HEAP_TYPE& heapType) noexcept
+{
+    switch (type)
+    {
+    case D3D12_DESCRIPTOR_RANGE_TYPE_CBV:
+    case D3D12_DESCRIPTOR_RANGE_TYPE_SRV:
+    case D3D12_DESCRIPTOR_RANGE_TYPE_UAV:
+        heapType = D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV;
+        return true;
+    case D3D12_DESCRIPTOR_RANGE_TYPE_SAMPLER:
+        heapType = D3D12_DESCRIPTOR_HEAP_TYPE_SAMPLER;
+        return true;
+    default:
+        return false;
+    }
+}
+
+template <typename Range>
+bool AppendDescriptorRange(RootParameterLayout& parameter, const Range& range, uint64_t& appendOffset)
+{
+    D3D12_DESCRIPTOR_HEAP_TYPE heapType = D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV;
+    if (!DescriptorHeapTypeForRange(range.RangeType, heapType))
+    {
+        return false;
+    }
+    if (parameter.HeapType && *parameter.HeapType != heapType)
+    {
+        return false;
+    }
+
+    const uint64_t offset = range.OffsetInDescriptorsFromTableStart == D3D12_DESCRIPTOR_RANGE_OFFSET_APPEND
+                                ? appendOffset
+                                : range.OffsetInDescriptorsFromTableStart;
+    if (offset > UINT_MAX || (range.NumDescriptors != UINT_MAX && range.NumDescriptors > UINT_MAX - offset))
+    {
+        return false;
+    }
+
+    const UINT flags = [&]() noexcept
+    {
+        if constexpr (requires { range.Flags; })
+        {
+            return static_cast<UINT>(range.Flags);
+        }
+        else
+        {
+            return static_cast<UINT>(D3D12_DESCRIPTOR_RANGE_FLAG_DESCRIPTORS_VOLATILE |
+                                     D3D12_DESCRIPTOR_RANGE_FLAG_DATA_VOLATILE);
+        }
+    }();
+
+    const auto checkedOffset = CheckedDescriptorCount(offset);
+    if (!checkedOffset)
+    {
+        return false;
+    }
+
+    parameter.HeapType = heapType;
+    DescriptorTableRangeLayout descriptorRange{};
+    descriptorRange.Type = range.RangeType;
+    descriptorRange.NumDescriptors = range.NumDescriptors;
+    descriptorRange.BaseShaderRegister = range.BaseShaderRegister;
+    descriptorRange.RegisterSpace = range.RegisterSpace;
+    descriptorRange.Flags = flags;
+    descriptorRange.Offset = *checkedOffset;
+    parameter.Ranges.push_back(descriptorRange);
+    appendOffset = range.NumDescriptors == UINT_MAX ? UINT_MAX : offset + range.NumDescriptors;
+    return true;
+}
+
+bool AppendDescriptorRanges(RootParameterLayout& parameter, UINT count, const D3D12_DESCRIPTOR_RANGE* ranges)
+{
+    if (count == 0)
+    {
+        return true;
+    }
+    if (ranges == nullptr)
+    {
+        return false;
+    }
+
+    uint64_t appendOffset = 0;
+    for (const D3D12_DESCRIPTOR_RANGE& range : std::span(ranges, count))
+    {
+        if (!AppendDescriptorRange(parameter, range, appendOffset))
+        {
+            return false;
+        }
+    }
+    return true;
+}
+
+bool AppendDescriptorRanges(RootParameterLayout& parameter, UINT count, const D3D12_DESCRIPTOR_RANGE1* ranges)
+{
+    if (count == 0)
+    {
+        return true;
+    }
+    if (ranges == nullptr)
+    {
+        return false;
+    }
+
+    uint64_t appendOffset = 0;
+    for (const D3D12_DESCRIPTOR_RANGE1& range : std::span(ranges, count))
+    {
+        if (!AppendDescriptorRange(parameter, range, appendOffset))
+        {
+            return false;
+        }
+    }
+    return true;
+}
+
+bool AppendRootParameters(RootSignatureLayout& layout, UINT count, const D3D12_ROOT_PARAMETER* parameters)
+{
+    if (count == 0)
+    {
+        return true;
+    }
+    if (parameters == nullptr)
+    {
+        return false;
+    }
+
+    layout.Parameters.reserve(count);
+    for (const D3D12_ROOT_PARAMETER& source : std::span(parameters, count))
+    {
+        RootParameterLayout parameter{};
+        parameter.Type = source.ParameterType;
+        parameter.Visibility = source.ShaderVisibility;
+        if (source.ParameterType == D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE &&
+            !AppendDescriptorRanges(parameter, source.DescriptorTable.NumDescriptorRanges,
+                                    source.DescriptorTable.pDescriptorRanges))
+        {
+            return false;
+        }
+        layout.Parameters.push_back(std::move(parameter));
+    }
+    return true;
+}
+
+bool AppendRootParameters(RootSignatureLayout& layout, UINT count, const D3D12_ROOT_PARAMETER1* parameters)
+{
+    if (count == 0)
+    {
+        return true;
+    }
+    if (parameters == nullptr)
+    {
+        return false;
+    }
+
+    layout.Parameters.reserve(count);
+    for (const D3D12_ROOT_PARAMETER1& source : std::span(parameters, count))
+    {
+        RootParameterLayout parameter{};
+        parameter.Type = source.ParameterType;
+        parameter.Visibility = source.ShaderVisibility;
+        if (source.ParameterType == D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE &&
+            !AppendDescriptorRanges(parameter, source.DescriptorTable.NumDescriptorRanges,
+                                    source.DescriptorTable.pDescriptorRanges))
+        {
+            return false;
+        }
+        layout.Parameters.push_back(std::move(parameter));
+    }
+    return true;
+}
+
 // Lists: what draws and dispatches with recompiled shaders need, as the title last set it.
 struct ListBindings
 {
@@ -397,6 +1145,14 @@ struct ListBindings
     // The bound root signatures' first ShaderMemory parameter, if they have them.
     std::optional<uint32_t> GraphicsMemory;
     std::optional<uint32_t> ComputeMemory;
+    std::shared_ptr<const RootSignatureLayout> GraphicsLayout;
+    std::shared_ptr<const RootSignatureLayout> ComputeLayout;
+    bool GraphicsLayoutUnavailable = false;
+    bool ComputeLayoutUnavailable = false;
+    std::shared_ptr<DescriptorHeapTracker> ViewHeap;
+    std::shared_ptr<DescriptorHeapTracker> SamplerHeap;
+    std::map<uint32_t, BoundDescriptorTable> GraphicsTables;
+    std::map<uint32_t, BoundDescriptorTable> ComputeTables;
     std::shared_ptr<const PipelineUserData> Pipeline;
     std::shared_ptr<const std::wstring> Label;        // The pipeline's.
     std::optional<D3D12_GPU_DESCRIPTOR_HANDLE> Views; // ShaderMemory's views in the bound view heap.
@@ -404,7 +1160,153 @@ struct ListBindings
     DrawTargets Targets;
     std::shared_ptr<NativeGraphics> Native; // The pipeline set, if it's one.
     ID3D12PipelineState* Applied = nullptr; // Native's desktop pipeline last set on the list.
+
+    [[nodiscard]] std::optional<DescriptorSubmissionLease> PrepareDescriptorLease() const noexcept;
 };
+
+struct RootTableBindingState
+{
+    const RootArguments* Arguments = nullptr;
+    const std::shared_ptr<const RootSignatureLayout>* Layout = nullptr;
+    const std::map<uint32_t, BoundDescriptorTable>* Tables = nullptr;
+    bool LayoutUnavailable = false;
+};
+
+std::optional<DescriptorSubmissionLease> ListBindings::PrepareDescriptorLease() const noexcept
+{
+    try
+    {
+        std::vector<DescriptorHeapRange> ranges;
+        std::vector<std::optional<uint64_t>> expectedGenerations;
+        const auto appendTables = [&](const RootTableBindingState& state)
+        {
+            if (state.LayoutUnavailable || state.Arguments == nullptr || state.Layout == nullptr ||
+                state.Tables == nullptr)
+            {
+                return false;
+            }
+            if (*state.Layout == nullptr)
+            {
+                for (const auto& [parameter, argument] : *state.Arguments)
+                {
+                    static_cast<void>(parameter);
+                    if (argument.Address != 0)
+                    {
+                        return false;
+                    }
+                }
+                return state.Tables->empty();
+            }
+
+            if (((*state.Layout)->Flags & D3D12_ROOT_SIGNATURE_FLAG_CBV_SRV_UAV_HEAP_DIRECTLY_INDEXED) != 0 ||
+                ((*state.Layout)->Flags & D3D12_ROOT_SIGNATURE_FLAG_SAMPLER_HEAP_DIRECTLY_INDEXED) != 0)
+            {
+                return false;
+            }
+
+            uint32_t parameterIndex = 0;
+            for (const RootParameterLayout& parameter : (*state.Layout)->Parameters)
+            {
+                if (parameter.Type == D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE)
+                {
+                    const auto argument = state.Arguments->find(parameterIndex);
+                    const auto table = state.Tables->find(parameterIndex);
+                    if (argument == state.Arguments->end() || argument->second.Address == 0 ||
+                        table == state.Tables->end() || table->second.Heap == nullptr || table->second.Ranges.empty())
+                    {
+                        return false;
+                    }
+                    for (const DescriptorTableSlotRange& range : table->second.Ranges)
+                    {
+                        ranges.push_back(DescriptorHeapRange{
+                            .Heap = table->second.Heap, .Start = range.FirstSlot, .Count = range.Count});
+                        if (range.InitialGenerations.empty())
+                        {
+                            for (uint32_t offset = 0; offset < range.Count; ++offset)
+                            {
+                                expectedGenerations.emplace_back(std::nullopt);
+                            }
+                        }
+                        else
+                        {
+                            if (range.InitialGenerations.size() != range.Count)
+                            {
+                                return false;
+                            }
+                            for (const uint64_t generation : range.InitialGenerations)
+                            {
+                                expectedGenerations.emplace_back(generation);
+                            }
+                        }
+                    }
+                }
+                ++parameterIndex;
+            }
+            return true;
+        };
+
+        if (!appendTables(RootTableBindingState{.Arguments = &Graphics,
+                                                .Layout = &GraphicsLayout,
+                                                .Tables = &GraphicsTables,
+                                                .LayoutUnavailable = GraphicsLayoutUnavailable}) ||
+            !appendTables(RootTableBindingState{.Arguments = &Compute,
+                                                .Layout = &ComputeLayout,
+                                                .Tables = &ComputeTables,
+                                                .LayoutUnavailable = ComputeLayoutUnavailable}))
+        {
+            return std::nullopt;
+        }
+        for (const DescriptorHeapRange& range : ranges)
+        {
+            if (!DescriptorRanges::Instance().PollWriteWatch(range.Heap))
+            {
+                Record("list::PrepareDescriptorLease",
+                       "descriptor title memory is not observable or changed outside tracked write APIs");
+                return std::nullopt;
+            }
+        }
+
+        auto lease = DescriptorHeapTracker::AcquireRanges(ranges);
+        if (!lease || lease->SlotCount() != expectedGenerations.size())
+        {
+            return std::nullopt;
+        }
+
+        const auto snapshots = lease->Slots();
+        auto snapshotEntry = snapshots.begin();
+        for (const std::optional<uint64_t>& expectedGeneration : expectedGenerations)
+        {
+            if (snapshotEntry == snapshots.end())
+            {
+                return std::nullopt;
+            }
+            if (expectedGeneration && snapshotEntry->Generation != *expectedGeneration)
+            {
+                return std::nullopt;
+            }
+            ++snapshotEntry;
+        }
+        if (snapshotEntry != snapshots.end())
+        {
+            return std::nullopt;
+        }
+
+        for (const DescriptorHeapRange& range : ranges)
+        {
+            if (!DescriptorRanges::Instance().PollWriteWatch(range.Heap))
+            {
+                Record("list::PrepareDescriptorLease",
+                       "descriptor memory changed while its submission lease was being prepared");
+                return std::nullopt;
+            }
+        }
+        return lease;
+    }
+    catch (...)
+    {
+        return std::nullopt;
+    }
+}
 
 struct StandIn
 {
@@ -412,6 +1314,13 @@ struct StandIn
     std::atomic<uint32_t> References{1};
     Kind Type = Kind::Device;
     ComPtr<IUnknown> Inner;
+    // Devices: shared budget for all their command-list capture streams.
+    std::shared_ptr<CommandRecordingBudget> RecordingBudget;
+    // Lists: ordered capture/flush boundary; queue tickets retain submitted segments through fence completion.
+    std::unique_ptr<CommandListRecording> ListRecording;
+    // Queues: serialized Execute/Signal/Wait calls and the internal capture-retirement fence.
+    mutable std::mutex QueueSubmissionMutex;
+    std::shared_ptr<QueueRetirementState> QueueRetirement;
     // Resources: created with D3D12_HEAP_FLAG_ALLOW_DISPLAY (a console back buffer).
     bool Display = false;
     // Lists: the display resource last transitioned for presenting. Queues: the one from the
@@ -422,6 +1331,7 @@ struct StandIn
     // Resources: the GPU address the title sees, and for a buffer that's a view into a larger desktop
     // buffer, where it starts in it. Descriptor heaps: the CPU start the title sees, in its own memory.
     std::atomic<uint64_t> TitleAddress{0};
+    std::shared_ptr<DescriptorHeapTracker> DescriptorState;
     uint64_t Offset = 0;
     // TitleAddress is an exposed range (UnifiedMemory::Expose) this stand-in owns.
     std::atomic<bool> ExposedAddress{false};
@@ -439,6 +1349,7 @@ struct StandIn
     mutable std::atomic<bool> SkipWork{false};
     // Root signatures: where ShaderMemory's parameters start, if it was made with them.
     std::optional<uint32_t> MemoryParameter;
+    std::shared_ptr<const RootSignatureLayout> RootLayout;
     // Shader-visible view heaps: ShaderMemory's views at the heap's end.
     std::optional<D3D12_CPU_DESCRIPTOR_HANDLE> ViewTable;
     std::optional<D3D12_GPU_DESCRIPTOR_HANDLE> ViewTableGpu;
@@ -459,6 +1370,16 @@ struct StandIn
     StandIn& operator=(StandIn&&) = delete;
     ~StandIn()
     {
+        if (Type == Kind::Queue && QueueRetirement != nullptr)
+        {
+            RetireCompletedQueueCaptures(*QueueRetirement);
+            if (QueueRetirement->Captures.BatchCount() != 0)
+            {
+                // A queue may disappear while work is still in flight or after a
+                // failed marker. Keep those captures alive for process lifetime.
+                PreserveQueueRetirement(QueueRetirement);
+            }
+        }
         if (ViewTable)
         {
             UnifiedMemory::Instance().Shaders().RemoveViewTable(*ViewTable);
@@ -467,10 +1388,10 @@ struct StandIn
         {
             UnifiedMemory::Instance().Unexpose(TitleAddress);
         }
-        else if (Type == Kind::Heap && TitleAddress != 0)
+        else if (Type == Kind::Heap && DescriptorState != nullptr)
         {
-            DescriptorRanges::Instance().Remove(TitleAddress);
-            Kernel::FreeThroughTitle(std::bit_cast<void*>(TitleAddress.load()), kDescriptorHeapAllocation);
+            DescriptorState->Close();
+            DescriptorRanges::Instance().Remove(DescriptorState->Info().Id);
         }
         if (TitleMemory != nullptr)
         {
@@ -565,6 +1486,77 @@ public:
         }
     }
 
+    // Copies tracked render/depth-view metadata alongside a native descriptor range.
+    // An untracked source clears any stale destination association.
+    void CopyRange(D3D12_CPU_DESCRIPTOR_HANDLE source, D3D12_CPU_DESCRIPTOR_HANDLE destination, UINT count,
+                   UINT increment) noexcept
+    {
+        if (count == 0 || increment == 0 || static_cast<uint64_t>(count) * increment > UINT64_MAX - source.ptr ||
+            static_cast<uint64_t>(count) * increment > UINT64_MAX - destination.ptr)
+        {
+            return;
+        }
+
+        try
+        {
+            std::vector<std::optional<Target>> copied;
+            copied.reserve(count);
+            {
+                const std::scoped_lock lock(m_lock);
+                for (UINT index = 0; index < count; ++index)
+                {
+                    const uint64_t handle = source.ptr + (static_cast<uint64_t>(index) * increment);
+                    const auto at = std::ranges::lower_bound(m_targets, handle, {}, &Target::View);
+                    if (at != m_targets.end() && at->View == handle)
+                    {
+                        copied.emplace_back(*at);
+                    }
+                    else
+                    {
+                        copied.emplace_back(std::nullopt);
+                    }
+                }
+            }
+
+            const std::scoped_lock lock(m_lock);
+            for (UINT index = 0; index < count; ++index)
+            {
+                const uint64_t handle = destination.ptr + (static_cast<uint64_t>(index) * increment);
+                auto at = std::ranges::lower_bound(m_targets, handle, {}, &Target::View);
+                if (copied.at(index))
+                {
+                    Target target = *copied.at(index);
+                    target.View = handle;
+                    if (at != m_targets.end() && at->View == handle)
+                    {
+                        *at = std::move(target);
+                    }
+                    else
+                    {
+                        m_targets.insert(at, std::move(target));
+                    }
+                }
+                else if (at != m_targets.end() && at->View == handle)
+                {
+                    m_targets.erase(at);
+                }
+            }
+        }
+        catch (...)
+        {
+            try
+            {
+                const std::scoped_lock lock(m_lock);
+                const uint64_t bytes = static_cast<uint64_t>(count) * increment;
+                std::erase_if(m_targets, [&](const Target& target) noexcept
+                              { return target.View >= destination.ptr && target.View - destination.ptr < bytes; });
+            }
+            catch (...) // NOLINT(bugprone-empty-catch): metadata cleanup is best effort after lock failure.
+            {
+            }
+        }
+    }
+
     ComPtr<ID3D12Resource> Get(D3D12_CPU_DESCRIPTOR_HANDLE view) noexcept
     {
         const std::scoped_lock lock(m_lock);
@@ -596,6 +1588,73 @@ private:
     std::mutex m_lock;
     std::vector<Target> m_targets; // By view.
 };
+
+enum class DescriptorWriteKind : uint8_t
+{
+    Srv,
+    Uav,
+    Rtv,
+    Dsv,
+    Sampler,
+};
+
+struct DescriptorWriteContext
+{
+    DescriptorWriteKind Kind = DescriptorWriteKind::Srv;
+    ID3D12Device* Device = nullptr;
+    ID3D12Resource* Resource = nullptr;
+    ID3D12Resource* Counter = nullptr;
+    D3D12_CPU_DESCRIPTOR_HANDLE Destination{};
+    const D3D12_SHADER_RESOURCE_VIEW_DESC* Srv = nullptr;
+    const D3D12_UNORDERED_ACCESS_VIEW_DESC* Uav = nullptr;
+    const D3D12_RENDER_TARGET_VIEW_DESC* Rtv = nullptr;
+    const D3D12_DEPTH_STENCIL_VIEW_DESC* Dsv = nullptr;
+    const D3D12_SAMPLER_DESC* Sampler = nullptr;
+    DXGI_FORMAT Format = DXGI_FORMAT_UNKNOWN;
+    D3D12_DESCRIPTOR_HEAP_TYPE HeapType = D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV;
+    std::string_view Method;
+    std::array<ID3D12Resource*, 2> Resources{};
+    size_t ResourceCount = 0;
+};
+
+bool ExecuteDescriptorWrite(void* opaque)
+{
+    auto* const write = static_cast<DescriptorWriteContext*>(opaque);
+    if (write == nullptr || write->Device == nullptr)
+    {
+        return false;
+    }
+
+    switch (write->Kind)
+    {
+    case DescriptorWriteKind::Srv:
+        write->Device->CreateShaderResourceView(write->Resource, write->Srv, write->Destination);
+        break;
+    case DescriptorWriteKind::Uav:
+        write->Device->CreateUnorderedAccessView(write->Resource, write->Counter, write->Uav, write->Destination);
+        break;
+    case DescriptorWriteKind::Rtv:
+        write->Device->CreateRenderTargetView(write->Resource, write->Rtv, write->Destination);
+        ViewTargets::Instance().Set(write->Destination, write->Resource, write->Format);
+        break;
+    case DescriptorWriteKind::Dsv:
+        write->Device->CreateDepthStencilView(write->Resource, write->Dsv, write->Destination);
+        ViewTargets::Instance().Set(write->Destination, write->Resource, write->Format);
+        break;
+    case DescriptorWriteKind::Sampler:
+        write->Device->CreateSampler(write->Sampler, write->Destination);
+        break;
+    default:
+        return false;
+    }
+    return true;
+}
+
+void TrackDescriptorWrite(DescriptorWriteContext& write) noexcept
+{
+    const std::span<ID3D12Resource* const> resources(write.Resources.data(), write.ResourceCount);
+    TrackDescriptorWrite(write.Destination, write.HeapType, resources, write.Method, &ExecuteDescriptorWrite, &write);
+}
 
 // Records `clear` on the resource behind `view`, in `needed` for it and back to its state after, unless it's in
 // a state with `needed` already. The desktop clears only what's in the state.
@@ -834,6 +1893,10 @@ StandIn* Wrap(Kind kind, ComPtr<IUnknown> inner)
     }
     auto object = std::make_unique<StandIn>();
     set(*object);
+    if (kind == Kind::Device)
+    {
+        object->RecordingBudget = std::make_shared<CommandRecordingBudget>(kCommandRecordingBudgetBytes);
+    }
     return object.release();
 }
 
@@ -931,6 +1994,14 @@ void ResetBindings(const StandIn* list, void* allocator, const void* pipeline) n
         bindings->Compute.clear();
         bindings->GraphicsMemory.reset();
         bindings->ComputeMemory.reset();
+        bindings->GraphicsLayout.reset();
+        bindings->ComputeLayout.reset();
+        bindings->GraphicsLayoutUnavailable = false;
+        bindings->ComputeLayoutUnavailable = false;
+        bindings->ViewHeap.reset();
+        bindings->SamplerHeap.reset();
+        bindings->GraphicsTables.clear();
+        bindings->ComputeTables.clear();
         bindings->Views.reset();
         bindings->Targets = {};
         NotePipeline(*bindings, pipeline);
@@ -958,9 +2029,134 @@ void NoteRootSignature(const StandIn* list, bool compute, const void* signature)
     if (ListBindings* const bindings = BindingsOf(list))
     {
         (compute ? bindings->Compute : bindings->Graphics).clear();
-        const std::optional<uint32_t> memory =
-            IsStandIn(signature) ? static_cast<const StandIn*>(signature)->MemoryParameter : std::nullopt;
+        (compute ? bindings->ComputeTables : bindings->GraphicsTables).clear();
+        const StandIn* const root = IsStandIn(signature) ? static_cast<const StandIn*>(signature) : nullptr;
+        const std::optional<uint32_t> memory = root == nullptr ? std::nullopt : root->MemoryParameter;
         (compute ? bindings->ComputeMemory : bindings->GraphicsMemory) = memory;
+        (compute ? bindings->ComputeLayout : bindings->GraphicsLayout) = root == nullptr ? nullptr : root->RootLayout;
+        (compute ? bindings->ComputeLayoutUnavailable : bindings->GraphicsLayoutUnavailable) =
+            signature != nullptr && (root == nullptr || root->RootLayout == nullptr);
+    }
+}
+
+void InvalidateRootTables(RootArguments& arguments, const std::shared_ptr<const RootSignatureLayout>& layout) noexcept
+{
+    if (layout == nullptr)
+    {
+        return;
+    }
+    uint32_t index = 0;
+    for (const RootParameterLayout& parameter : layout->Parameters)
+    {
+        if (parameter.Type == D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE)
+        {
+            arguments.erase(index);
+        }
+        ++index;
+    }
+}
+
+std::optional<BoundDescriptorTable> ResolveDescriptorTable(const RootParameterLayout& parameter, uint64_t gpuHandle,
+                                                           const std::shared_ptr<DescriptorHeapTracker>& heap) noexcept
+{
+    if (parameter.Type != D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE || !parameter.HeapType || heap == nullptr)
+    {
+        return std::nullopt;
+    }
+
+    const auto base = heap->ResolveGpuHandle(gpuHandle, static_cast<uint32_t>(*parameter.HeapType),
+                                             D3D12_DESCRIPTOR_HEAP_FLAG_SHADER_VISIBLE);
+    if (!base)
+    {
+        return std::nullopt;
+    }
+    const uint64_t baseSlot = *base;
+    const uint64_t capacity = heap->Size();
+
+    try
+    {
+        BoundDescriptorTable table{};
+        table.Heap = heap;
+        table.Ranges.reserve(parameter.Ranges.size());
+        std::vector<DescriptorHeapRange> staticRanges;
+        for (const DescriptorTableRangeLayout& range : parameter.Ranges)
+        {
+            const uint64_t first = baseSlot + range.Offset;
+            if (first >= capacity)
+            {
+                return std::nullopt;
+            }
+
+            const uint64_t count = range.NumDescriptors == UINT_MAX ? capacity - first : range.NumDescriptors;
+            if (count == 0 || count > capacity - first)
+            {
+                return std::nullopt;
+            }
+            const auto firstSlot = CheckedDescriptorSlot(first, heap->Size());
+            const auto descriptorCount = CheckedDescriptorCount(count);
+            if (!firstSlot || !descriptorCount)
+            {
+                return std::nullopt;
+            }
+            DescriptorTableSlotRange slotRange{};
+            slotRange.FirstSlot = *firstSlot;
+            slotRange.Count = *descriptorCount;
+            slotRange.Flags = range.Flags;
+            if ((range.Flags & D3D12_DESCRIPTOR_RANGE_FLAG_DESCRIPTORS_VOLATILE) == 0)
+            {
+                DescriptorHeapRange staticRange{};
+                staticRange.Heap = heap;
+                staticRange.Start = slotRange.FirstSlot;
+                staticRange.Count = slotRange.Count;
+                staticRanges.push_back(std::move(staticRange));
+            }
+            table.Ranges.push_back(std::move(slotRange));
+        }
+        if (table.Ranges.empty())
+        {
+            return std::nullopt;
+        }
+
+        if (!staticRanges.empty())
+        {
+            auto baseline = DescriptorHeapTracker::AcquireRanges(staticRanges);
+            if (!baseline)
+            {
+                return std::nullopt;
+            }
+            const auto snapshots = baseline->Slots();
+            auto snapshotEntry = snapshots.begin();
+            for (DescriptorTableSlotRange& range : table.Ranges)
+            {
+                if ((range.Flags & D3D12_DESCRIPTOR_RANGE_FLAG_DESCRIPTORS_VOLATILE) != 0)
+                {
+                    continue;
+                }
+                range.InitialGenerations.reserve(range.Count);
+                for (uint32_t offset = 0; offset < range.Count; ++offset)
+                {
+                    if (snapshotEntry == snapshots.end())
+                    {
+                        return std::nullopt;
+                    }
+                    const DescriptorSlotSnapshot& snapshot = *snapshotEntry++;
+                    if (!snapshot.Valid)
+                    {
+                        return std::nullopt;
+                    }
+                    range.InitialGenerations.push_back(snapshot.Generation);
+                }
+            }
+            if (snapshotEntry != snapshots.end())
+            {
+                return std::nullopt;
+            }
+        }
+        return table;
+    }
+    catch (...)
+    {
+        return std::nullopt;
     }
 }
 
@@ -968,13 +2164,42 @@ void NoteRootAddress(const StandIn* list, bool compute, uint32_t parameter, uint
 {
     try
     {
-        if (RootArguments* const arguments = ArgumentsOf(list, compute))
+        ListBindings* const bindings = BindingsOf(list);
+        RootArguments* const arguments = ArgumentsOf(list, compute);
+        if (bindings == nullptr || arguments == nullptr)
         {
-            (*arguments)[parameter].Address = address;
+            return;
         }
+
+        auto argument = arguments->try_emplace(parameter).first;
+        argument->second.Address = address;
+        const auto& layout = compute ? bindings->ComputeLayout : bindings->GraphicsLayout;
+        auto& tables = compute ? bindings->ComputeTables : bindings->GraphicsTables;
+        if (layout == nullptr || parameter >= layout->Parameters.size() ||
+            layout->Parameters.at(parameter).Type != D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE)
+        {
+            tables.erase(parameter);
+            return;
+        }
+
+        const RootParameterLayout& rootParameter = layout->Parameters.at(parameter);
+        const std::shared_ptr<DescriptorHeapTracker>& heap =
+            rootParameter.HeapType == D3D12_DESCRIPTOR_HEAP_TYPE_SAMPLER ? bindings->SamplerHeap : bindings->ViewHeap;
+        auto table = ResolveDescriptorTable(rootParameter, address, heap);
+        if (!table)
+        {
+            tables.erase(parameter);
+            Record("list::SetRootDescriptorTable", "GPU handle does not resolve to the declared shader-visible heap");
+            return;
+        }
+        tables.insert_or_assign(parameter, std::move(*table));
     }
-    catch (...) // NOLINT(bugprone-empty-catch): the user data then lacks it.
+    catch (...)
     {
+        if (ListBindings* const bindings = BindingsOf(list))
+        {
+            (compute ? bindings->ComputeTables : bindings->GraphicsTables).erase(parameter);
+        }
     }
 }
 
@@ -1085,6 +2310,109 @@ Interface* InnerAs(const StandIn* self) noexcept
 {
     return self == nullptr ? nullptr : static_cast<Interface*>(self->Inner.Get());
 }
+
+ID3D12GraphicsCommandList* ListInnerForImmediate(const StandIn* self) noexcept
+{
+    if (self == nullptr)
+    {
+        return nullptr;
+    }
+    if (self->ListRecording != nullptr && !self->ListRecording->Flush())
+    {
+        Record("list::recording", "recorded segment failed to flush; list remains failed closed");
+        return nullptr;
+    }
+    return InnerAs<ID3D12GraphicsCommandList>(self);
+}
+
+template <typename Callable>
+CommandRecorder::RecordResult RecordListOperation(const StandIn* self, ID3D12GraphicsCommandList& list,
+                                                  Callable&& operation) noexcept
+{
+    if (self == nullptr || self->ListRecording == nullptr)
+    {
+        return CommandRecorder::RecordResult::NotRecording;
+    }
+    ComPtr<ID3D12GraphicsCommandList> retainedList;
+    retainedList = &list;
+    return self->ListRecording->Record(
+        [retainedList = std::move(retainedList), operation = std::forward<Callable>(operation)]() mutable
+        { operation(*retainedList.Get()); });
+}
+
+// Owned value-only operations selected for asynchronous-safe call-time capture.
+// Their fixed-size values are part of the callable node's accounted storage.
+struct RecordedViewports final
+{
+    RecordedViewports(std::array<D3D12_VIEWPORT, D3D12_VIEWPORT_AND_SCISSORRECT_OBJECT_COUNT_PER_PIPELINE> views,
+                      UINT count) noexcept
+        : Views(views)
+        , Count(count)
+    {
+    }
+
+    void operator()(ID3D12GraphicsCommandList& commandList) const
+    {
+        commandList.RSSetViewports(Count, Count == 0 ? nullptr : Views.data());
+    }
+
+    std::array<D3D12_VIEWPORT, D3D12_VIEWPORT_AND_SCISSORRECT_OBJECT_COUNT_PER_PIPELINE> Views;
+    UINT Count;
+};
+
+struct RecordedScissorRects final
+{
+    RecordedScissorRects(std::array<D3D12_RECT, D3D12_VIEWPORT_AND_SCISSORRECT_OBJECT_COUNT_PER_PIPELINE> rects,
+                         UINT count) noexcept
+        : Rects(rects)
+        , Count(count)
+    {
+    }
+
+    void operator()(ID3D12GraphicsCommandList& commandList) const
+    {
+        commandList.RSSetScissorRects(Count, Count == 0 ? nullptr : Rects.data());
+    }
+
+    std::array<D3D12_RECT, D3D12_VIEWPORT_AND_SCISSORRECT_OBJECT_COUNT_PER_PIPELINE> Rects;
+    UINT Count;
+};
+
+struct RecordedBlendFactor final
+{
+    explicit RecordedBlendFactor(std::array<FLOAT, 4> factor) noexcept
+        : Factor(factor)
+    {
+    }
+
+    void operator()(ID3D12GraphicsCommandList& commandList) const { commandList.OMSetBlendFactor(Factor.data()); }
+
+    std::array<FLOAT, 4> Factor;
+};
+
+struct RecordedStencilReference final
+{
+    explicit RecordedStencilReference(UINT reference) noexcept
+        : Reference(reference)
+    {
+    }
+
+    void operator()(ID3D12GraphicsCommandList& commandList) const { commandList.OMSetStencilRef(Reference); }
+
+    UINT Reference;
+};
+
+struct RecordedPrimitiveTopology final
+{
+    explicit RecordedPrimitiveTopology(D3D12_PRIMITIVE_TOPOLOGY topology) noexcept
+        : Topology(topology)
+    {
+    }
+
+    void operator()(ID3D12GraphicsCommandList& commandList) const { commandList.IASetPrimitiveTopology(Topology); }
+
+    D3D12_PRIMITIVE_TOPOLOGY Topology;
+};
 
 // IDXGIDevice for the console device, which a retail title asks it for (and then for its adapter) while
 // setting the device up. A desktop D3D12 device doesn't answer it, so this one stands in: its adapter is
@@ -1584,6 +2912,15 @@ struct ListDescX
 };
 static_assert(sizeof(ListDescX) == 16);
 
+// COM Release is contractually non-throwing; the interface declaration is not annotated for Core Check.
+[[gsl::suppress("f.6")]] void ReleaseCommandListOnFailure(void* list) noexcept
+{
+    if (list != nullptr)
+    {
+        static_cast<IUnknown*>(list)->Release();
+    }
+}
+
 HRESULT STDMETHODCALLTYPE DeviceCreateCommandListConsole(const StandIn* self, const ListDescX* desc, void* allocator,
                                                          void* initialState, REFIID riid, void** list) noexcept
 {
@@ -1627,6 +2964,28 @@ HRESULT STDMETHODCALLTYPE DeviceCreateCommandListConsole(const StandIn* self, co
         });
     if (SUCCEEDED(result) && list != nullptr && *list != nullptr)
     {
+        auto* const listStandIn = static_cast<StandIn*>(*list);
+        try
+        {
+            if (self->RecordingBudget == nullptr)
+            {
+                throw std::bad_alloc();
+            }
+            listStandIn->RecordingBudget = self->RecordingBudget;
+            listStandIn->ListRecording = std::make_unique<CommandListRecording>(listStandIn->RecordingBudget);
+        }
+        catch (...)
+        {
+            ReleaseCommandListOnFailure(*list);
+            *list = nullptr;
+            return E_OUTOFMEMORY;
+        }
+        if (listStandIn->ListRecording->CurrentState() == CommandListRecording::State::Failed)
+        {
+            ReleaseCommandListOnFailure(*list);
+            *list = nullptr;
+            return E_OUTOFMEMORY;
+        }
         ResetBindings(static_cast<const StandIn*>(*list), allocator, initialState);
     }
     return result;
@@ -1653,6 +3012,10 @@ HRESULT STDMETHODCALLTYPE DeviceCreateFence(const StandIn* self, UINT64 initialV
 // COM methods report failure through HRESULTs and never throw.
 [[gsl::suppress("f.6")]] HRESULT STDMETHODCALLTYPE ListClose(const StandIn* self) noexcept
 {
+    if (self != nullptr && self->ListRecording != nullptr && !self->ListRecording->Finish())
+    {
+        return E_FAIL;
+    }
     auto* const list = InnerAs<ID3D12GraphicsCommandList>(self);
     return list == nullptr ? E_NOTIMPL : list->Close();
 }
@@ -1680,29 +3043,77 @@ HRESULT STDMETHODCALLTYPE DeviceCreateFence(const StandIn* self, UINT64 initialV
                                                  StandIn& heap) noexcept
 {
     auto* const desktop = InnerAs<ID3D12DescriptorHeap>(&heap);
-    if (desktop == nullptr)
+    if (desktop == nullptr || heap.DescriptorState != nullptr)
     {
         return;
     }
-    const uint64_t increment = device.GetDescriptorHandleIncrementSize(desc.Type);
-    const uint64_t bytes = increment * desc.NumDescriptors;
-    void* const title = bytes == 0 ? nullptr : Kernel::AllocateThroughTitle(bytes, kDescriptorHeapAllocation);
-    if (title == nullptr)
+
+    try
     {
-        return;
+        const uint64_t increment = device.GetDescriptorHandleIncrementSize(desc.Type);
+        const auto descriptorIncrement = CheckedDescriptorCount(increment);
+        if (!descriptorIncrement || increment == 0 || desc.NumDescriptors > UINT64_MAX / increment)
+        {
+            Record("device::CreateDescriptorHeap", "invalid descriptor increment or logical capacity");
+            return;
+        }
+
+        const D3D12_DESCRIPTOR_HEAP_DESC nativeDesc = desktop->GetDesc();
+        const uint32_t reserved = heap.ViewTable ? ShaderMemory::kViews : 0;
+        if (nativeDesc.NumDescriptors < reserved)
+        {
+            Record("device::CreateDescriptorHeap", "native heap is smaller than reserved internal descriptor range");
+            return;
+        }
+
+        auto lifetime = std::make_shared<DescriptorHeapLifetime>();
+        lifetime->Heap = desktop;
+        const uint64_t logicalBytes = increment * desc.NumDescriptors;
+        lifetime->TitleMemory =
+            logicalBytes == 0 ? nullptr : Kernel::AllocateThroughTitle(logicalBytes, kDescriptorHeapAllocation);
+
+        const uint64_t desktopCpu = desktop->GetCPUDescriptorHandleForHeapStart().ptr;
+        const uint64_t desktopGpu = desktop->GetGPUDescriptorHandleForHeapStart().ptr;
+        const uint64_t nativeUsable = nativeDesc.NumDescriptors - reserved;
+        const uint64_t desktopBytes = increment * nativeUsable;
+        const bool translated = lifetime->TitleMemory != nullptr;
+        const uint64_t titleBase = translated ? std::bit_cast<uint64_t>(lifetime->TitleMemory) : desktopCpu;
+
+        const DescriptorHeapInfo info{.Id = 0,
+                                      .LifetimeGeneration = 1,
+                                      .Type = static_cast<uint32_t>(desc.Type),
+                                      .Flags = static_cast<uint32_t>(desc.Flags),
+                                      .Increment = *descriptorIncrement,
+                                      .LogicalCapacity = desc.NumDescriptors,
+                                      .NativeCapacity = nativeDesc.NumDescriptors,
+                                      .ReservedCapacity = reserved,
+                                      .CpuStart = desktopCpu,
+                                      .GpuStart = desktopGpu};
+        auto state = std::make_shared<DescriptorHeapTracker>(info, lifetime);
+        const DescriptorRange range{.Title = titleBase,
+                                    .TitleBytes = translated ? logicalBytes : desktopBytes,
+                                    .Desktop = desktopCpu,
+                                    .DesktopBytes = desktopBytes,
+                                    .Increment = increment,
+                                    .State = state,
+                                    .WriteWatchRequired = translated};
+        if (!DescriptorRanges::Instance().Add(range))
+        {
+            state->Close();
+            Record("device::CreateDescriptorHeap", "descriptor heap range tracking allocation failed");
+            return;
+        }
+
+        heap.DescriptorState = std::move(state);
+        if (translated)
+        {
+            heap.TitleAddress.store(titleBase, std::memory_order_release);
+        }
     }
-    const uint64_t titleDescriptors = desktop->GetDesc().NumDescriptors - (heap.ViewTable ? ShaderMemory::kViews : 0);
-    const DescriptorRange range{.Title = std::bit_cast<uint64_t>(title),
-                                .TitleBytes = bytes,
-                                .Desktop = desktop->GetCPUDescriptorHandleForHeapStart().ptr,
-                                .DesktopBytes = increment * titleDescriptors,
-                                .Increment = increment};
-    if (!DescriptorRanges::Instance().Add(range))
+    catch (...)
     {
-        Kernel::FreeThroughTitle(title, kDescriptorHeapAllocation);
-        return;
+        Record("device::CreateDescriptorHeap", "descriptor heap tracking initialization failed");
     }
-    heap.TitleAddress.store(range.Title);
 }
 
 // device slot 14: CreateDescriptorHeap. Observed at the known call as (description, the desktop
@@ -2092,9 +3503,19 @@ DeviceCreateRenderTargetView(const StandIn* self, void* resource, const D3D12_RE
         {
             view->Format = ToDesktopFormat(view->Format);
         }
-        device->CreateRenderTargetView(Unwrap<ID3D12Resource>(resource), view ? &*view : nullptr, *desktop);
-        ViewTargets::Instance().Set(*desktop, Unwrap<ID3D12Resource>(resource),
-                                    view ? view->Format : DXGI_FORMAT_UNKNOWN);
+        auto* const nativeResource = Unwrap<ID3D12Resource>(resource);
+        DescriptorWriteContext write{};
+        write.Kind = DescriptorWriteKind::Rtv;
+        write.Device = device;
+        write.Resource = nativeResource;
+        write.Destination = *desktop;
+        write.Rtv = view ? &*view : nullptr;
+        write.Format = view ? view->Format : DXGI_FORMAT_UNKNOWN;
+        write.HeapType = D3D12_DESCRIPTOR_HEAP_TYPE_RTV;
+        write.Method = "device::CreateRenderTargetView";
+        write.Resources.at(0) = nativeResource;
+        write.ResourceCount = 1;
+        TrackDescriptorWrite(write);
     }
 }
 
@@ -2111,7 +3532,18 @@ DeviceCreateShaderResourceView(const StandIn* self, void* resource, const D3D12_
         {
             view->Format = ToDesktopFormat(view->Format);
         }
-        device->CreateShaderResourceView(Unwrap<ID3D12Resource>(resource), view ? &*view : nullptr, *desktop);
+        auto* const nativeResource = Unwrap<ID3D12Resource>(resource);
+        DescriptorWriteContext write{};
+        write.Kind = DescriptorWriteKind::Srv;
+        write.Device = device;
+        write.Resource = nativeResource;
+        write.Destination = *desktop;
+        write.Srv = view ? &*view : nullptr;
+        write.HeapType = D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV;
+        write.Method = "device::CreateShaderResourceView";
+        write.Resources.at(0) = nativeResource;
+        write.ResourceCount = 1;
+        TrackDescriptorWrite(write);
     }
 }
 
@@ -2122,7 +3554,14 @@ DeviceCreateShaderResourceView(const StandIn* self, void* resource, const D3D12_
     const auto desktop = DesktopHandle(handle, "device::CreateSampler");
     if (auto* const device = InnerAs<ID3D12Device>(self); device != nullptr && desc != nullptr && desktop)
     {
-        device->CreateSampler(desc, *desktop);
+        DescriptorWriteContext write{};
+        write.Kind = DescriptorWriteKind::Sampler;
+        write.Device = device;
+        write.Destination = *desktop;
+        write.Sampler = desc;
+        write.HeapType = D3D12_DESCRIPTOR_HEAP_TYPE_SAMPLER;
+        write.Method = "device::CreateSampler";
+        TrackDescriptorWrite(write);
     }
 }
 
@@ -2209,6 +3648,78 @@ D3D12_SAMPLER_DESC DesktopSampler(const ConsoleSamplerDesc& console) noexcept
     const auto from = DesktopHandle(source, "device::CopyDescriptorsSimple");
     if (auto* const device = InnerAs<ID3D12Device>(self); device != nullptr && to && from && count != 0)
     {
+        const auto sourceLocation = DescriptorRanges::Instance().Locate(source.ptr);
+        const auto destinationLocation = DescriptorRanges::Instance().Locate(destination.ptr);
+        const auto sourceOwner = sourceLocation ? nullptr : DescriptorRanges::Instance().Owner(source.ptr);
+        const auto destinationOwner =
+            destinationLocation ? nullptr : DescriptorRanges::Instance().Owner(destination.ptr);
+        if ((!sourceLocation && sourceOwner) || (!destinationLocation && destinationOwner))
+        {
+            if (sourceOwner)
+            {
+                sourceOwner->Poison();
+            }
+            if (destinationOwner)
+            {
+                destinationOwner->Poison();
+            }
+            Record("device::CopyDescriptorsSimple", "tracked descriptor handle is unaligned or outside native backing");
+            return;
+        }
+        if (sourceLocation && destinationLocation)
+        {
+            const auto& sourceInfo = sourceLocation->Heap->Info();
+            const auto& destinationInfo = destinationLocation->Heap->Info();
+            const uint32_t increment = device->GetDescriptorHandleIncrementSize(type);
+            const bool valid = sourceInfo.Type == static_cast<uint32_t>(type) &&
+                               destinationInfo.Type == static_cast<uint32_t>(type) &&
+                               sourceInfo.Increment == increment && destinationInfo.Increment == increment &&
+                               (sourceInfo.Flags & D3D12_DESCRIPTOR_HEAP_FLAG_SHADER_VISIBLE) == 0 &&
+                               sourceLocation->Slot <= sourceLocation->Heap->Size() &&
+                               count <= sourceLocation->Heap->Size() - sourceLocation->Slot &&
+                               destinationLocation->Slot <= destinationLocation->Heap->Size() &&
+                               count <= destinationLocation->Heap->Size() - destinationLocation->Slot;
+            if (!valid)
+            {
+                destinationLocation->Heap->Poison();
+                Record("device::CopyDescriptorsSimple", "descriptor copy heap type, visibility or bounds invalid");
+                return;
+            }
+
+            const std::array watchedLocations{sourceLocation, destinationLocation};
+            if (!PollDescriptorWriteWatch(watchedLocations))
+            {
+                destinationLocation->Heap->Poison();
+                Record("device::CopyDescriptorsSimple", "descriptor write-watch polling failed; copy rejected");
+                return;
+            }
+
+            if (!destinationLocation->Heap->CopyFromWith(
+                    *sourceLocation->Heap, sourceLocation->Slot, destinationLocation->Slot, count,
+                    [&]
+                    {
+                        device->CopyDescriptorsSimple(count, *to, *from, type);
+                        if (type == D3D12_DESCRIPTOR_HEAP_TYPE_RTV || type == D3D12_DESCRIPTOR_HEAP_TYPE_DSV)
+                        {
+                            ViewTargets::Instance().CopyRange(*from, *to, count, increment);
+                        }
+                    }))
+            {
+                destinationLocation->Heap->Poison();
+                Record("device::CopyDescriptorsSimple", "descriptor copy rejected or tracker publication failed");
+            }
+            return;
+        }
+
+        if (sourceLocation || destinationLocation)
+        {
+            if (destinationLocation)
+            {
+                destinationLocation->Heap->Poison();
+            }
+            Record("device::CopyDescriptorsSimple", "only one side of the descriptor copy is tracked; copy rejected");
+            return;
+        }
         device->CopyDescriptorsSimple(count, *to, *from, type);
     }
 }
@@ -2220,29 +3731,289 @@ DeviceCopyDescriptors(const StandIn* self, UINT destinationRanges, const D3D12_C
                       const UINT* sourceSizes, D3D12_DESCRIPTOR_HEAP_TYPE type) noexcept
 {
     auto* const device = InnerAs<ID3D12Device>(self);
-    if (device == nullptr || destinationStarts == nullptr || sourceStarts == nullptr)
+    if (device == nullptr || destinationRanges == 0 || sourceRanges == 0 || destinationStarts == nullptr ||
+        sourceStarts == nullptr)
     {
         return;
     }
+
     try
     {
-        const auto desktop = [](std::span<const D3D12_CPU_DESCRIPTOR_HANDLE> starts)
+        const uint32_t increment = device->GetDescriptorHandleIncrementSize(type);
+        if (increment == 0)
         {
-            std::vector<D3D12_CPU_DESCRIPTOR_HANDLE> handles;
-            handles.reserve(starts.size());
-            for (const auto start : starts)
+            Record("device::CopyDescriptors", "descriptor increment is zero");
+            return;
+        }
+
+        const std::span<const D3D12_CPU_DESCRIPTOR_HANDLE> destinationStartSpan(destinationStarts, destinationRanges);
+        const std::span<const D3D12_CPU_DESCRIPTOR_HANDLE> sourceStartSpan(sourceStarts, sourceRanges);
+        std::span<const UINT> destinationSizeSpan;
+        if (destinationSizes != nullptr)
+        {
+            destinationSizeSpan = std::span<const UINT>(destinationSizes, destinationRanges);
+        }
+        std::span<const UINT> sourceSizeSpan;
+        if (sourceSizes != nullptr)
+        {
+            sourceSizeSpan = std::span<const UINT>(sourceSizes, sourceRanges);
+        }
+
+        std::vector<D3D12_CPU_DESCRIPTOR_HANDLE> to;
+        std::vector<D3D12_CPU_DESCRIPTOR_HANDLE> from;
+        to.reserve(destinationRanges);
+        from.reserve(sourceRanges);
+        for (const D3D12_CPU_DESCRIPTOR_HANDLE startHandle : destinationStartSpan)
+        {
+            const auto desktop = DesktopHandle(startHandle, "device::CopyDescriptors");
+            if (!desktop)
             {
-                handles.push_back(DesktopHandle(start, "device::CopyDescriptors").value_or(start));
+                Record("device::CopyDescriptors", "destination range is outside the native heap");
+                return;
             }
-            return handles;
+            to.push_back(*desktop);
+        }
+        for (const D3D12_CPU_DESCRIPTOR_HANDLE startHandle : sourceStartSpan)
+        {
+            const auto desktop = DesktopHandle(startHandle, "device::CopyDescriptors");
+            if (!desktop)
+            {
+                Record("device::CopyDescriptors", "source range is outside the native heap");
+                return;
+            }
+            from.push_back(*desktop);
+        }
+
+        uint64_t destinationTotal = 0;
+        uint64_t sourceTotal = 0;
+        for (const UINT count : destinationSizeSpan)
+        {
+            if (count > UINT64_MAX - destinationTotal)
+            {
+                Record("device::CopyDescriptors", "destination descriptor count overflow");
+                return;
+            }
+            destinationTotal += count;
+        }
+        for (const UINT count : sourceSizeSpan)
+        {
+            if (count > UINT64_MAX - sourceTotal)
+            {
+                Record("device::CopyDescriptors", "source descriptor count overflow");
+                return;
+            }
+            sourceTotal += count;
+        }
+        if (destinationSizeSpan.empty())
+        {
+            destinationTotal = destinationRanges;
+        }
+        if (sourceSizeSpan.empty())
+        {
+            sourceTotal = sourceRanges;
+        }
+        if (destinationTotal != sourceTotal || destinationTotal > std::vector<DescriptorCopySlot>{}.max_size())
+        {
+            Record("device::CopyDescriptors",
+                   "source and destination descriptor totals differ or exceed addressable size");
+            return;
+        }
+
+        std::vector<std::optional<DescriptorLocation>> sourceLocations;
+        std::vector<std::optional<DescriptorLocation>> destinationLocations;
+        std::vector<std::shared_ptr<DescriptorHeapTracker>> trackedDestinationHeaps;
+        std::vector<DescriptorCopySlot> copySlots;
+        const size_t sourceCount{sourceTotal};
+        const size_t destinationCount{destinationTotal};
+        sourceLocations.reserve(sourceCount);
+        destinationLocations.reserve(destinationCount);
+        trackedDestinationHeaps.reserve(destinationCount);
+        copySlots.reserve(destinationCount);
+        bool allTracked = true;
+        bool invalidOwnedHandle = false;
+
+        using DescriptorHandleSpan = std::span<const D3D12_CPU_DESCRIPTOR_HANDLE>;
+        using DescriptorSizeSpan = std::span<const UINT>;
+        using DescriptorLocationList = std::vector<std::optional<DescriptorLocation>>;
+        const auto expand = [&](DescriptorHandleSpan starts, DescriptorSizeSpan sizes, bool isDestination,
+                                DescriptorLocationList& locations)
+        {
+            auto size = sizes.begin();
+            for (const D3D12_CPU_DESCRIPTOR_HANDLE startHandle : starts)
+            {
+                const uint64_t count = sizes.empty() ? 1 : *size;
+                if (size != sizes.end())
+                {
+                    ++size;
+                }
+                const uint64_t start = startHandle.ptr;
+                std::shared_ptr<DescriptorHeapTracker> rangeHeap;
+                std::optional<uint32_t> firstSlot;
+                for (uint64_t offset = 0; offset < count; ++offset)
+                {
+                    if (offset > (UINT64_MAX - start) / increment)
+                    {
+                        invalidOwnedHandle = true;
+                        continue;
+                    }
+                    const uint64_t handle = start + (offset * increment);
+                    auto location = DescriptorRanges::Instance().Locate(handle);
+                    if (location)
+                    {
+                        const auto& info = location->Heap->Info();
+                        if (info.Type != static_cast<uint32_t>(type) || info.Increment != increment ||
+                            (!isDestination && (info.Flags & D3D12_DESCRIPTOR_HEAP_FLAG_SHADER_VISIBLE) != 0))
+                        {
+                            invalidOwnedHandle = true;
+                        }
+                        if (!rangeHeap)
+                        {
+                            rangeHeap = location->Heap;
+                            firstSlot = location->Slot;
+                        }
+                        else if (rangeHeap != location->Heap ||
+                                 static_cast<uint64_t>(*firstSlot) + offset != location->Slot)
+                        {
+                            invalidOwnedHandle = true;
+                        }
+                        locations.emplace_back(std::move(location));
+                    }
+                    else
+                    {
+                        allTracked = false;
+                        auto owner = DescriptorRanges::Instance().Owner(handle);
+                        if (owner)
+                        {
+                            invalidOwnedHandle = true;
+                            if (isDestination)
+                            {
+                                trackedDestinationHeaps.push_back(std::move(owner));
+                            }
+                        }
+                        locations.emplace_back();
+                    }
+                }
+            }
         };
-        const auto to = desktop(std::span(destinationStarts, destinationRanges));
-        const auto from = desktop(std::span(sourceStarts, sourceRanges));
-        device->CopyDescriptors(destinationRanges, to.data(), destinationSizes, sourceRanges, from.data(), sourceSizes,
-                                type);
+
+        expand(sourceStartSpan, sourceSizeSpan, false, sourceLocations);
+        expand(destinationStartSpan, destinationSizeSpan, true, destinationLocations);
+
+        if (invalidOwnedHandle)
+        {
+            for (const auto& location : destinationLocations)
+            {
+                if (location)
+                {
+                    location->Heap->Poison();
+                }
+            }
+            for (const auto& heap : trackedDestinationHeaps)
+            {
+                heap->Poison();
+            }
+            Record("device::CopyDescriptors",
+                   "descriptor range has invalid alignment, heap type, visibility or backing");
+            return;
+        }
+
+        if (allTracked)
+        {
+            for (size_t index = 0; index < sourceLocations.size(); ++index)
+            {
+                const auto& sourceLocation = sourceLocations.at(index);
+                const auto& destinationLocation = destinationLocations.at(index);
+                if (!sourceLocation || !destinationLocation)
+                {
+                    allTracked = false;
+                    break;
+                }
+                copySlots.push_back(DescriptorCopySlot{.Source = sourceLocation->Heap,
+                                                       .SourceSlot = sourceLocation->Slot,
+                                                       .Destination = destinationLocation->Heap,
+                                                       .DestinationSlot = destinationLocation->Slot});
+            }
+        }
+
+        const auto nativeCopy = [&]
+        {
+            device->CopyDescriptors(destinationRanges, to.data(), destinationSizes, sourceRanges, from.data(),
+                                    sourceSizes, type);
+            if (allTracked)
+            {
+                for (size_t index = 0; index < sourceLocations.size(); ++index)
+                {
+                    const auto& sourceLocation = sourceLocations.at(index);
+                    const auto& destinationLocation = destinationLocations.at(index);
+                    const D3D12_CPU_DESCRIPTOR_HANDLE sourceHandle{
+                        sourceLocation->Heap->Info().CpuStart +
+                        (static_cast<uint64_t>(sourceLocation->Slot) * increment)};
+                    const D3D12_CPU_DESCRIPTOR_HANDLE destinationHandle{
+                        destinationLocation->Heap->Info().CpuStart +
+                        (static_cast<uint64_t>(destinationLocation->Slot) * increment)};
+                    if (type == D3D12_DESCRIPTOR_HEAP_TYPE_RTV || type == D3D12_DESCRIPTOR_HEAP_TYPE_DSV)
+                    {
+                        ViewTargets::Instance().CopyRange(sourceHandle, destinationHandle, 1, increment);
+                    }
+                }
+            }
+        };
+
+        if (allTracked && !copySlots.empty())
+        {
+            if (!PollDescriptorWriteWatch(sourceLocations) || !PollDescriptorWriteWatch(destinationLocations))
+            {
+                for (const auto& location : destinationLocations)
+                {
+                    if (location)
+                    {
+                        location->Heap->Poison();
+                    }
+                }
+                Record("device::CopyDescriptors", "descriptor write-watch polling failed; copy rejected");
+                return;
+            }
+
+            if (!DescriptorHeapTracker::CopyBatchWith(copySlots, nativeCopy))
+            {
+                for (const auto& location : destinationLocations)
+                {
+                    if (location)
+                    {
+                        location->Heap->Poison();
+                    }
+                }
+                Record("device::CopyDescriptors",
+                       "invalid overlapping ranges or descriptor tracker publication failed");
+            }
+            return;
+        }
+
+        const bool anyTracked =
+            std::ranges::any_of(sourceLocations, [](const auto& location) { return location.has_value(); }) ||
+            std::ranges::any_of(destinationLocations, [](const auto& location) { return location.has_value(); }) ||
+            !trackedDestinationHeaps.empty();
+        if (anyTracked)
+        {
+            for (const auto& location : destinationLocations)
+            {
+                if (location)
+                {
+                    location->Heap->Poison();
+                }
+            }
+            for (const auto& heap : trackedDestinationHeaps)
+            {
+                heap->Poison();
+            }
+            Record("device::CopyDescriptors", "only part of the descriptor copy is tracked; copy rejected");
+            return;
+        }
+        nativeCopy();
     }
-    catch (...) // NOLINT(bugprone-empty-catch): nothing is copied if the handles can't be gathered.
+    catch (...)
     {
+        Record("device::CopyDescriptors", "descriptor range expansion or tracking failed");
     }
 }
 
@@ -2375,7 +4146,17 @@ DeviceCreateShaderResourceViewAtAddress(const StandIn* self, const D3D12_RESOURC
         return;
     }
     desc.Buffer.FirstElement = element == 0 ? 0 : range->Offset / element;
-    device->CreateShaderResourceView(range->Buffer.Get(), &desc, *desktop);
+    DescriptorWriteContext write{};
+    write.Kind = DescriptorWriteKind::Srv;
+    write.Device = device;
+    write.Resource = range->Buffer.Get();
+    write.Destination = *desktop;
+    write.Srv = &desc;
+    write.HeapType = D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV;
+    write.Method = kMethod;
+    write.Resources.at(0) = range->Buffer.Get();
+    write.ResourceCount = 1;
+    TrackDescriptorWrite(write);
 }
 
 // Console root signatures carry flags in the top byte (0x01000000 and 0x02000000 observed, in a retail title's
@@ -2447,6 +4228,58 @@ template <typename Use>
     }
 }
 
+std::shared_ptr<const RootSignatureLayout> ParseRootSignatureLayout(const void* blob, SIZE_T size) noexcept
+{
+    if (blob == nullptr || size == 0)
+    {
+        return {};
+    }
+
+    try
+    {
+        ComPtr<ID3D12VersionedRootSignatureDeserializer> deserializer;
+        const HRESULT deserialized =
+            D3D12CreateVersionedRootSignatureDeserializer(blob, size, IID_PPV_ARGS(&deserializer));
+        if (FAILED(deserialized))
+        {
+            return {};
+        }
+
+        const auto* const versioned = deserializer->GetUnconvertedRootSignatureDesc();
+        if (versioned == nullptr)
+        {
+            return {};
+        }
+
+        auto layout = std::make_shared<RootSignatureLayout>();
+        layout->Version = versioned->Version;
+        bool parsed = false;
+        switch (versioned->Version)
+        {
+        case D3D_ROOT_SIGNATURE_VERSION_1_0:
+            layout->Flags = versioned->Desc_1_0.Flags;
+            parsed = AppendRootParameters(*layout, versioned->Desc_1_0.NumParameters, versioned->Desc_1_0.pParameters);
+            break;
+        case D3D_ROOT_SIGNATURE_VERSION_1_1:
+            layout->Flags = versioned->Desc_1_1.Flags;
+            parsed = AppendRootParameters(*layout, versioned->Desc_1_1.NumParameters, versioned->Desc_1_1.pParameters);
+            break;
+        case D3D_ROOT_SIGNATURE_VERSION_1_2:
+            layout->Flags = versioned->Desc_1_2.Flags;
+            parsed = AppendRootParameters(*layout, versioned->Desc_1_2.NumParameters, versioned->Desc_1_2.pParameters);
+            break;
+        default:
+            return {};
+        }
+
+        return parsed ? std::shared_ptr<const RootSignatureLayout>(std::move(layout)) : nullptr;
+    }
+    catch (...)
+    {
+        return {};
+    }
+}
+
 // device slot 16: CreateRootSignature. Observed as (0, a blob starting "DXBC", its size, riid, out):
 // the desktop slot. The blob is the title's own compiled root signature. It's made with ShaderMemory's
 // parameters after the title's, so pipelines with recompiled shaders can be made with it; without them if that's
@@ -2493,7 +4326,13 @@ template <typename Use>
         });
     if (SUCCEEDED(result) && signature != nullptr && *signature != nullptr)
     {
-        static_cast<StandIn*>(*signature)->MemoryParameter = memory;
+        auto& standIn = *static_cast<StandIn*>(*signature);
+        standIn.MemoryParameter = memory;
+        standIn.RootLayout = ParseRootSignatureLayout(blob, size);
+        if (standIn.RootLayout == nullptr)
+        {
+            Record("device::CreateRootSignature", "root signature created; descriptor-table layout was not parsed");
+        }
     }
     return result;
 }
@@ -3042,9 +4881,19 @@ DeviceCreateDepthStencilView(const StandIn* self, void* resource, const D3D12_DE
         {
             view->Format = ToDesktopFormat(view->Format);
         }
-        device->CreateDepthStencilView(Unwrap<ID3D12Resource>(resource), view ? &*view : nullptr, *desktop);
-        ViewTargets::Instance().Set(*desktop, Unwrap<ID3D12Resource>(resource),
-                                    view ? view->Format : DXGI_FORMAT_UNKNOWN);
+        auto* const nativeResource = Unwrap<ID3D12Resource>(resource);
+        DescriptorWriteContext write{};
+        write.Kind = DescriptorWriteKind::Dsv;
+        write.Device = device;
+        write.Resource = nativeResource;
+        write.Destination = *desktop;
+        write.Dsv = view ? &*view : nullptr;
+        write.Format = view ? view->Format : DXGI_FORMAT_UNKNOWN;
+        write.HeapType = D3D12_DESCRIPTOR_HEAP_TYPE_DSV;
+        write.Method = "device::CreateDepthStencilView";
+        write.Resources.at(0) = nativeResource;
+        write.ResourceCount = 1;
+        TrackDescriptorWrite(write);
     }
 }
 
@@ -3500,7 +5349,7 @@ HRESULT STDMETHODCALLTYPE DeviceCreateCommandSignature(const StandIn* self, cons
 // list slot 27: ExecuteBundle (desktop slot). Observed with the bundle's list stand-in.
 [[gsl::suppress("f.6")]] void STDMETHODCALLTYPE ListExecuteBundle(const StandIn* self, void* bundle) noexcept
 {
-    if (auto* const list = InnerAs<ID3D12GraphicsCommandList>(self))
+    if (auto* const list = ListInnerForImmediate(self))
     {
         list->ExecuteBundle(Unwrap<ID3D12GraphicsCommandList>(bundle));
     }
@@ -3517,7 +5366,7 @@ HRESULT STDMETHODCALLTYPE DeviceCreateCommandSignature(const StandIn* self, cons
         return;
     }
     const bool compute = self->Bindings && self->Bindings->Pipeline && self->Bindings->Pipeline->IsCompute;
-    if (auto* const list = InnerAs<ID3D12GraphicsCommandList>(self);
+    if (auto* const list = ListInnerForImmediate(self);
         list != nullptr && (compute || ApplyNativePipeline(self, *list, "list::ExecuteIndirect")) &&
         BindUserData(self, *list, compute, "list::ExecuteIndirect"))
     {
@@ -3532,7 +5381,7 @@ HRESULT STDMETHODCALLTYPE DeviceCreateCommandSignature(const StandIn* self, cons
 [[gsl::suppress("f.6")]] void STDMETHODCALLTYPE ListCopyResource(const StandIn* self, void* destination,
                                                                  void* source) noexcept
 {
-    if (auto* const list = InnerAs<ID3D12GraphicsCommandList>(self))
+    if (auto* const list = ListInnerForImmediate(self))
     {
         list->CopyResource(Unwrap<ID3D12Resource>(destination), Unwrap<ID3D12Resource>(source));
     }
@@ -3793,8 +5642,20 @@ constexpr bool IsShaderSubobject(uint32_t type) noexcept
         {
             view->Format = ToDesktopFormat(view->Format);
         }
-        device->CreateUnorderedAccessView(Unwrap<ID3D12Resource>(resource), Unwrap<ID3D12Resource>(counter),
-                                          view ? &*view : nullptr, *desktop);
+        auto* const nativeResource = Unwrap<ID3D12Resource>(resource);
+        auto* const nativeCounter = Unwrap<ID3D12Resource>(counter);
+        DescriptorWriteContext write{};
+        write.Kind = DescriptorWriteKind::Uav;
+        write.Device = device;
+        write.Resource = nativeResource;
+        write.Counter = nativeCounter;
+        write.Destination = *desktop;
+        write.Uav = view ? &*view : nullptr;
+        write.HeapType = D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV;
+        write.Method = "device::CreateUnorderedAccessView";
+        write.Resources = {nativeResource, nativeCounter};
+        write.ResourceCount = write.Resources.size();
+        TrackDescriptorWrite(write);
     }
 }
 
@@ -3807,8 +5668,8 @@ constexpr bool IsShaderSubobject(uint32_t type) noexcept
         return;
     }
     ComPtr<ID3D12GraphicsCommandList6> list;
-    if (auto* const inner = InnerAs<ID3D12GraphicsCommandList>(self);
-        inner != nullptr && SUCCEEDED(inner->QueryInterface(IID_PPV_ARGS(&list))) &&
+    auto* const inner = ListInnerForImmediate(self);
+    if (inner != nullptr && SUCCEEDED(inner->QueryInterface(IID_PPV_ARGS(&list))) &&
         BindUserData(self, *inner, false, "list::DispatchMesh"))
     {
         list->DispatchMesh(x, y, z);
@@ -3820,10 +5681,10 @@ constexpr bool IsShaderSubobject(uint32_t type) noexcept
 [[gsl::suppress("f.6")]] void STDMETHODCALLTYPE
 ListSetComputeRootDescriptorTable(const StandIn* self, UINT index, D3D12_GPU_DESCRIPTOR_HANDLE handle) noexcept
 {
-    if (auto* const list = InnerAs<ID3D12GraphicsCommandList>(self))
+    if (auto* const list = ListInnerForImmediate(self))
     {
-        list->SetComputeRootDescriptorTable(index, handle);
         NoteRootAddress(self, true, index, handle.ptr);
+        list->SetComputeRootDescriptorTable(index, handle);
     }
 }
 
@@ -3892,8 +5753,22 @@ ListSetComputeRootDescriptorTable(const StandIn* self, UINT index, D3D12_GPU_DES
 // queue slot 17: Wait (desktop 15). Observed as (fence stand-in, 1) in the GPU wait check.
 [[gsl::suppress("f.6")]] HRESULT STDMETHODCALLTYPE QueueWait(const StandIn* self, void* fence, UINT64 value) noexcept
 {
+    if (self == nullptr)
+    {
+        return E_POINTER;
+    }
+    const std::scoped_lock submissionLock(self->QueueSubmissionMutex);
     auto* const queue = InnerAs<ID3D12CommandQueue>(self);
-    return queue == nullptr ? E_NOTIMPL : queue->Wait(Unwrap<ID3D12Fence>(fence), value);
+    if (queue == nullptr)
+    {
+        return E_NOTIMPL;
+    }
+    const HRESULT result = queue->Wait(Unwrap<ID3D12Fence>(fence), value);
+    if (self->QueueRetirement != nullptr)
+    {
+        RetireCompletedQueueCaptures(*self->QueueRetirement);
+    }
+    return result;
 }
 
 // queue slot 19: GetClockCalibration (desktop 17). Observed as (&gpu, &cpu) in the clock check.
@@ -3910,7 +5785,7 @@ ListSetComputeRootDescriptorTable(const StandIn* self, UINT index, D3D12_GPU_DES
                                                                                   UINT count, const void* data,
                                                                                   UINT offset) noexcept
 {
-    if (auto* const list = InnerAs<ID3D12GraphicsCommandList>(self))
+    if (auto* const list = ListInnerForImmediate(self))
     {
         list->SetGraphicsRoot32BitConstants(index, count, data, offset);
         NoteRootConstants(self, false, index, count, data, offset);
@@ -3922,7 +5797,7 @@ ListSetComputeRootDescriptorTable(const StandIn* self, UINT index, D3D12_GPU_DES
 [[gsl::suppress("f.6")]] void STDMETHODCALLTYPE ListIASetVertexBuffers(const StandIn* self, UINT start, UINT count,
                                                                        const D3D12_VERTEX_BUFFER_VIEW* views) noexcept
 {
-    auto* const list = InnerAs<ID3D12GraphicsCommandList>(self);
+    auto* const list = ListInnerForImmediate(self);
     if (list == nullptr)
     {
         return;
@@ -3958,7 +5833,7 @@ ListSetComputeRootDescriptorTable(const StandIn* self, UINT index, D3D12_GPU_DES
                                                                           const D3D12_RECT* rects) noexcept
 {
     const auto desktop = DesktopHandle(view, "list::ClearDepthStencilView");
-    if (auto* const list = InnerAs<ID3D12GraphicsCommandList>(self); list != nullptr && desktop)
+    if (auto* const list = ListInnerForImmediate(self); list != nullptr && desktop)
     {
         ClearInState(*list, *desktop, D3D12_RESOURCE_STATE_DEPTH_WRITE,
                      [&]() noexcept { list->ClearDepthStencilView(*desktop, flags, depth, stencil, count, rects); });
@@ -4064,7 +5939,7 @@ void RecordArguments(std::string_view symbol, std::string_view note) noexcept
 [[gsl::suppress("f.6"), gsl::suppress("type.1")]] void STDMETHODCALLTYPE
 ListFillMemory(StandIn* self, D3D12_GPU_VIRTUAL_ADDRESS address, UINT64 bytes, UINT value, UINT flags) noexcept
 {
-    auto* const list = InnerAs<ID3D12GraphicsCommandList>(self);
+    auto* const list = ListInnerForImmediate(self);
     ComPtr<ID3D12GraphicsCommandList2> immediate;
     if (self == nullptr || list == nullptr || FAILED(list->QueryInterface(IID_PPV_ARGS(&immediate))) || bytes == 0 ||
         bytes % 4 != 0)
@@ -4135,7 +6010,7 @@ ListFillMemory(StandIn* self, D3D12_GPU_VIRTUAL_ADDRESS address, UINT64 bytes, U
                                                                D3D12_GPU_VIRTUAL_ADDRESS source, UINT64 bytes,
                                                                UINT flags) noexcept
 {
-    auto* const list = InnerAs<ID3D12GraphicsCommandList>(self);
+    auto* const list = ListInnerForImmediate(self);
     if (self == nullptr || list == nullptr || bytes == 0)
     {
         return;
@@ -4205,7 +6080,7 @@ ListFillMemory(StandIn* self, D3D12_GPU_VIRTUAL_ADDRESS address, UINT64 bytes, U
                                                                         D3D12_GPU_VIRTUAL_ADDRESS address, UINT64 value,
                                                                         UINT flush, UINT flags) noexcept
 {
-    auto* const list = InnerAs<ID3D12GraphicsCommandList>(self);
+    auto* const list = ListInnerForImmediate(self);
     ComPtr<ID3D12GraphicsCommandList2> immediate;
     if (self == nullptr || list == nullptr || FAILED(list->QueryInterface(IID_PPV_ARGS(&immediate))))
     {
@@ -4277,7 +6152,7 @@ ListFillMemory(StandIn* self, D3D12_GPU_VIRTUAL_ADDRESS address, UINT64 bytes, U
 [[gsl::suppress("f.6"), gsl::suppress("f.23")]] void STDMETHODCALLTYPE ListWrite32BottomOfPipe(
     StandIn* self, D3D12_GPU_VIRTUAL_ADDRESS address, UINT value, UINT /*flush*/, UINT /*flags*/) noexcept
 {
-    auto* const list = InnerAs<ID3D12GraphicsCommandList>(self);
+    auto* const list = ListInnerForImmediate(self);
     ComPtr<ID3D12GraphicsCommandList2> immediate;
     if (self == nullptr || list == nullptr || address == 0 || FAILED(list->QueryInterface(IID_PPV_ARGS(&immediate))))
     {
@@ -4311,7 +6186,7 @@ ListFillMemory(StandIn* self, D3D12_GPU_VIRTUAL_ADDRESS address, UINT64 bytes, U
 [[gsl::suppress("f.6")]] void STDMETHODCALLTYPE ListBarrierGroups(const StandIn* self, UINT count,
                                                                   const void* /*groups*/) noexcept
 {
-    if (auto* const list = InnerAs<ID3D12GraphicsCommandList>(self); list != nullptr && count != 0)
+    if (auto* const list = ListInnerForImmediate(self); list != nullptr && count != 0)
     {
         WaitForEarlierWork(*list);
     }
@@ -4335,7 +6210,7 @@ uint64_t STDMETHODCALLTYPE ListDriverHint(const StandIn* /*self*/, uint64_t /*fe
     {
         return;
     }
-    if (auto* const list = InnerAs<ID3D12GraphicsCommandList>(self);
+    if (auto* const list = ListInnerForImmediate(self);
         list != nullptr && BindUserData(self, *list, true, "list::Dispatch"))
     {
         list->Dispatch(x, y, z);
@@ -4354,7 +6229,7 @@ uint64_t STDMETHODCALLTYPE ListDriverHint(const StandIn* /*self*/, uint64_t /*fe
                                                                      UINT64 destinationOffset, void* source,
                                                                      UINT64 sourceOffset, UINT64 bytes) noexcept
 {
-    if (auto* const list = InnerAs<ID3D12GraphicsCommandList>(self))
+    if (auto* const list = ListInnerForImmediate(self))
     {
         list->CopyBufferRegion(Unwrap<ID3D12Resource>(destination), destinationOffset + OffsetOf(destination),
                                Unwrap<ID3D12Resource>(source), sourceOffset + OffsetOf(source), bytes);
@@ -4364,7 +6239,7 @@ uint64_t STDMETHODCALLTYPE ListDriverHint(const StandIn* /*self*/, uint64_t /*fe
 // list slot 25: SetPipelineState (desktop slot). Observed with the compute pipeline-state stand-in.
 [[gsl::suppress("f.6")]] void STDMETHODCALLTYPE ListSetPipelineState(const StandIn* self, void* pipeline) noexcept
 {
-    auto* const list = InnerAs<ID3D12GraphicsCommandList>(self);
+    auto* const list = ListInnerForImmediate(self);
     if (list == nullptr)
     {
         return;
@@ -4385,7 +6260,7 @@ uint64_t STDMETHODCALLTYPE ListDriverHint(const StandIn* /*self*/, uint64_t /*fe
 [[gsl::suppress("f.6")]] void STDMETHODCALLTYPE ListEndQuery(const StandIn* self, void* heap, D3D12_QUERY_TYPE type,
                                                              UINT index) noexcept
 {
-    if (auto* const list = InnerAs<ID3D12GraphicsCommandList>(self))
+    if (auto* const list = ListInnerForImmediate(self))
     {
         list->EndQuery(Unwrap<ID3D12QueryHeap>(heap), type, index);
     }
@@ -4397,7 +6272,7 @@ uint64_t STDMETHODCALLTYPE ListDriverHint(const StandIn* /*self*/, uint64_t /*fe
                                                                      D3D12_QUERY_TYPE type, UINT start, UINT count,
                                                                      void* destination, UINT64 offset) noexcept
 {
-    if (auto* const list = InnerAs<ID3D12GraphicsCommandList>(self))
+    if (auto* const list = ListInnerForImmediate(self))
     {
         list->ResolveQueryData(Unwrap<ID3D12QueryHeap>(heap), type, start, count, Unwrap<ID3D12Resource>(destination),
                                offset + OffsetOf(destination));
@@ -4408,7 +6283,7 @@ uint64_t STDMETHODCALLTYPE ListDriverHint(const StandIn* /*self*/, uint64_t /*fe
 [[gsl::suppress("f.6")]] void STDMETHODCALLTYPE ListSetComputeRootSignature(const StandIn* self,
                                                                             void* signature) noexcept
 {
-    if (auto* const list = InnerAs<ID3D12GraphicsCommandList>(self))
+    if (auto* const list = ListInnerForImmediate(self))
     {
         list->SetComputeRootSignature(Unwrap<ID3D12RootSignature>(signature));
         NoteRootSignature(self, true, signature);
@@ -4420,7 +6295,7 @@ uint64_t STDMETHODCALLTYPE ListDriverHint(const StandIn* /*self*/, uint64_t /*fe
                                                                                  UINT count, const void* data,
                                                                                  UINT offset) noexcept
 {
-    if (auto* const list = InnerAs<ID3D12GraphicsCommandList>(self))
+    if (auto* const list = ListInnerForImmediate(self))
     {
         list->SetComputeRoot32BitConstants(index, count, data, offset);
         NoteRootConstants(self, true, index, count, data, offset);
@@ -4432,7 +6307,7 @@ uint64_t STDMETHODCALLTYPE ListDriverHint(const StandIn* /*self*/, uint64_t /*fe
 [[gsl::suppress("f.6")]] void STDMETHODCALLTYPE
 ListSetComputeRootUnorderedAccessView(const StandIn* self, UINT index, D3D12_GPU_VIRTUAL_ADDRESS address) noexcept
 {
-    if (auto* const list = InnerAs<ID3D12GraphicsCommandList>(self))
+    if (auto* const list = ListInnerForImmediate(self))
     {
         list->SetComputeRootUnorderedAccessView(index, DesktopAddress(address));
         NoteRootAddress(self, true, index, address);
@@ -4444,7 +6319,7 @@ ListSetComputeRootUnorderedAccessView(const StandIn* self, UINT index, D3D12_GPU
 [[gsl::suppress("f.6")]] void STDMETHODCALLTYPE ListSetComputeRoot32BitConstant(const StandIn* self, UINT index,
                                                                                 UINT value, UINT offset) noexcept
 {
-    if (auto* const list = InnerAs<ID3D12GraphicsCommandList>(self))
+    if (auto* const list = ListInnerForImmediate(self))
     {
         list->SetComputeRoot32BitConstant(index, value, offset);
         NoteRootConstants(self, true, index, 1, &value, offset);
@@ -4454,7 +6329,7 @@ ListSetComputeRootUnorderedAccessView(const StandIn* self, UINT index, D3D12_GPU
 [[gsl::suppress("f.6")]] void STDMETHODCALLTYPE ListSetGraphicsRoot32BitConstant(const StandIn* self, UINT index,
                                                                                  UINT value, UINT offset) noexcept
 {
-    if (auto* const list = InnerAs<ID3D12GraphicsCommandList>(self))
+    if (auto* const list = ListInnerForImmediate(self))
     {
         list->SetGraphicsRoot32BitConstant(index, value, offset);
         NoteRootConstants(self, false, index, 1, &value, offset);
@@ -4467,7 +6342,7 @@ template <void (STDMETHODCALLTYPE ID3D12GraphicsCommandList::*Set)(UINT, D3D12_G
 [[gsl::suppress("f.6")]] void STDMETHODCALLTYPE ListSetRootView(const StandIn* self, UINT index,
                                                                 D3D12_GPU_VIRTUAL_ADDRESS address) noexcept
 {
-    if (auto* const list = InnerAs<ID3D12GraphicsCommandList>(self))
+    if (auto* const list = ListInnerForImmediate(self))
     {
         (list->*Set)(index, DesktopAddress(address));
         NoteRootAddress(self, Compute, index, address);
@@ -4526,6 +6401,10 @@ constexpr D3D12_RESOURCE_STATES DesktopState(D3D12_RESOURCE_STATES state) noexce
     {
         return E_NOTIMPL;
     }
+    if (self->ListRecording != nullptr && self->ListRecording->CurrentState() == CommandListRecording::State::Recording)
+    {
+        return E_FAIL;
+    }
     self->Shown.Reset();
     if (self->Commands)
     {
@@ -4534,7 +6413,13 @@ constexpr D3D12_RESOURCE_STATES DesktopState(D3D12_RESOURCE_STATES state) noexce
     }
     self->SkipWork = IsUntranslated(pipeline);
     ResetBindings(self, allocator, pipeline);
-    return list->Reset(Unwrap<ID3D12CommandAllocator>(allocator), Unwrap<ID3D12PipelineState>(pipeline));
+    const HRESULT result =
+        list->Reset(Unwrap<ID3D12CommandAllocator>(allocator), Unwrap<ID3D12PipelineState>(pipeline));
+    if (SUCCEEDED(result) && self->ListRecording != nullptr && !self->ListRecording->ResetAfterNativeReset())
+    {
+        return E_OUTOFMEMORY;
+    }
+    return result;
 }
 
 // list slot 139: the console's Reset, (allocator, pipeline, flags). The flags tune the console's command
@@ -4552,7 +6437,7 @@ constexpr D3D12_RESOURCE_STATES DesktopState(D3D12_RESOURCE_STATES state) noexce
                                                                  uint32_t /*control*/, uint64_t /*address*/,
                                                                  uint64_t /*size*/) noexcept
 {
-    if (auto* const list = InnerAs<ID3D12GraphicsCommandList>(self))
+    if (auto* const list = ListInnerForImmediate(self))
     {
         WaitForEarlierWork(*list);
     }
@@ -4563,7 +6448,7 @@ constexpr D3D12_RESOURCE_STATES DesktopState(D3D12_RESOURCE_STATES state) noexce
 [[gsl::suppress("f.6")]] void STDMETHODCALLTYPE ListResourceBarrier(StandIn* self, UINT count,
                                                                     const D3D12_RESOURCE_BARRIER* barriers) noexcept
 {
-    auto* const list = InnerAs<ID3D12GraphicsCommandList>(self);
+    auto* const list = ListInnerForImmediate(self);
     if (list == nullptr || barriers == nullptr || count == 0)
     {
         return;
@@ -4612,7 +6497,7 @@ constexpr D3D12_RESOURCE_STATES DesktopState(D3D12_RESOURCE_STATES state) noexce
                                                                       const D3D12_TEXTURE_COPY_LOCATION* source,
                                                                       const D3D12_BOX* box) noexcept
 {
-    auto* const list = InnerAs<ID3D12GraphicsCommandList>(self);
+    auto* const list = ListInnerForImmediate(self);
     if (list == nullptr || destination == nullptr || source == nullptr)
     {
         return;
@@ -4628,25 +6513,56 @@ constexpr D3D12_RESOURCE_STATES DesktopState(D3D12_RESOURCE_STATES state) noexce
 [[gsl::suppress("f.6")]] void STDMETHODCALLTYPE ListSetDescriptorHeaps(const StandIn* self, UINT count,
                                                                        ID3D12DescriptorHeap* const* heaps) noexcept
 {
-    auto* const list = InnerAs<ID3D12GraphicsCommandList>(self);
-    if (list == nullptr || heaps == nullptr || count == 0 || count > 2)
+    auto* const list = ListInnerForImmediate(self);
+    if (list == nullptr || count > 2 || (count != 0 && heaps == nullptr))
     {
         return;
     }
+
     std::array<ID3D12DescriptorHeap*, 2> desktop{};
-    std::ranges::transform(std::span(heaps, count), desktop.begin(),
-                           [](ID3D12DescriptorHeap* heap) noexcept { return Unwrap<ID3D12DescriptorHeap>(heap); });
-    list->SetDescriptorHeaps(count, desktop.data());
+    if (count != 0)
+    {
+        std::ranges::transform(std::span(heaps, count), desktop.begin(),
+                               [](ID3D12DescriptorHeap* heap) noexcept { return Unwrap<ID3D12DescriptorHeap>(heap); });
+    }
+    list->SetDescriptorHeaps(count, count == 0 ? nullptr : desktop.data());
+
     if (ListBindings* const bindings = BindingsOf(self))
     {
         bindings->Views.reset();
+        bindings->ViewHeap.reset();
+        bindings->SamplerHeap.reset();
         for (const void* const heap : std::span(heaps, count))
         {
-            if (IsStandIn(heap) && static_cast<const StandIn*>(heap)->ViewTableGpu)
+            if (!IsStandIn(heap))
             {
-                bindings->Views = static_cast<const StandIn*>(heap)->ViewTableGpu;
+                continue;
+            }
+
+            const auto* const standIn = static_cast<const StandIn*>(heap);
+            if (standIn->ViewTableGpu)
+            {
+                bindings->Views = standIn->ViewTableGpu;
+            }
+            const auto& state = standIn->DescriptorState;
+            if (state == nullptr || (state->Info().Flags & D3D12_DESCRIPTOR_HEAP_FLAG_SHADER_VISIBLE) == 0)
+            {
+                continue;
+            }
+            if (state->Info().Type == D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV)
+            {
+                bindings->ViewHeap = state;
+            }
+            else if (state->Info().Type == D3D12_DESCRIPTOR_HEAP_TYPE_SAMPLER)
+            {
+                bindings->SamplerHeap = state;
             }
         }
+
+        InvalidateRootTables(bindings->Graphics, bindings->GraphicsLayout);
+        InvalidateRootTables(bindings->Compute, bindings->ComputeLayout);
+        bindings->GraphicsTables.clear();
+        bindings->ComputeTables.clear();
     }
 }
 
@@ -4654,7 +6570,7 @@ constexpr D3D12_RESOURCE_STATES DesktopState(D3D12_RESOURCE_STATES state) noexce
 [[gsl::suppress("f.6")]] void STDMETHODCALLTYPE ListSetGraphicsRootSignature(const StandIn* self,
                                                                              void* signature) noexcept
 {
-    if (auto* const list = InnerAs<ID3D12GraphicsCommandList>(self))
+    if (auto* const list = ListInnerForImmediate(self))
     {
         list->SetGraphicsRootSignature(Unwrap<ID3D12RootSignature>(signature));
         NoteRootSignature(self, false, signature);
@@ -4665,10 +6581,10 @@ constexpr D3D12_RESOURCE_STATES DesktopState(D3D12_RESOURCE_STATES state) noexce
 [[gsl::suppress("f.6")]] void STDMETHODCALLTYPE
 ListSetGraphicsRootDescriptorTable(const StandIn* self, UINT index, D3D12_GPU_DESCRIPTOR_HANDLE handle) noexcept
 {
-    if (auto* const list = InnerAs<ID3D12GraphicsCommandList>(self))
+    if (auto* const list = ListInnerForImmediate(self))
     {
-        list->SetGraphicsRootDescriptorTable(index, handle);
         NoteRootAddress(self, false, index, handle.ptr);
+        list->SetGraphicsRootDescriptorTable(index, handle);
     }
 }
 
@@ -4715,7 +6631,7 @@ ListSetGraphicsRootDescriptorTable(const StandIn* self, UINT index, D3D12_GPU_DE
 ListOMSetRenderTargets(const StandIn* self, UINT count, const D3D12_CPU_DESCRIPTOR_HANDLE* targets, BOOL single,
                        const D3D12_CPU_DESCRIPTOR_HANDLE* depth) noexcept
 {
-    auto* const list = InnerAs<ID3D12GraphicsCommandList>(self);
+    auto* const list = ListInnerForImmediate(self);
     if (list == nullptr)
     {
         return;
@@ -4762,7 +6678,7 @@ ListOMSetRenderTargets(const StandIn* self, UINT count, const D3D12_CPU_DESCRIPT
                                                                           const D3D12_RECT* rects) noexcept
 {
     const auto desktop = DesktopHandle(target, "list::ClearRenderTargetView");
-    if (auto* const list = InnerAs<ID3D12GraphicsCommandList>(self); list != nullptr && color != nullptr && desktop)
+    if (auto* const list = ListInnerForImmediate(self); list != nullptr && color != nullptr && desktop)
     {
         ClearInState(*list, *desktop, D3D12_RESOURCE_STATE_RENDER_TARGET,
                      [&]() noexcept { list->ClearRenderTargetView(*desktop, color, count, rects); });
@@ -4773,45 +6689,112 @@ ListOMSetRenderTargets(const StandIn* self, UINT count, const D3D12_CPU_DESCRIPT
 [[gsl::suppress("f.6")]] void STDMETHODCALLTYPE ListRSSetViewports(const StandIn* self, UINT count,
                                                                    const D3D12_VIEWPORT* viewports) noexcept
 {
-    if (auto* const list = InnerAs<ID3D12GraphicsCommandList>(self))
+    if (count > D3D12_VIEWPORT_AND_SCISSORRECT_OBJECT_COUNT_PER_PIPELINE || (count != 0 && viewports == nullptr) ||
+        self == nullptr || self->ListRecording == nullptr)
     {
-        list->RSSetViewports(count, viewports);
+        if (auto* const list = ListInnerForImmediate(self))
+        {
+            list->RSSetViewports(count, viewports);
+        }
+        return;
+    }
+    auto* const list = InnerAs<ID3D12GraphicsCommandList>(self);
+    if (list == nullptr)
+    {
+        return;
+    }
+    std::array<D3D12_VIEWPORT, D3D12_VIEWPORT_AND_SCISSORRECT_OBJECT_COUNT_PER_PIPELINE> captured{};
+    if (count != 0)
+    {
+        std::copy_n(viewports, count, captured.begin());
+    }
+    const auto result = RecordListOperation(self, *list, RecordedViewports(captured, count));
+    if (result != CommandRecorder::RecordResult::Recorded)
+    {
+        Record("list::RSSetViewports", "command recording failed; list is poisoned");
     }
 }
-
 [[gsl::suppress("f.6")]] void STDMETHODCALLTYPE ListRSSetScissorRects(const StandIn* self, UINT count,
                                                                       const D3D12_RECT* rects) noexcept
 {
-    if (auto* const list = InnerAs<ID3D12GraphicsCommandList>(self))
+    if (count > D3D12_VIEWPORT_AND_SCISSORRECT_OBJECT_COUNT_PER_PIPELINE || (count != 0 && rects == nullptr) ||
+        self == nullptr || self->ListRecording == nullptr)
     {
-        list->RSSetScissorRects(count, rects);
+        if (auto* const list = ListInnerForImmediate(self))
+        {
+            list->RSSetScissorRects(count, rects);
+        }
+        return;
+    }
+    auto* const list = InnerAs<ID3D12GraphicsCommandList>(self);
+    if (list == nullptr)
+    {
+        return;
+    }
+    std::array<D3D12_RECT, D3D12_VIEWPORT_AND_SCISSORRECT_OBJECT_COUNT_PER_PIPELINE> captured{};
+    if (count != 0)
+    {
+        std::copy_n(rects, count, captured.begin());
+    }
+    const auto result = RecordListOperation(self, *list, RecordedScissorRects(captured, count));
+    if (result != CommandRecorder::RecordResult::Recorded)
+    {
+        Record("list::RSSetScissorRects", "command recording failed; list is poisoned");
     }
 }
-
 // list slot 23: OMSetBlendFactor (desktop slot). Observed with factors of 1.0.
 [[gsl::suppress("f.6")]] void STDMETHODCALLTYPE ListOMSetBlendFactor(const StandIn* self, const FLOAT* factor) noexcept
 {
-    if (auto* const list = InnerAs<ID3D12GraphicsCommandList>(self))
+    if (factor == nullptr || self == nullptr || self->ListRecording == nullptr)
     {
-        list->OMSetBlendFactor(factor);
+        if (auto* const list = ListInnerForImmediate(self))
+        {
+            list->OMSetBlendFactor(factor);
+        }
+        return;
+    }
+    auto* const list = InnerAs<ID3D12GraphicsCommandList>(self);
+    if (list == nullptr)
+    {
+        return;
+    }
+    const std::span<const FLOAT, 4> factors(factor, 4);
+    std::array<FLOAT, 4> captured{};
+    std::ranges::copy(factors, captured.begin());
+    const auto result = RecordListOperation(self, *list, RecordedBlendFactor(captured));
+    if (result != CommandRecorder::RecordResult::Recorded)
+    {
+        Record("list::OMSetBlendFactor", "command recording failed; list is poisoned");
     }
 }
-
 // list slot 24: OMSetStencilRef (desktop slot). Observed as (0).
 [[gsl::suppress("f.6")]] void STDMETHODCALLTYPE ListOMSetStencilRef(const StandIn* self, UINT reference) noexcept
 {
-    if (auto* const list = InnerAs<ID3D12GraphicsCommandList>(self))
+    if (self == nullptr || self->ListRecording == nullptr)
     {
-        list->OMSetStencilRef(reference);
+        if (auto* const list = ListInnerForImmediate(self))
+        {
+            list->OMSetStencilRef(reference);
+        }
+        return;
+    }
+    auto* const list = InnerAs<ID3D12GraphicsCommandList>(self);
+    if (list == nullptr)
+    {
+        return;
+    }
+    const auto result = RecordListOperation(self, *list, RecordedStencilReference(reference));
+    if (result != CommandRecorder::RecordResult::Recorded)
+    {
+        Record("list::OMSetStencilRef", "command recording failed; list is poisoned");
     }
 }
-
 // list slot 47: IASetIndexBuffer (desktop 43). Observed with a null view; a view's address is translated, as
 // IASetVertexBuffers' are.
 [[gsl::suppress("f.6")]] void STDMETHODCALLTYPE ListIASetIndexBuffer(const StandIn* self,
                                                                      const D3D12_INDEX_BUFFER_VIEW* view) noexcept
 {
-    auto* const list = InnerAs<ID3D12GraphicsCommandList>(self);
+    auto* const list = ListInnerForImmediate(self);
     if (list == nullptr)
     {
         return;
@@ -4861,8 +6844,7 @@ D3D12_PRIMITIVE_TOPOLOGY_TYPE TopologyType(D3D12_PRIMITIVE_TOPOLOGY topology) no
     {
         return;
     }
-    // The desktop's: lists and strips (1-5), with adjacency (10-13), and patch lists (33-64). Titles also use
-    // console-only ones (17 observed), which hang the desktop GPU even with nothing drawn.
+    // Console-only topologies map to a triangle list on the desktop.
     const auto value = static_cast<int>(topology);
     const bool desktop =
         (value >= D3D_PRIMITIVE_TOPOLOGY_POINTLIST && value <= D3D_PRIMITIVE_TOPOLOGY_TRIANGLESTRIP) ||
@@ -4884,9 +6866,17 @@ D3D12_PRIMITIVE_TOPOLOGY_TYPE TopologyType(D3D12_PRIMITIVE_TOPOLOGY topology) no
     {
         bindings->Targets.Topology = TopologyType(topology);
     }
-    list->IASetPrimitiveTopology(topology);
+    if (self == nullptr || self->ListRecording == nullptr)
+    {
+        list->IASetPrimitiveTopology(topology);
+        return;
+    }
+    const auto result = RecordListOperation(self, *list, RecordedPrimitiveTopology(topology));
+    if (result != CommandRecorder::RecordResult::Recorded)
+    {
+        Record("list::IASetPrimitiveTopology", "command recording failed; list is poisoned");
+    }
 }
-
 // list slot 12: DrawInstanced (desktop slot). Observed as (3, 1, 0, 0).
 [[gsl::suppress("f.6")]] void STDMETHODCALLTYPE ListDrawInstanced(const StandIn* self, UINT vertices, UINT instances,
                                                                   UINT firstVertex, UINT firstInstance) noexcept
@@ -4895,8 +6885,8 @@ D3D12_PRIMITIVE_TOPOLOGY_TYPE TopologyType(D3D12_PRIMITIVE_TOPOLOGY topology) no
     {
         return;
     }
-    if (auto* const list = InnerAs<ID3D12GraphicsCommandList>(self);
-        list != nullptr && ApplyNativePipeline(self, *list, "list::DrawInstanced") &&
+    auto* const list = ListInnerForImmediate(self);
+    if (list != nullptr && ApplyNativePipeline(self, *list, "list::DrawInstanced") &&
         BindUserData(self, *list, false, "list::DrawInstanced"))
     {
         list->DrawInstanced(vertices, instances, firstVertex, firstInstance);
@@ -4912,7 +6902,7 @@ D3D12_PRIMITIVE_TOPOLOGY_TYPE TopologyType(D3D12_PRIMITIVE_TOPOLOGY topology) no
     {
         return;
     }
-    if (auto* const list = InnerAs<ID3D12GraphicsCommandList>(self);
+    if (auto* const list = ListInnerForImmediate(self);
         list != nullptr && ApplyNativePipeline(self, *list, "list::DrawIndexedInstanced") &&
         BindUserData(self, *list, false, "list::DrawIndexedInstanced"))
     {
@@ -4936,29 +6926,190 @@ D3D12_PRIMITIVE_TOPOLOGY_TYPE TopologyType(D3D12_PRIMITIVE_TOPOLOGY topology) no
     return device == nullptr ? E_NOTIMPL : device->CheckFeatureSupport(feature, data, size);
 }
 
-// queue slot 10: ExecuteCommandLists (desktop slot). Observed as (1, &list stand-in). A list that moved
-// a display resource to a presentable state makes it the one the next present shows.
+bool EnsureQueueRetirement(StandIn& self, ID3D12CommandQueue& queue) noexcept
+{
+    if (self.QueueRetirement != nullptr)
+    {
+        return true;
+    }
+
+    try
+    {
+        ComPtr<ID3D12Device> device;
+        if (FAILED(queue.GetDevice(IID_PPV_ARGS(&device))) || device == nullptr)
+        {
+            Record("queue::recording", "could not acquire the queue's device for its retirement fence");
+            return false;
+        }
+
+        auto retirement = std::make_shared<QueueRetirementState>();
+        if (FAILED(device->CreateFence(0, D3D12_FENCE_FLAG_NONE, IID_PPV_ARGS(&retirement->Marker))) ||
+            retirement->Marker == nullptr)
+        {
+            Record("queue::recording", "could not create the internal capture-retirement fence");
+            return false;
+        }
+        self.QueueRetirement = std::move(retirement);
+        return true;
+    }
+    catch (...)
+    {
+        Record("queue::recording", "could not allocate queue capture-retirement state");
+        return false;
+    }
+}
+
+// queue slot 10: ExecuteCommandLists (desktop slot). The console execute wrapper delegates here,
+// so capture retention and the internal fence marker are installed exactly once.
 [[gsl::suppress("f.6")]] void STDMETHODCALLTYPE QueueExecuteCommandLists(StandIn* self, UINT count,
                                                                          void* const* lists) noexcept
 {
     auto* const queue = InnerAs<ID3D12CommandQueue>(self);
-    if (queue == nullptr || lists == nullptr || count == 0)
+    if (self == nullptr || queue == nullptr || lists == nullptr || count == 0)
     {
         return;
     }
+
     try
     {
+        // Serialize native queue operations with title Signal/Wait calls and the
+        // internal marker so every ticket is associated with the queue it used.
+        const std::scoped_lock submissionLock(self->QueueSubmissionMutex);
+        if (self->QueueRetirement != nullptr)
+        {
+            RetireCompletedQueueCaptures(*self->QueueRetirement);
+        }
         std::vector<ID3D12CommandList*> desktop;
+        std::vector<std::shared_ptr<CommandRecorder>> captures;
+        std::optional<DescriptorSubmissionLease> admittedDescriptorLease;
+        ComPtr<ID3D12Resource> pendingShown = self->Shown;
         desktop.reserve(count);
+
+        // Admission is synchronous: pin each closed list's exact descriptor snapshot
+        // before returning to the title or starting any future asynchronous preparation.
         for (void* const list : std::span(lists, count))
         {
             desktop.push_back(Unwrap<ID3D12CommandList>(list));
-            if (IsStandIn(list) && static_cast<StandIn*>(list)->Shown)
+            if (!IsStandIn(list))
             {
-                self->Shown = static_cast<StandIn*>(list)->Shown;
+                continue;
+            }
+
+            const auto* const listStandIn = static_cast<const StandIn*>(list);
+            if (listStandIn->Shown != nullptr)
+            {
+                pendingShown = listStandIn->Shown;
+            }
+            if (listStandIn->Type != Kind::List)
+            {
+                continue;
+            }
+
+            if (listStandIn->Bindings != nullptr)
+            {
+                auto listLease = listStandIn->Bindings->PrepareDescriptorLease();
+                if (!listLease)
+                {
+                    Record("queue::ExecuteCommandLists", "descriptor lease admission failed; submission rejected");
+                    return;
+                }
+                if (!admittedDescriptorLease)
+                {
+                    admittedDescriptorLease.emplace(std::move(*listLease));
+                }
+                else if (!admittedDescriptorLease->Merge(std::move(*listLease)))
+                {
+                    Record("queue::ExecuteCommandLists", "descriptor lease batch merge failed; submission rejected");
+                    return;
+                }
+            }
+
+            bool retainedSegmentsAvailable = true;
+            if (listStandIn->ListRecording != nullptr)
+            {
+                retainedSegmentsAvailable = listStandIn->ListRecording->AppendRetainedSegments(captures);
+            }
+            if (!retainedSegmentsAvailable)
+            {
+                Record("queue::ExecuteCommandLists", "closed-list capture snapshot unavailable; submission rejected");
+                return;
             }
         }
+
+        std::shared_ptr<DescriptorSubmissionLease> descriptorLeaseOwner;
+        std::vector<std::shared_ptr<void>> additionalCaptures;
+        if (admittedDescriptorLease && !admittedDescriptorLease->Empty())
+        {
+            descriptorLeaseOwner = std::make_shared<DescriptorSubmissionLease>(std::move(*admittedDescriptorLease));
+            additionalCaptures.emplace_back(descriptorLeaseOwner);
+        }
+
+        const bool hasRetainedWork = !captures.empty() || !additionalCaptures.empty();
+        std::optional<CommandRecordingRetirement::Ticket> ticket;
+        uint64_t fenceValue = 0;
+        if (hasRetainedWork)
+        {
+            if (!EnsureQueueRetirement(*self, *queue))
+            {
+                Record("queue::ExecuteCommandLists", "capture-retirement initialization failed");
+                return;
+            }
+
+            QueueRetirementState& retirement = *self->QueueRetirement;
+            RetireCompletedQueueCaptures(retirement);
+            if (retirement.NextFenceValue == UINT64_MAX)
+            {
+                Record("queue::ExecuteCommandLists", "internal retirement fence value exhausted; submission rejected");
+                return;
+            }
+
+            auto prepared = retirement.Captures.Prepare(std::move(captures), std::move(additionalCaptures));
+            if (!prepared)
+            {
+                Record("queue::ExecuteCommandLists", "capture-retirement reservation failed; submission rejected");
+                return;
+            }
+            ticket.emplace(std::move(*prepared));
+            fenceValue = retirement.NextFenceValue++;
+        }
+
+        // Revalidate the same admitted snapshot immediately before Execute. If it
+        // was invalidated during capture/retirement preparation, cancel the ticket
+        // and reject the whole batch without native execution or CPU mirror writes.
+        if (descriptorLeaseOwner && !ValidateDescriptorSubmissionLease(*descriptorLeaseOwner))
+        {
+            Record("queue::ExecuteCommandLists", "admitted descriptor snapshot changed before native execution");
+            return;
+        }
+
         queue->ExecuteCommandLists(count, desktop.data());
+        // Mark immediately: any later failure must retain captures because the
+        // native queue has no HRESULT and may already be executing this batch.
+        if (ticket)
+        {
+            ticket->MarkSubmitted();
+        }
+        self->Shown = std::move(pendingShown);
+
+        // The prepared ticket owns the retirement lock through Commit/Quarantine;
+        // do not poll this manager until the ticket has released that lock.
+        if (ticket)
+        {
+            const HRESULT markerResult = queue->Signal(self->QueueRetirement->Marker.Get(), fenceValue);
+            if (SUCCEEDED(markerResult))
+            {
+                ticket->Commit(fenceValue);
+                RetireCompletedQueueCaptures(*self->QueueRetirement);
+            }
+            else
+            {
+                // ExecuteCommandLists has no HRESULT: after it returns, a failed
+                // marker cannot prove that the GPU did not accept the batch.
+                ticket->Quarantine();
+                Record("queue::ExecuteCommandLists", "retirement signal failed; capture batch quarantined");
+            }
+        }
+
         // Values the lists write to memory the GPU can't address, written now, in list order.
         for (const void* const list : std::span(lists, count))
         {
@@ -4973,8 +7124,12 @@ D3D12_PRIMITIVE_TOPOLOGY_TYPE TopologyType(D3D12_PRIMITIVE_TOPOLOGY topology) no
             }
         }
     }
-    catch (...) // NOLINT(bugprone-empty-catch): nothing is executed if the list can't be built.
+    catch (...)
     {
+        // All allocating capture preparation precedes native execution. If an
+        // unexpected exception occurs after submission, the ticket destructor
+        // quarantines the batch instead of releasing potentially GPU-visible captures.
+        Record("queue::ExecuteCommandLists", "unexpected submission failure; pending captures were quarantined");
     }
 }
 
@@ -4990,6 +7145,11 @@ D3D12_PRIMITIVE_TOPOLOGY_TYPE TopologyType(D3D12_PRIMITIVE_TOPOLOGY topology) no
 // queue slot 16: Signal (desktop 14). Observed as (fence stand-in, value) after each frame.
 [[gsl::suppress("f.6")]] HRESULT STDMETHODCALLTYPE QueueSignal(const StandIn* self, void* fence, UINT64 value) noexcept
 {
+    if (self == nullptr)
+    {
+        return E_POINTER;
+    }
+    const std::scoped_lock submissionLock(self->QueueSubmissionMutex);
     auto* const queue = InnerAs<ID3D12CommandQueue>(self);
     if (queue == nullptr)
     {
@@ -5008,6 +7168,10 @@ D3D12_PRIMITIVE_TOPOLOGY_TYPE TopologyType(D3D12_PRIMITIVE_TOPOLOGY topology) no
         {
             desktop->SetEventOnCompletion(value, standIn->Mirror->Event);
         }
+    }
+    if (self->QueueRetirement != nullptr)
+    {
+        RetireCompletedQueueCaptures(*self->QueueRetirement);
     }
     return result;
 }
@@ -5470,6 +7634,8 @@ HRESULT STDMETHODCALLTYPE QueuePresent(StandIn* self, uint64_t first, uint64_t s
         "queue::present",
         [&]() -> Kernel::HResult
         {
+            // Presentation uses the native queue directly; serialize it with title Execute/Wait/Signal.
+            const std::scoped_lock submissionLock(self->QueueSubmissionMutex);
             NoteConsolePresent();
             Record("queue::slot032 present",
                    std::format("console present; arguments {}, {}, {}, {}, {}", Describe(first), Describe(second),
@@ -5642,6 +7808,28 @@ template <auto Create>
     return result;
 }
 } // namespace
+
+void ObserveDescriptorWriteWatch(const void* base, uint64_t size, void* const* pages, uint64_t pageCount,
+                                 uint64_t pageBytes) noexcept
+{
+    if (!DescriptorRanges::Instance().ObserveWriteWatch(base, size, pages, pageCount, pageBytes))
+    {
+        Record("XMemGetWriteWatch", "descriptor write-watch notification invalidated or poisoned a tracked heap");
+    }
+}
+
+bool ValidateDescriptorSubmissionLease(const DescriptorSubmissionLease& lease) noexcept
+{
+    for (const auto& heap : lease.Heaps())
+    {
+        if (!DescriptorRanges::Instance().PollWriteWatch(heap))
+        {
+            Record("queue::ExecuteCommandLists", "descriptor write-watch validation failed before native submission");
+            return false;
+        }
+    }
+    return lease.ValidateForSubmit();
+}
 
 uint64_t PresentedFrames() noexcept
 {
