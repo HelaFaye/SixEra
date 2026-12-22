@@ -476,6 +476,9 @@ std::optional<CommandRecordingRetirement::Ticket> CommandRecordingRetirement::Pr
 
 size_t CommandRecordingRetirement::RetireCompleted(uint64_t completedFenceValue) noexcept
 {
+    static_assert(std::is_nothrow_move_constructible_v<Entry>);
+    static_assert(std::is_nothrow_move_assignable_v<Entry>);
+
     std::vector<Entry> retired;
     try
     {
