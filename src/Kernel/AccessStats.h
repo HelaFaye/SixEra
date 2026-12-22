@@ -65,14 +65,16 @@ public:
 
     private:
         friend class AccessStats;
-        explicit OperationScope(AccessStats* owner, std::thread::id thread) noexcept
+        explicit OperationScope(AccessStats* owner, std::thread::id thread, uint64_t generation) noexcept
             : m_owner(owner)
             , m_thread(thread)
+            , m_generation(generation)
         {
         }
 
         AccessStats* m_owner = nullptr;
         std::thread::id m_thread{};
+        uint64_t m_generation = 0;
     };
 
     explicit AccessStats(bool enabled = true) noexcept
@@ -155,7 +157,8 @@ private:
     mutable std::mutex m_mutex;
     std::condition_variable m_idle;
     uint64_t m_activeOperations = 0;
-    std::map<std::thread::id, uint64_t> m_activeByThread;
+    std::unique_ptr<std::map<std::thread::id, uint64_t>> m_activeByThread;
+    std::atomic<uint64_t> m_generation{0};
     std::unique_ptr<Storage> m_storage;
     uint64_t m_fileRequests = 0;
     uint64_t m_fileBytes = 0;
