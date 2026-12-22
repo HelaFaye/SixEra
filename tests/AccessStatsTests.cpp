@@ -208,29 +208,28 @@ TEST_CASE("Disabling access statistics drains in-flight reads and their provenan
     constexpr uintptr_t kDestination = 0x700000;
 
     std::thread worker(
-          [&]
-          {
-              auto operation = stats.BeginOperation();
-              operationActive.store(static_cast<bool>(operation), std::memory_order_relaxed);
-              started.set_value();
-              releaseFuture.wait();
-              stats.RecordFileRead("synthetic/in-flight.rpf", 0x20000, 0x1000, 10, &operation);
-              stats.RegisterFileBackedMemory(std::bit_cast<const void*>(kDestination), 0x1000,
-                                             "synthetic/in-flight.rpf",
-                                             0x20000, 0x1000, true, &operation);
-              stats.RecordMemoryRead(std::bit_cast<const void*>(kDestination + 0x100), 0x200, 5, &operation);
-          });
+        [&]
+        {
+            auto operation = stats.BeginOperation();
+            operationActive.store(static_cast<bool>(operation), std::memory_order_relaxed);
+            started.set_value();
+            releaseFuture.wait();
+            stats.RecordFileRead("synthetic/in-flight.rpf", 0x20000, 0x1000, 10, &operation);
+            stats.RegisterFileBackedMemory(std::bit_cast<const void*>(kDestination), 0x1000,
+                                           "synthetic/in-flight.rpf", 0x20000, 0x1000, true, &operation);
+            stats.RecordMemoryRead(std::bit_cast<const void*>(kDestination + 0x100), 0x200, 5, &operation);
+        });
 
     started.get_future().wait();
     CHECK(operationActive.load(std::memory_order_relaxed));
 
     std::promise<void> freezeStarted;
     auto freeze = std::async(std::launch::async,
-                               [&]
-                               {
-                                   freezeStarted.set_value();
-                                   stats.SetEnabled(false);
-                               });
+                             [&]
+                             {
+                                 freezeStarted.set_value();
+                                 stats.SetEnabled(false);
+                             });
     freezeStarted.get_future().wait();
     const auto freezeDeadline = std::chrono::steady_clock::now() + std::chrono::seconds(2);
     while (stats.IsEnabled() && std::chrono::steady_clock::now() < freezeDeadline)
@@ -280,6 +279,15 @@ TEST_CASE("Finalizing on an active DirectStorage worker revokes its own scope wi
     CHECK(snapshot.DroppedEvents == 1);
     stats.RecordFileRead("synthetic/late-after-crash.rpf", 0x20000, 0x1000, 10, &operation);
     CHECK(stats.Snapshot().FileRequests == 1);
+
+    stats.SetEnabled(true);
+    stats.RecordFileRead("synthetic/stale-after-reenable.rpf", 0x30000, 0x1000, 10, &operation);
+    CHECK(stats.Snapshot().FileRequests == 1);
+
+    auto freshOperation = stats.BeginOperation();
+    REQUIRE(static_cast<bool>(freshOperation));
+    stats.RecordFileRead("synthetic/fresh-after-reenable.rpf", 0x40000, 0x1000, 10, &freshOperation);
+    CHECK(stats.Snapshot().FileRequests == 2);
 }
 
 TEST_CASE("Access reports disclose omitted rows when the display limit is reached", "[kernel][access-stats]")
