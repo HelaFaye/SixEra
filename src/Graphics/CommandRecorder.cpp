@@ -315,8 +315,8 @@ bool CommandListRecording::AppendRetainedSegments(
     }
 }
 
-CommandRecordingRetirement::CommandRecordingRetirement(std::shared_ptr<CommandRecordingBudget> budget,
-                                                       uint64_t queueId)
+CommandRecordingRetirement::CommandRecordingRetirement(
+    std::shared_ptr<CommandRecordingBudget> budget, uint64_t queueId)
     : m_queueId(queueId)
     , m_budget(std::move(budget))
 {
@@ -478,57 +478,56 @@ size_t CommandRecordingRetirement::RetireCompleted(uint64_t completedFenceValue)
     static_assert(std::is_nothrow_move_constructible_v<Entry>);
     static_assert(std::is_nothrow_move_assignable_v<Entry>);
 
-    std::vector<Entry> retired;
-    try
+    size_t retiredCount = 0;
+    for (;;)
     {
-        std::unique_lock lock(m_mutex);
-        if (completedFenceValue == std::numeric_limits<uint64_t>::max())
+        Entry retiredEntry;
+        bool found = false;
+        try
         {
-            m_deviceRemoved = true;
-            for (Entry& entry : m_entries)
+            std::unique_lock lock(m_mutex);
+            if (completedFenceValue == std::numeric_limits<uint64_t>::max())
             {
-                entry.Quarantined = true;
-                entry.CompletionCallback = nullptr;
-                entry.CompletionContext = nullptr;
-            }
-            return 0;
-        }
-
-        m_completedFenceValue = std::max(m_completedFenceValue, completedFenceValue);
-        retired.reserve(m_entries.size());
-        auto destination = m_entries.begin();
-        for (auto current = m_entries.begin(); current != m_entries.end(); ++current)
-        {
-            if (!current->Quarantined && current->FenceValue != 0 && current->FenceValue <= m_completedFenceValue)
-            {
-                retired.push_back(std::move(*current));
-                continue;
+                m_deviceRemoved = true;
+                for (Entry& entry : m_entries)
+                {
+                    entry.Quarantined = true;
+                    entry.CompletionCallback = nullptr;
+                    entry.CompletionContext = nullptr;
+                }
+                return retiredCount;
             }
 
-            if (destination != current)
+            m_completedFenceValue = std::max(m_completedFenceValue, completedFenceValue);
+            const auto completed = std::find_if(m_entries.begin(), m_entries.end(), [this](const Entry& entry) noexcept
             {
-                *destination = std::move(*current);
+                return !entry.Quarantined && entry.FenceValue != 0 &&
+                       entry.FenceValue <= m_completedFenceValue;
+            });
+            if (completed != m_entries.end())
+            {
+                retiredEntry = std::move(*completed);
+                m_entries.erase(completed);
+                found = true;
             }
-            ++destination;
         }
-        m_entries.erase(destination, m_entries.end());
-    }
-    catch (...)
-    {
-        // Failure to build the retirement batch must retain every owner.
-        return 0;
-    }
-
-    const size_t retiredCount = retired.size();
-    for (Entry& entry : retired)
-    {
-        if (entry.CompletionCallback != nullptr)
+        catch (...)
         {
-            entry.CompletionCallback(entry.CompletionContext, entry.CompletionToken);
+            // Failure to acquire the lock must retain every remaining owner.
+            return retiredCount;
         }
+
+        if (!found)
+        {
+            return retiredCount;
+        }
+        if (retiredEntry.CompletionCallback != nullptr)
+        {
+            retiredEntry.CompletionCallback(retiredEntry.CompletionContext, retiredEntry.CompletionToken);
+        }
+        // The entry and its budget reservation are destroyed outside m_mutex.
+        ++retiredCount;
     }
-    // Captures and their budget reservations are destroyed here, outside m_mutex.
-    return retiredCount;
 }
 
 bool CommandRecordingRetirement::IsComplete(QueueCompletionToken token) const noexcept
