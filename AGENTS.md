@@ -33,6 +33,7 @@ These rules apply throughout SixEra. Follow inherited OpenEra CONTRIBUTING.md, R
 ## CI and documentation
 - Reuse inherited OpenEra workflows. Run format, MSVC + C++ Core Check build/CTest, Clang-CL build/CTest, clang-tidy, and compatibility-doc checks as applicable.
 - Verify the exact head and inspect failed job logs; queued or skipped jobs are not passes.
+- Use CI for lightweight tasks and tests (format, builds, CTest, clang-tidy, doc checks), and for custom batched runs after a repack. Run heavy work locally: long builds, GPU suites, benchmarks and title runs.
 - Keep the SixEra plan, progress, porting decisions, asset policy, and handoff current. Review final diff and tracked files for provenance and policy violations.
 
 ## Tool economy and cost control
