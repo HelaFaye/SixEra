@@ -69,9 +69,9 @@ DescriptorSubmissionLease::~DescriptorSubmissionLease() noexcept
 std::optional<size_t> DescriptorSubmissionLease::RetainedStorageBytes() const noexcept
 {
     size_t total = sizeof(*this);
-    if (!AddStorageBytes(total, m_heaps.capacity(), sizeof(m_heaps.front())) ||
-        !AddStorageBytes(total, m_slots.capacity(), sizeof(m_slots.front())) ||
-        !AddStorageBytes(total, m_pins.capacity(), sizeof(m_pins.front())))
+    if (!AddStorageBytes(total, m_heaps.capacity(), sizeof(std::shared_ptr<DescriptorHeapTracker>)) ||
+        !AddStorageBytes(total, m_slots.capacity(), sizeof(DescriptorSlotSnapshot)) ||
+        !AddStorageBytes(total, m_pins.capacity(), sizeof(SlotPin)))
     {
         return std::nullopt;
     }
