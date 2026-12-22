@@ -7133,6 +7133,8 @@ bool EnsureQueueRetirement(StandIn& self, ID3D12CommandQueue& queue,
 
             // Include descriptor-lease vectors and the queue's additional pointer arrays.
             // Command-recorder internals are already charged as they are recorded.
+            // Two shared allocations (lease owner and budget reservation) need control-block headroom;
+            // payloads and externally owned resource control blocks remain outside this estimate.
             if (additionalCaptures.capacity() < additionalCaptures.size() + 1)
             {
                 additionalCaptures.reserve(additionalCaptures.size() + 1);
@@ -7149,7 +7151,7 @@ bool EnsureQueueRetirement(StandIn& self, ID3D12CommandQueue& queue,
             }
             if (!AddRetainedBytes(retainedBytes, captures.capacity(), sizeof(std::shared_ptr<CommandRecorder>)) ||
                 !AddRetainedBytes(retainedBytes, additionalCaptures.capacity(), sizeof(std::shared_ptr<void>)) ||
-                !AddRetainedBytes(retainedBytes, 1, sizeof(CommandRecordingBudgetReservation) + (sizeof(void*) * 2)))
+                !AddRetainedBytes(retainedBytes, 1, sizeof(CommandRecordingBudgetReservation) + (sizeof(void*) * 4)))
             {
                 Record("queue::ExecuteCommandLists", "retained batch storage accounting overflowed");
                 return;
