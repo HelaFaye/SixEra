@@ -13,7 +13,7 @@ on:
       - tests/DescriptorHeapTrackerTests.cpp
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   format-preview:
@@ -50,6 +50,36 @@ jobs:
             cp "$file" "$RUNNER_TEMP/formatted/$file"
           done
           git diff --check -- "${files[@]}"
+      - name: Publish formatted sources on an isolated branch based on PR #20's current head
+        env:
+          TARGET_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          files=(
+            src/Graphics/CommandRecorder.cpp
+            src/Graphics/CommandRecorder.h
+            src/Graphics/ConsoleDevice.cpp
+            src/Graphics/DescriptorHeapTracker.cpp
+            src/Graphics/DescriptorHeapTracker.h
+            tests/CommandRecorderTests.cpp
+            tests/DescriptorHeapTrackerTests.cpp
+          )
+          git fetch origin "$TARGET_BASE_SHA"
+          git checkout -b ci/formatted-queue-capture-budget-20261222 FETCH_HEAD
+          for file in "${files[@]}"; do
+            cp "$RUNNER_TEMP/formatted/$file" "$file"
+          done
+          git add "${files[@]}"
+          if git diff --cached --quiet; then
+            echo "No formatting changes were needed."
+          else
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git commit -m "style: format queue capture budget code"
+            git push origin HEAD:refs/heads/ci/formatted-queue-capture-budget-20261222
+          fi
+
       - name: Retain formatter output for the original PR branch
         uses: actions/upload-artifact@v4
         with:
