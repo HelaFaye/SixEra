@@ -1,77 +1,92 @@
 # SixEra porting progress
 
-Last updated: 2026-12-22 (combined descriptor/queue-retirement candidate)
+Last updated: 2026-12-22 (PR #11 integrated; streamed-texture lifetime RFC started)
 
 ## Mission and architecture
 
 SixEra is the GTA VI-focused VIctory implementation on the OpenEra C++20 / Windows x64 / D3D12 foundation. The intended product is one native C++ runtime; the pinned Rust source remains an immutable reference and provenance source during ports.
 
-OpenEra remains a separate general GameCore project governed by its original `CONTRIBUTING.md`. SixEra-specific VIctory/title work is not automatically eligible for OpenEra.
+OpenEra remains a separate general GameCore project governed by its original CONTRIBUTING.md. SixEra-specific VIctory/title work is not automatically eligible for OpenEra.
 
 ## Source and repository state
 
-- OpenEra source baseline imported at `99f2075ceb2d66d86c1924bacd3a960df9c348de`, with second parent `4512c123b1c4330e91daa361ebd2cc5c04b63573`.
-- VIctory reference remains pinned at `8f27949d74de1da2caf8aa597fdcd328b85ea906` in private submodule `vendor/VIctory`; do not move the pin as part of this integration.
-- The pinned VIctory root `AGENTS.md`, README, architecture, findings, replay and asset-policy documents were previously read at that immutable pin. No nested `AGENTS.md` was found in its tree.
+- OpenEra source baseline imported at 99f2075ceb2d66d86c1924bacd3a960df9c348de, with second parent 4512c123b1c4330e91daa361ebd2cc5c04b63573.
+- VIctory reference remains pinned at 8f27949d74de1da2caf8aa597fdcd328b85ea906 in private submodule vendor/VIctory; do not move the pin as part of this integration.
+- The pinned VIctory root AGENTS.md, README, architecture, findings, replay and asset-policy documents were previously read at that immutable pin. No nested AGENTS.md was found in its tree.
 - Preserve file-level authorship, source paths, commit provenance, licences and notices for every source-derived change. The expressly unlicensed BCPack table remains excluded.
 - Keep all title assets, binaries, captures, shader dumps and runtime data outside Git and CI.
 
-## Current exact-head pull requests
+## Current PR and integration state
 
-| PR | Branch / exact head | Scope | Exact-head CI and status |
-|---|---|---|---|
-| [#11](https://github.com/HelaFaye/SixEra/pull/11) | `integration/descriptor-queue-batch-20261221` / `2401bdc2cbac63e07864466d71ec66a9fb55dbca` | Combined descriptor submission leases, command recording and queue/fence retirement | [Run #50881007266](https://github.com/HelaFaye/SixEra/actions/runs/50881007266): all four jobs passed. Draft/open before integration. |
-| [#12](https://github.com/HelaFaye/SixEra/pull/12) | `feat/presentx-plane-lifetime-20261221` / `3ae3aca029c393c59d7392efae1939abb160bdc2` | PresentX plane ABI and per-presentation source-resource retirement | [Run #50890157582](https://github.com/HelaFaye/SixEra/actions/runs/50890157582): all four jobs passed. Keep draft pending independent source-policy review and Windows runtime evidence. |
+| PR / branch | Exact state | Scope and validation |
+|---|---|---|
+| [SixEra PR #11](https://github.com/HelaFaye/SixEra/pull/11) | Merged 2026-12-22; merge commit cd40c225a92d5fb6452798c247dd631b4156804f | Integrates descriptor submission leases and queue/fence retirement. Exact-head run [#51038716094](https://github.com/HelaFaye/SixEra/actions/runs/51038716094) passed MSVC/Core Check, Clang-CL, clang-format/clang-tidy and compatibility docs. |
+| [SixEra PR #12](https://github.com/HelaFaye/SixEra/pull/12) | Open, draft; base integration/victory-full-port-20261219; head 3ae3aca029c393c59d7392efae1939abb160bdc2 | PresentX typed ABI/source-resource retirement follow-up. Exact-head run [#50890157582](https://github.com/HelaFaye/SixEra/actions/runs/50890157582) passed all four host jobs, but merge is blocked by source-policy evidence: its original bundle cites a Microsoft GDK sample and a reverse-engineering parity harness. Those are not admissible under SixEra's current policy. |
+| [OpenEra PR #30](https://github.com/HelaFaye/OpenEra/pull/30) | Open, draft; branch feat/frame-time-quantiles-pengvin-20261222; latest head 56f4cd2d7b4d2bf940f616a0e2bb5ba9a06eba82 | Generic P50/P95/P99/max frame-time reporting. No PengVIn code copied. The latest run 51039611776 had format/tidy and compatibility docs passing; MSVC/Core Check and Clang-CL were still running at this checkpoint. SixEra must consume it only through a later OpenEra-base sync after it is merged and independently verified. |
+| [Design RFC branch](https://github.com/HelaFaye/SixEra/tree/design/streamed-texture-lifetime-20261222) | Design-only; no runtime implementation | docs/STREAMED-TEXTURE-LIFETIME-DESIGN.md maps PengVIn's texture lifetime concepts onto existing SixEra D3D12 components. |
 
-The older descriptor dirty-set, record-table, command-recorder and queue-retirement PRs are the reviewed source components of PR #11. PR #11 is the current combined integration candidate; it supersedes earlier progress entries that describe the queue path as not yet retaining descriptor leases.
+## Merged descriptor/queue foundation
 
-## Combined descriptor/queue implementation
-
-The current PR #11 candidate:
+PR #11 is integrated into integration/victory-full-port-20261219. Its current queue path:
 
 - Acquires one descriptor submission lease per submitted stand-in list synchronously at queue admission, merges all list leases all-or-none, and rejects the full batch if preparation/merge fails.
 - Retains the merged move-only descriptor lease together with command-recorder captures in the queue-local retirement owner.
-- Revalidates the same admitted lease immediately before native `ExecuteCommandLists`; it does not acquire a newer replacement snapshot at pre-submit.
+- Revalidates the same admitted lease immediately before native ExecuteCommandLists; it does not acquire a newer replacement snapshot at pre-submit.
 - Skips native execution and post-execute CPU-write mirror work when lease preparation or validation fails.
 - Commits retained captures to a successful same-queue fence ticket; uncertain signaling or teardown quarantines captures rather than releasing potentially in-flight resources.
-- Serializes the internal `QueuePresent` Execute/Present/Signal sequence with title queue Execute/Wait/Signal.
+- Serializes the internal QueuePresent Execute/Present/Signal sequence with title queue Execute/Wait/Signal.
 
 Exact-head host CI passed MSVC + C++ Core Check, Clang-CL, clang-format/clang-tidy and compatibility documentation. This is synthetic/host validation, not Windows D3D12 device qualification.
 
-## Remaining runtime gates and non-claims
+## Remaining queue/descriptor stabilization gates
 
-- The bounded `SubmissionScheduler` is still a separately tested primitive and is not wired into this synchronous native queue adapter; do not claim parallel queue preparation.
-- Account for retained descriptor snapshots and their resource references against an explicit bounded-memory budget.
-- The tracker does not populate arbitrary opaque desktop descriptor bytes for raw title writes; write-watch is page-granular detection/invalidation, not CPU write protection or an atomic barrier.
-- Root-signature `DATA_*` resource-data lifetime/volatility promises remain incomplete.
+PR #11 integrates the ownership path, but this is not complete descriptor parity and not yet the prerequisite-complete base for texture streaming:
+
+- The 64 MiB CommandRecordingBudget currently charges command-recorder captures, but not DescriptorSubmissionLease storage (heap, slot, pin and per-slot resource-reference vectors).
+- CommandRecordingRetirement reserves an entry before Execute, but has no byte or in-flight count cap for retained entry metadata.
+- RetireCompletedQueueCaptures retires entries internally but does not expose an individual per-ticket completion token to a higher-level texture manager.
+- The bounded SubmissionScheduler is still a separate tested primitive and is not wired into the synchronous native queue adapter.
+- The tracker does not populate arbitrary opaque desktop descriptor bytes for raw title writes; write-watch is page-granular invalidation, not CPU write protection or an atomic barrier.
+- Root-signature DATA_* resource-data lifetime/volatility promises remain incomplete.
 - Direct heap indexing and unsupported/unparsed descriptor semantics remain fail-closed.
-- Real Windows D3D12 tests are still needed for `MEM_WRITE_WATCH`, raw-write races, actual queue/fence completion, signal failure, device removal and teardown.
+- Real Windows D3D12 tests are still needed for MEM_WRITE_WATCH, raw-write races, actual queue/fence completion, signal failure, device removal and teardown.
 - No live GTA VI title, real GPU, Orange Pi/MI50, renderer correctness or performance result is claimed.
+
+The first two bullets require explicit accounting/back-pressure before the streamed-texture runtime implementation. The third requires a reviewed queue completion-token/notification contract before a texture version can transition from Submitted to Completed or be published.
 
 ## OpenEra boundary
 
-OpenEra [PR #30](https://github.com/HelaFaye/OpenEra/pull/30) remains a separate, generic frame-time reporting improvement. SixEra must not duplicate its implementation. Only consume it through a later ordinary OpenEra-base sync after it is merged and independently verified under OpenEra's original `CONTRIBUTING.md`. No SixEra backport is included in PR #11.
+OpenEra PR #30 is a generic performance-overlay improvement. SixEra must not duplicate its implementation. Consume it only through a later ordinary OpenEra-base sync after merge and independent verification under OpenEra's original CONTRIBUTING.md. No SixEra backport is included in PR #11 or this RFC.
 
-## Next PengVIn-informed SixEra milestone — gated streamed-texture lifetime work
+## PengVIn-informed streamed-texture lifetime work
 
-The user-selected next substantial PengVIn-informed effort is a SixEra-native streamed-texture lifetime/residency state machine, but implementation remains gated on integrating and stabilizing PR #11's descriptor/queue ownership path. Do not begin a competing resource-lifetime mechanism while this integration is unresolved.
+The selected next substantial PengVIn-informed effort is a SixEra-native streamed-texture lifetime/residency state machine. The design-only RFC is on branch design/streamed-texture-lifetime-20261222 at the immutable PengVIn research snapshot HelaFaye/PengVin commit 2aba0df3a036603e61fdfbdd8408781f5c2bd4c9 (GPL-3.0-or-later).
 
-Reference snapshot: `HelaFaye/PengVin` commit `2aba0df3a036603e61fdfbdd8408781f5c2bd4c9` (GPL-3.0-or-later). Relevant research-only paths include:
+Research-only paths include:
+- crates/pengvin-gpu/src/d3d12x/streamed_textures.rs and its buffers.rs, handles.rs, kept.rs and spare.rs modules;
+- crates/pengvin-gpu/src/d3d12x/host_textures/staging.rs and send.rs;
+- crates/pengvin-gpu/src/d3d12x/streamed.rs;
+- crates/pengvin-vk/src/residency.rs.
 
-- `crates/pengvin-gpu/src/d3d12x/streamed_textures.rs` and its `buffers.rs`, `handles.rs`, `kept.rs`, and `spare.rs` modules;
-- `crates/pengvin-gpu/src/d3d12x/streamed.rs`;
-- `crates/pengvin-vk/src/residency.rs`.
+The RFC proposes generation-safe handles, ordered changes, exact byte coverage, immutable resource versions, upload/copy fence completion, tracked descriptor publication, cancellation/quarantine and measured memory budgets. It is design material only; no texture runtime code is committed. It explicitly avoids importing the Vulkan backend, AMD GTT policies or fixed donor thresholds.
 
-Use these as design references, not as a drop-in implementation. SixEra must independently define/test its own C++ ownership, fence and API contracts, retain file-level provenance for any later source reuse, and measure all memory thresholds on the actual target rather than importing RDNA4 assumptions.
+### Required order
 
-The future state machine must at minimum distinguish read/fill completion, upload/copy submission, GPU completion, publishable/resident content, cancellation/failure, retirement, and safe reuse. It must prevent partial mip/slice uploads from being published; track generation-safe handles and per-range byte coverage; retain staging buffers/resources until every relevant completion point passes; quarantine uncertain post-submit failures; and evict/reuse only after descriptor/queue references are retired. Separate device-resident memory from host-retained/spilled copies, use measured budgets, and expose counters for pending, resident, retained, evicted, failed and reused content.
+1. Close the queue/descriptor retained-byte and ticket-count budget gap; add overflow/failure/retirement tests.
+2. Design and implement an individual queue completion token/notification that is processed outside retirement locks.
+3. Review the streamed-texture RFC and enumerate the supported TextureLayout × D3D12 footprint intersection.
+4. Implement the pure generation/coverage state model, then staging, D3D12 upload and fence completion, and finally descriptor publication/retirement.
+5. Only after correctness is proven, add cache sharing, LRU, block pooling or asynchronous scheduling based on measurements.
 
-## Immediate sequence
+PR #12 remains a separate source-policy blocker and is not a prerequisite for the first texture state-model phase. Do not merge it or use its typed PresentX ABI as a dependency until the ABI provenance is independently admissible.
 
-1. Integrate PR #11 into the SixEra integration line after exact-head CI and review.
-2. Keep PR #12 separate until PresentX provenance is independently policy-cleared; its green host CI does not resolve that question.
-3. Reconcile the remaining descriptor/runtime caveats above and update the handoff.
-4. Only then begin the streamed-texture lifetime state machine on the stabilized integration base.
+## Immediate state
+
+- PR #11 is merged into the integration branch.
+- PR #12 remains draft; its CI pass does not clear the cited GDK/RE sources.
+- OpenEra PR #30 is still draft while exact-head compiler CI finishes.
+- Streamed-texture work is at RFC/design stage only.
+- Next implementation gate is bounded queue/descriptor retention and explicit queue completion notification, not a texture upload implementation.
 
 ## Historical checkpoints
 
