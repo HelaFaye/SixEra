@@ -315,8 +315,8 @@ bool CommandListRecording::AppendRetainedSegments(
     }
 }
 
-CommandRecordingRetirement::CommandRecordingRetirement(
-    std::shared_ptr<CommandRecordingBudget> budget, uint64_t queueId)
+CommandRecordingRetirement::CommandRecordingRetirement(std::shared_ptr<CommandRecordingBudget> budget,
+                                                       uint64_t queueId)
     : m_queueId(queueId)
     , m_budget(std::move(budget))
 {
@@ -499,11 +499,12 @@ size_t CommandRecordingRetirement::RetireCompleted(uint64_t completedFenceValue)
             }
 
             m_completedFenceValue = std::max(m_completedFenceValue, completedFenceValue);
-            const auto completed = std::find_if(m_entries.begin(), m_entries.end(), [this](const Entry& entry) noexcept
+            const auto isCompleted = [this](const Entry& entry) noexcept
             {
                 return !entry.Quarantined && entry.FenceValue != 0 &&
                        entry.FenceValue <= m_completedFenceValue;
-            });
+            };
+            const auto completed = std::find_if(m_entries.begin(), m_entries.end(), isCompleted);
             if (completed != m_entries.end())
             {
                 retiredEntry = std::move(*completed);
