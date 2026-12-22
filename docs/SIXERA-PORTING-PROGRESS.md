@@ -435,3 +435,7 @@ PR #11's integration branch now has an implementation commit that transfers actu
 The internal `QueuePresent` direct-native path now shares the per-queue submission mutex with Execute/Wait/Signal. New synthetic tests use real `DescriptorHeapTracker` leases to cover independent queue fence retirement, pre-submit invalidation cancellation, second-list admission failure, ordinary cancellation and uncertainty quarantine.
 
 The latest source head is being validated by exact-head PR #11 CI. This is still host/synthetic evidence only. Scheduler wiring, full queue-wide ordering beyond the serialized wrappers, root-signature DATA_* semantics, opaque native descriptor-byte mirror population, write-watch race limitations and Windows runtime qualification remain separate gates.
+
+## Shader translator fix — 2026-12-22 (v_mov_b32)
+
+- `fix/rdna2-vmov-abs-neg-bits-20261222` (draft, based on PR #1's head `cd40c22`): VOP3 `v_mov_b32` now applies `abs`/`neg` to the sign bit; they were dropped. Port record in `docs/PORTING-DECISIONS.md`; the same change is OpenEra PR #31. The hardware behaviour is unverified on RDNA. Windows build, WARP test and CI not run.

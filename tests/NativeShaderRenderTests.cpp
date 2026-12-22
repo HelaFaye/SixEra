@@ -367,6 +367,24 @@ TEST_CASE("Vector ALU instructions run", "[graphics][shaders][rdna2]")
     CheckEveryPixel(Render(PixelShader(body)), {0.25f, 171.0f, 8.5f, 5.5f});
 }
 
+TEST_CASE("v_mov_b32 applies abs and neg to the sign bit alone", "[graphics][shaders][rdna2]")
+{
+    // VOP3 v_mov_b32 with abs/neg changes only bit 31, so a denormal keeps its other bits. The results are
+    // read as integers: bit 31, then the low byte.
+    Program body;
+    body.Vop3("v_mov_b32", 6, Int(1), 0, 0, {.Abs = 1, .Neg = 1}) // -|0x00000001| = 0x80000001
+        .Vop2("v_lshrrev_b32", 7, Int(31), V(6))
+        .Vop1("v_cvt_f32_u32", 2, V(7))    // 1: the sign is set
+        .Vop1("v_cvt_f32_ubyte0", 3, V(6)) // 1: the denormal's bits are kept
+        .Vop1("v_mov_b32", 8, kLiteral)
+        .Raw({0x8000'0001})
+        .Vop3("v_mov_b32", 9, V(8), 0, 0, {.Abs = 1}) // |0x80000001| = 0x00000001
+        .Vop2("v_lshrrev_b32", 7, Int(31), V(9))
+        .Vop1("v_cvt_f32_u32", 4, V(7))     // 0: the sign is cleared
+        .Vop1("v_cvt_f32_ubyte0", 5, V(9)); // 1
+    CheckEveryPixel(Render(PixelShader(body)), {1.0f, 1.0f, 0.0f, 1.0f});
+}
+
 TEST_CASE("Packed and mixed-precision instructions run", "[graphics][shaders][rdna2]")
 {
     Program body;
