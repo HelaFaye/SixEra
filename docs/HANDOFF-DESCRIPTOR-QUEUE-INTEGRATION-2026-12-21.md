@@ -1,56 +1,75 @@
 # Descriptor and queue integration handoff
 
-Date: 2026-12-21
+Last updated: 2026-12-22
+Integration candidate: [PR #11](https://github.com/HelaFaye/SixEra/pull/11)
 Branch: `integration/descriptor-queue-batch-20261221`
-Base integration tip: `18526081d4600b3cce4c10b0a47a6e5fccb02d6a`
+Exact head before this handoff update: `2401bdc2cbac63e07864466d71ec66a9fb55dbca`
 
-## Source inputs and CI state
+## Current implementation and validation
 
-- Engineer 1 descriptor PR #5: `6c57ef6099a156b5f1913c80af0e006e6fc0c021`; exact-head CI [#50877718353](https://github.com/HelaFaye/SixEra/actions/runs/50877718353) pending.
-- Engineer 2 queue-retirement PR #10: `936065703ddaec6b3edacb6bd1e7ea101e48efd1`; exact-head CI [#50853220862](https://github.com/HelaFaye/SixEra/actions/runs/50853220862) passed 4/4.
-- Belobug source-only CI: [#50851850800](https://github.com/HelaFaye/vicerpf/actions/runs/50851850800) passed on private source SHA `48bac6e6623726f166e65289749262c20de6e720`. Bundle-specific smoke was intentionally skipped.
+PR #11 combines the descriptor-runtime and queue-retirement workstreams on the SixEra integration line. The exact-head CI run [#50881007266](https://github.com/HelaFaye/SixEra/actions/runs/50881007266) passed all four required jobs on `2401bdc2cbac63e07864466d71ec66a9fb55dbca`:
 
-## Merge method and result
+- MSVC + C++ Core Check build and tests;
+- Clang-CL build and tests;
+- clang-format and clang-tidy;
+- compatibility documentation.
 
-The descriptor and queue branches share source ancestor `31f2e3d2ff592c2aa7f908fce230319b1fdadfe1`. The `ConsoleDevice.cpp` versions were merged three-way against that exact ancestor: descriptor contributed 71 hunks and queue contributed 84; the line-level merge detected zero overlapping hunks. The result retains both sides' edits. CMake registration was combined so the graphics library includes descriptor tracker, command recorder and submission scheduler sources, and the test executable includes all three corresponding test suites.
+The combined queue path synchronously prepares a descriptor lease for every submitted stand-in list, merges them all-or-none, and rejects a batch before native execution if any lease cannot be prepared. The merged move-only lease and command-recorder captures share the same queue-local retirement ticket. The exact admitted lease is revalidated immediately before native Execute. Successful same-queue completion signaling commits the captures for fence retirement; failed/uncertain signaling and teardown quarantine them.
 
-The tree is based on integration tip `18526081d4600b3cce4c10b0a47a6e5fccb02d6a`, preserving the integration-line documentation and history. The commit is intended to have the integration tip as first parent and the two engineering heads as additional parents. The original PR branches are not changed.
+The queue's internal Present path serializes its direct Execute/Present/Signal sequence with title Execute/Wait/Signal on the same queue. The bounded `SubmissionScheduler` is not wired into this synchronous adapter; do not claim asynchronous preparation or parallel submission.
 
-## Descriptor lease API now available
+## Source inputs
 
-The descriptor branch exposes:
-- `DescriptorSubmissionLease::ValidateForSubmit()`, checking retained heap state, admitted slot generation, validity and active-pin accounting under canonical shared-lock order.
-- `DescriptorSubmissionLease::Heaps()`, exposing the tracked heaps retained by that exact lease.
-- `ValidateDescriptorSubmissionLease(const DescriptorSubmissionLease&)`, which polls write-watch across the lease's heaps and validates the same lease, without reacquiring a new snapshot.
+- Descriptor-runtime source component: [PR #5](https://github.com/HelaFaye/SixEra/pull/5), branch `feat/descriptor-mirror-runtime-20261219`, exact head at integration time `bc09bca77583ccc173b1b1d23dbddab2538ff29b`.
+- Queue-retirement source component: [PR #10](https://github.com/HelaFaye/SixEra/pull/10), branch `feat/queue-fence-retirement-stage3-20261220`, exact head `936065703ddaec6b3edacb6bd1e7ea101e48efd1`.
+- Combined integration: [PR #11](https://github.com/HelaFaye/SixEra/pull/11), head `2401bdc2cbac63e07864466d71ec66a9fb55dbca`.
+- Stacked PresentX follow-up: [PR #12](https://github.com/HelaFaye/SixEra/pull/12), head `3ae3aca029c393c59d7392efae1939abb160bdc2`; separate and not included in PR #11.
 
-The lease's pin retains generation alongside heap and slot. Merge sorts/deduplicates heap owners while preserving per-acquisition pin multiplicity. Tests cover validation success, pinned invalidation, heap close, multi-heap validation and merged pins.
+The private VIctory submodule remains pinned at `8f27949d74de1da2caf8aa597fdcd328b85ea906`. Do not update that pin as part of this work.
 
-## Remaining blocking engineering work
+## Required ownership sequence
 
-The queue-retirement code currently retains only `CommandRecorder` segments. It does not yet consume the real `DescriptorSubmissionLease`. The next implementation must:
+1. At synchronous queue admission, prepare one lease from each submitted list's bound descriptor tables and merge those leases as one batch. Do not wait until asynchronous `BeforeSubmit` to acquire the first lease.
+2. Retain the exact admitted lease with every recorder/resource capture through the queue-local retirement ticket. Reserve storage before native execution.
+3. Revalidate that same lease immediately before native `ExecuteCommandLists`; never substitute a newer snapshot.
+4. If admission, merge or validation fails, reject the complete native batch and skip the post-execute CPU-write mirror loop.
+5. After execution, associate the batch owner with a successful completion signal from that same queue. Retire only when its completion point is observed.
+6. Keep independent references for every queue that may access the descriptor/resource version.
+7. Quarantine after a signal failure, device removal or uncertain teardown whenever execution may have reached the GPU.
 
-1. Acquire every per-list descriptor lease synchronously at queue admission, before returning to the title and before asynchronous preparation.
-2. Reject the whole submission if any list's lease cannot be acquired or the leases cannot be merged; no partial command-list execution.
-3. Move the admitted leases and recorder captures into one move-only batch owner with strong allocation-failure semantics.
-4. At the ordered pre-submit seam, call `ValidateDescriptorSubmissionLease()` on the exact admitted lease. If it fails, cancel before native Execute; do not reacquire a replacement snapshot.
-5. Reserve queue-local retirement capacity before Execute. Mark the batch possibly submitted immediately after ExecuteCommandLists.
-6. Transfer the whole owner to the same queue's fence ticket. Retire only after that queue's completion point; retain independent references for every queue that references the same descriptor/resource version.
-7. Quarantine the whole owner after failed marker signaling, device removal, or uncertain teardown.
-8. Add integration tests: second-list acquisition failure, invalidation during delayed preparation, two-queue independent retirement of actual descriptor leases, post-execute signal failure, device removal and queue teardown.
+## Remaining descriptor and queue limitations
 
-## Limitations and boundaries
+- Descriptor snapshot/resource retention still needs an explicit bounded retained-memory budget.
+- The tracker does not materialize/populate arbitrary opaque desktop descriptor bytes for raw title CPU writes.
+- Windows write-watch is page-granular invalidation, not write protection; it cannot make the final pre-submit poll atomic against a racing raw CPU write.
+- Root-signature `DATA_VOLATILE`, `DATA_STATIC_WHILE_SET_AT_EXECUTE` and `DATA_STATIC` resource-data promises remain open.
+- Direct heap indexing and unsupported/unparsed root-signature semantics remain fail-closed.
+- The `SubmissionScheduler` remains a separate tested primitive rather than being wired into this native adapter.
+- Add Windows D3D12 integration tests for real write-watch allocations, raw-write races, queue/fence completion, multi-queue use, failed signals, device removal and teardown.
 
-Write-watch is page-granular detection/invalidation, not CPU write protection; an unsynchronized raw CPU write may race after a poll. Native descriptor-byte mirror population and root-signature `DATA_*` semantic enforcement remain incomplete. Scheduler wiring and total Execute/Wait/Signal/Present sequencing remain separate queue integration work.
+The PR #11 CI pass is host compiler/synthetic-test evidence only. No Windows D3D12 runtime, real GPU, GTA VI title, MI50, Orange Pi or performance qualification is claimed.
 
-No Windows D3D12 runtime, real GPU, live GTA VI title, Orange Pi/MI50 qualification or performance result is claimed. No OpenEra backport is implied; OpenEra contributions remain subject to its original `CONTRIBUTING.md`.
+## PresentX follow-up and provenance gate
 
+PR #12 separately updates the PresentX slot ABI and retains the selected source resource until its own queue/fence completion. Its exact-head CI [#50890157582](https://github.com/HelaFaye/SixEra/actions/runs/50890157582) passed all four host gates.
 
-## Queue lease-retirement implementation — 2026-12-21
+Do not merge PR #12 yet. Its current evidence file cites a Microsoft Xbox GDK sample and the Wine Scarlett reverse-engineering parity harness. SixEra inherits the prohibition on GDK samples and on using another reverse-engineering project's undocumented ABI/layout as implementation evidence. The PR needs an explicit source-policy review and an independently admissible provenance basis before merge. The Ebiten Apache-2.0 binding is a possible compatible open-source reference, but its origin and admissibility must be documented without relying on the excluded sample or RE harness. Green synthetic CI does not settle the ABI provenance issue. Windows D3D12 runtime and title verification also remain absent.
 
-The integration candidate now carries the actual move-only descriptor lease through queue retirement. The queue wrapper synchronously prepares per-list leases before returning to the title, merges them all-or-none, wraps the merged lease in a shared lifetime owner, and transfers that owner into the same queue-local retirement ticket as command-recorder segments. The ticket moves both owner collections into its retained entry only after `MarkSubmitted()`; cancellation before native execution drops the temporary owners, while uncertain post-execute teardown or failed signal quarantines both.
+## Next milestone: streamed-texture lifetime state machine
 
-The same admitted lease is revalidated immediately before native `ExecuteCommandLists` using `ValidateDescriptorSubmissionLease()`. A failed validation returns before native execution and before the post-execute CPU-write mirror loop. Synthetic tests now cover real tracker leases retained on independent queue fences, pre-submit invalidation cancellation, failed second-list admission releasing the first lease, pre-submit ticket cancellation, and quarantine after uncertain submission.
+The next substantial PengVIn-informed SixEra task is gated on merging and stabilizing PR #11, not on PR #12. The reference snapshot is `HelaFaye/PengVin` commit `2aba0df3a036603e61fdfbdd8408781f5c2bd4c9`. Read as design reference:
 
-The internal `QueuePresent` path also invokes native queue operations directly. It now takes the queue's submission mutex for its complete internal Execute/Present/Signal sequence, serializing it with title Execute/Wait/Signal calls. The bounded `SubmissionScheduler` remains a separately tested primitive and is not wired into this synchronous queue adapter.
+- `crates/pengvin-gpu/src/d3d12x/streamed_textures.rs`;
+- `crates/pengvin-gpu/src/d3d12x/streamed_textures/{buffers,handles,kept,spare}.rs`;
+- `crates/pengvin-gpu/src/d3d12x/streamed.rs`;
+- `crates/pengvin-vk/src/residency.rs`.
 
-Exact-head combined CI on the current candidate is pending; use the latest PR #11 Actions run for the authoritative result. No Windows D3D12 runtime or live-title result is claimed.
+Do not transplant the Rust workspace or import RDNA4/AVX2 thresholds. The SixEra implementation must compose with the queue/descriptor lease and queue-fence contracts above. Its acceptance tests should cover generation-safe handle reuse; partial read/upload coverage; upload/copy completion versus publication; cancellation and failed transfers; descriptor/resource references held across all relevant fences; multi-queue retention; quarantine after uncertain submission; independent host-retained and device-resident accounting; budget-driven eviction; and safe reuse only after retirement. No texture-state implementation has started in this PR.
+
+## Integration and merge order
+
+1. Finish review of PR #11's exact-head code/documentation, then merge it into `integration/victory-full-port-20261219` with its merge commit/history preserved.
+2. Retarget PR #12 independently after PR #11 lands; keep it draft until the PresentX provenance gate is resolved.
+3. Reconcile the queue/descriptor limitations above on the integration base.
+4. Begin the streamed-texture state machine only after that integration base is stable and the remaining ownership assumptions are documented.
+
