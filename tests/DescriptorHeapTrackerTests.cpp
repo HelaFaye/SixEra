@@ -131,6 +131,29 @@ TEST_CASE("Descriptor submission lease reports nested retained vector storage",
     CHECK(*emptyBytes >= sizeof(DescriptorSubmissionLease));
 }
 
+TEST_CASE("Descriptor submission lease reports nested retained vector storage",
+          "[graphics][descriptors][budget]")
+{
+    auto withResource = std::make_shared<DescriptorHeapTracker>(HeapInfo());
+    auto withoutResource = std::make_shared<DescriptorHeapTracker>(HeapInfo());
+    auto resource = std::make_shared<uint64_t>(0x1234);
+    const std::array<DescriptorResourceRef, 1> references{resource};
+    REQUIRE(withResource->Write(2, references));
+    REQUIRE(withoutResource->Write(2));
+
+    auto populatedLease = withResource->AcquireRange(2, 1);
+    auto emptyLease = withoutResource->AcquireRange(2, 1);
+    REQUIRE(populatedLease);
+    REQUIRE(emptyLease);
+
+    const auto populatedBytes = populatedLease->RetainedStorageBytes();
+    const auto emptyBytes = emptyLease->RetainedStorageBytes();
+    REQUIRE(populatedBytes);
+    REQUIRE(emptyBytes);
+    CHECK(*populatedBytes > *emptyBytes);
+    CHECK(*emptyBytes >= sizeof(DescriptorSubmissionLease));
+}
+
 TEST_CASE("Descriptor heap tracker pins descriptor generations until a submission lease retires",
           "[graphics][descriptors]")
 {
