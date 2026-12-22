@@ -11,6 +11,7 @@
 #include <cstring>
 #include <format>
 #include <initializer_list>
+#include <limits>
 #include <map>
 #include <memory>
 #include <mutex>
