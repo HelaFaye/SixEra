@@ -318,3 +318,8 @@ The latest exact-head [workflow #50590900640](https://github.com/HelaFaye/SixEra
 OpenEra [PR #25](https://github.com/HelaFaye/OpenEra/pull/25) has been fast-forward-synchronized with current OpenEra `main` (head `a7af92fc1a9fff46a9f094b205ad03733371be85`) using two-parent merge commit [`994a1ece380890587e91c5660ab1713ec12319a6`](https://github.com/HelaFaye/OpenEra/commit/994a1ece380890587e91c5660ab1713ec12319a6). The merge includes the two main-branch commits, which only add/update `AGENTS.md` tool-cost guidance; comparison from current `main` to the PR branch shows exactly one changed file, `docs/HANDOFF-SIXERA-BOUNDARY-2026-12-19.md`. No OpenEra source or original `CONTRIBUTING.md` was changed.
 
 The previous PR #25 head `b4581efed2d709c7cf232f7f0966ca8b1525ef50` passed all four gates in [workflow #50536708366](https://github.com/HelaFaye/OpenEra/actions/runs/50536708366), but that does not validate the synchronized merge head. Current exact-head [workflow #50591125389](https://github.com/HelaFaye/OpenEra/actions/runs/50591125389) is queued for `994a1ece...`. PR #25 remains draft/open/mergeable; its exact-head CI and maintainer review are still required. No descriptor implementation is backported.
+
+## Shader translator fix — 2026-12-22
+
+- `fix/rdna2-cvt-rpi-exact-half-20261222` (draft, based on PR #1's head `871f128`): `v_cvt_rpi_i32_f32` now rounds the exact value half up. Port record in `docs/PORTING-DECISIONS.md`; the same change is OpenEra PR #28. Windows build, WARP test and CI not run (CI blocked by billing).
+- Next candidate from the same Belobug review: `v_mov_b32` drops VOP3 `abs`/`neg` (Belobug applies them as sign-bit operations). Its expected hardware result comes from larp's port and has not been checked on an RDNA card.
