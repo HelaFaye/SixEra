@@ -552,6 +552,7 @@ void CommandRecordingRetirement::QuarantineAll() noexcept
     // A lock failure cannot safely degrade to releasing potentially submitted captures.
     // This noexcept path therefore fails closed rather than swallowing the error.
     const std::scoped_lock lock(m_mutex);
+    m_deviceRemoved = true;
     for (Entry& entry : m_entries)
     {
         entry.Quarantined = true;
