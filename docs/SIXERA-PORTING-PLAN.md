@@ -11,7 +11,7 @@ This is not limited to general-purpose ideas. Every meaningful VIctory subsystem
 ## Fixed baselines
 
 - OpenEra base imported into SixEra through commit `99f2075ceb2d66d86c1924bacd3a960df9c348de`, whose second parent is OpenEra `4512c123b1c4330e91daa361ebd2cc5c04b63573`.
-- VIctory/Belobug source reference: private submodule `vendor/VIctory`, pinned to `8f27949d74de1da2caf8aa597fdcd328b85ea906`.
+- VIctory/Belobug source reference: private submodule `vendor/VIctory`, pinned to `7048b758c18635fecec685ab2fcfcc0c5d68fd41`.
 - VIctory workspace: Rust 2024, minimum Rust 1.88; source licence declared GPL-3.0-or-later. Retain the root LICENSE and all per-file notices.
 - OpenEra base: C++20 / Windows x64 / MSVC + Clang-CL / D3D12, GPL-3.0.
 - The VIctory source repo is private. CI agents and engineers must be explicitly authorized to fetch the submodule.

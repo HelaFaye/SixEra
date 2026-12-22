@@ -11,7 +11,7 @@ OpenEra remains a separate general GameCore project governed by its original `CO
 ## Source and repository state
 
 - OpenEra source baseline imported at `99f2075ceb2d66d86c1924bacd3a960df9c348de`, with second parent `4512c123b1c4330e91daa361ebd2cc5c04b63573`.
-- VIctory reference remains pinned at `8f27949d74de1da2caf8aa597fdcd328b85ea906` in private submodule `vendor/VIctory`; do not move the pin as part of this integration.
+- VIctory reference pinned at `7048b758c18635fecec685ab2fcfcc0c5d68fd41` in private submodule `vendor/VIctory` (moved from `8f27949` on 2026-12-22 with the owner's approval; see `docs/PORTING-DECISIONS.md`). Move it again only in a reviewed update.
 - The pinned VIctory root `AGENTS.md`, README, architecture, findings, replay and asset-policy documents were previously read at that immutable pin. No nested `AGENTS.md` was found in its tree.
 - Preserve file-level authorship, source paths, commit provenance, licences and notices for every source-derived change. The expressly unlicensed BCPack table remains excluded.
 - Keep all title assets, binaries, captures, shader dumps and runtime data outside Git and CI.
@@ -443,3 +443,7 @@ The latest source head is being validated by exact-head PR #11 CI. This is still
 ## Shader translator fix — 2026-12-22
 
 - `fix/rdna2-cvt-rpi-exact-half-20261222` (PR #15, merged into PR #1's branch after #18): `v_cvt_rpi_i32_f32` now rounds the exact value half up. Port record in `docs/PORTING-DECISIONS.md`; the same change is OpenEra PR #28. CI passed on Windows, both WARP tests included (runs 51047426678 and 51049059840); nothing has run on a Radeon card.
+
+## VIctory pin moved — 2026-12-22
+
+- `vendor/VIctory` now points at Belobug `7048b75` (was `8f27949`): 48 commits, recorded in `docs/PORTING-DECISIONS.md`. A reference update only; no SixEra code changes. Checking out the submodule needs read access to the private Belobug repository, as before.
