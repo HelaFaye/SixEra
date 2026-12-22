@@ -241,7 +241,7 @@ TEST_CASE("List recording exposes captures for queue-owned fence retirement", "[
 
 TEST_CASE("List recording fails closed after a partial replay and can restart after reset", "[graphics][recording]")
 {
-    auto budget = std::make_shared<CommandRecordingBudget>(4096);
+    auto budget = std::make_shared<CommandRecordingBudget>(size_t{1} << 20);
     CommandListRecording recording(budget);
     std::vector<int> order;
 
