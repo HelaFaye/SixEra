@@ -315,8 +315,7 @@ bool CommandListRecording::AppendRetainedSegments(
     }
 }
 
-CommandRecordingRetirement::CommandRecordingRetirement(std::shared_ptr<CommandRecordingBudget> budget,
-                                                       uint64_t queueId)
+CommandRecordingRetirement::CommandRecordingRetirement(std::shared_ptr<CommandRecordingBudget> budget, uint64_t queueId)
     : m_queueId(queueId)
     , m_budget(std::move(budget))
 {
