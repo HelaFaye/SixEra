@@ -1,6 +1,6 @@
 # SixEra porting decisions and provenance
 
-Last updated: 2026-12-19
+Last updated: 2026-12-22
 
 ## Source roles
 
@@ -97,3 +97,12 @@ Keep write-watch as a conservative invalidation signal only. Probe each title-pr
 Do not read or guess undocumented descriptor-byte layouts. The current tracker stores generations and opaque resource-lifetime references; it is not a populated native descriptor-byte mirror. Do not claim write-watch prevents a raw CPU write racing after the poll. A separate synchronization/ownership contract is needed before treating a prepared lease as atomic against title CPU writes.
 
 Root-signature descriptor flags are retained and static descriptor generations are validated; resource-data `DATA_*` promises are not yet enforced. Direct heap indexing remains rejected. Queue/fence attachment is not implemented. PR #5 exact-head run #50564569532 has Clang-CL and compatibility docs passing, with MSVC/Core Check and clang-tidy failing; see the current Engineer 1 handoff. No OpenEra backport is implied.
+
+## Port record: `v_mov_b32` abs/neg as sign-bit operations — 2026-12-22
+
+- **Source:** HelaFaye/Belobug-HUD-Audit-Handoff (now Belobug-VIctory) commit `5e57c766895964aaf3b3d3fac1d7107e2c3b8a6b`, `crates/victory-shader/src/emit/lower.rs` (`modified_src_bits`, `src_unmodified`), merged to that repository's `main` by PR #5 (`de8b4eff0`). That commit ports larpcity/larp `d09d7bbb` (#2095). Licence: GPL-3.0-or-later (workspace `Cargo.toml`). Not yet in the pinned `vendor/VIctory` revision `8f27949`.
+- **What was taken:** the behaviour only: VOP3 `v_mov_b32`'s `abs` clears bit 31 and `neg` flips it, on the raw bits. The translation had dropped both modifiers. No Rust code was translated; the HLSL (a `b` source type in `TypedSource`) is written fresh, the same change as OpenEra PR #31.
+- **Evidence and limits:** the hardware behaviour is larp's reading; it has not been checked on an RDNA card. On the owner's Vega iGPU, Belobug's earlier float-based lowering flushed `-|0x00000001|` to `0x80000000`, which is why this uses bit operations.
+- **Destination:** `src/Graphics/Rdna2Translator.cpp`. No threading, ownership, synchronization, error or persistence change.
+- **Tests:** `v_mov_b32 applies abs and neg to the sign bit alone` in `tests/NativeShaderRenderTests.cpp` (WARP; expects `1, 1, 0, 1`, the old translation gives `0, 1, 1, 1`). Not run on Windows; CI is blocked by the account's billing. On Linux: the translator built with MinGW and run under Wine now emits the bit operations for the test program and translates it fully; clang-format 22.1.8 is clean.
+- **Title/hardware evidence:** not run.
