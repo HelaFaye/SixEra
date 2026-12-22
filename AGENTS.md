@@ -36,6 +36,10 @@ These rules apply throughout SixEra. Follow inherited OpenEra CONTRIBUTING.md, R
 - Use CI for lightweight tasks and tests (format, builds, CTest, clang-tidy, doc checks), and for custom batched runs after a repack. Run heavy work locally: long builds, GPU suites, benchmarks and title runs.
 - Keep the SixEra plan, progress, porting decisions, asset policy, and handoff current. Review final diff and tracked files for provenance and policy violations.
 
+## Branches
+
+- Name a branch `<kind>/<topic>-<YYYYMMDD>` for what it changes, with the date it was started: `feat/`, `fix/`, `test/`, `docs/`, `design/` (proposals), `ci/` or `integration/` (branches that combine others). For example `fix/rdna2-cvt-rpi-exact-half-20261222`. Do not name one after a session, tool or agent ID.
+
 ## Tool economy and cost control
 
 - Before choosing a tool or external service, assess whether it consumes a finite quota, metered credits, paid compute, or other billable resources. Prefer methods that avoid recurring or finite usage costs when they can achieve the same result reliably.
