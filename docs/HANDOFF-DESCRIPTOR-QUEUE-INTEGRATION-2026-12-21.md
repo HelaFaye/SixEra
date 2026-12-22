@@ -7,7 +7,7 @@ PR #11 merge commit: cd40c225a92d5fb6452798c247dd631b4156804f
 
 ## Integrated implementation and validation
 
-PR #11 combines the descriptor-runtime and queue-retirement workstreams on the SixEra integration line. Exact-head CI run [#51038716094](https://github.com/HelaFaye/SixEra/actions/runs/51038716094) passed all four required jobs on be f71a60c63e2c0957de52f45ecb3cc1b1236742 (the exact commit is the PR #11 branch head):
+PR #11 combines the descriptor-runtime and queue-retirement workstreams on the SixEra integration line. Exact-head CI run [#51038716094](https://github.com/HelaFaye/SixEra/actions/runs/51038716094) passed all four required jobs on bef71a60c63e2c0957de52f45ecb3cc1b1236742 (the exact commit is the PR #11 branch head):
 
 - MSVC + C++ Core Check build and tests;
 - Clang-CL build and tests;
