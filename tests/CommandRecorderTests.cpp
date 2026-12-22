@@ -415,8 +415,10 @@ TEST_CASE("Queue retirement quarantines all entries when the D3D12 device is rem
     CHECK(retirement.InFlightCount() == 0);
     CHECK(retirement.QuarantinedCount() == 1);
     CHECK(retirement.BatchCount() == 1);
+    CHECK_FALSE(retirement.IsComplete({.QueueId = 13, .FenceValue = 9}));
     CHECK(retirement.RetireCompleted(9) == 0);
     CHECK(retirement.QuarantinedCount() == 1);
+    CHECK_FALSE(retirement.IsComplete({.QueueId = 13, .FenceValue = 9}));
 }
 
 TEST_CASE("Pre-submit descriptor invalidation cancels the whole queue batch",
