@@ -661,6 +661,48 @@ TEST_CASE("Queue retirement budget reservations release only when their owner is
     CHECK(budget->UsedBytes() == 0);
 }
 
+TEST_CASE("Queue-retained budget charges survive until fence completion and quarantine",
+          "[graphics][recording][retirement][budget]")
+{
+    auto budget = std::make_shared<CommandRecordingBudget>(size_t{1} << 20);
+    CommandRecordingRetirement retirement(budget, 102);
+    const size_t baseline = budget->UsedBytes();
+
+    {
+        auto reservation = std::make_shared<CommandRecordingBudgetReservation>(budget, 128);
+        REQUIRE(reservation->IsReserved());
+        std::vector<std::shared_ptr<void>> captures{reservation};
+        auto ticket = retirement.Prepare({}, std::move(captures));
+        REQUIRE(ticket);
+        ticket->MarkSubmitted();
+        CHECK(ticket->Commit(3).IsValid());
+        reservation.reset();
+
+        CHECK(budget->UsedBytes() == baseline + 128);
+        CHECK(retirement.RetireCompleted(2) == 0);
+        CHECK(budget->UsedBytes() == baseline + 128);
+        CHECK(retirement.RetireCompleted(3) == 1);
+        CHECK(budget->UsedBytes() == baseline);
+    }
+
+    {
+        auto reservation = std::make_shared<CommandRecordingBudgetReservation>(budget, 64);
+        REQUIRE(reservation->IsReserved());
+        std::vector<std::shared_ptr<void>> captures{reservation};
+        auto ticket = retirement.Prepare({}, std::move(captures));
+        REQUIRE(ticket);
+        ticket->MarkSubmitted();
+        ticket->Quarantine();
+        ticket.reset();
+        reservation.reset();
+
+        CHECK(retirement.QuarantinedCount() == 1);
+        CHECK(budget->UsedBytes() == baseline + 64);
+        CHECK(retirement.RetireCompleted(std::numeric_limits<uint64_t>::max()) == 0);
+        CHECK(budget->UsedBytes() == baseline + 64);
+    }
+}
+
 TEST_CASE("Queue completion tokens notify outside the retirement lock and reject wrong queues",
           "[graphics][recording][retirement][completion]")
 {
