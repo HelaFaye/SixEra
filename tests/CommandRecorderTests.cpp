@@ -715,7 +715,7 @@ TEST_CASE("Queue completion tokens notify outside the retirement lock and reject
         QueueCompletionToken Token;
         bool Invoked = false;
         bool CompleteInsideCallback = false;
-    } state{.Retirement = &retirement};
+    } state{.Retirement = &retirement, .Token = {}, .Invoked = false, .CompleteInsideCallback = false};
 
     const auto onCompleted = [](void* context, QueueCompletionToken token) noexcept
     {
