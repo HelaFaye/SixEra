@@ -296,7 +296,7 @@ public:
         void MarkSubmitted() noexcept;
 
         // Retain captures until this same-queue fence value has completed.
-        [[nodiscard]] QueueCompletionToken Commit(uint64_t fenceValue) noexcept;
+        QueueCompletionToken Commit(uint64_t fenceValue) noexcept;
 
         // Retain forever when queue signaling or device state makes completion uncertain.
         void Quarantine() noexcept;
