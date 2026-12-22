@@ -87,7 +87,7 @@ PR #12 is not a prerequisite for the first streamed-texture state-model phase. D
 
 ## Next milestone — PengVIn-informed streamed-texture lifetime
 
-Design RFC: docs/STREAMED-TEXTURE-LIFETIME-DESIGN.md on branch design/streamed-texture-lifetime-20261222.
+Design RFC: [PR #17](https://github.com/HelaFaye/SixEra/pull/17), docs/STREAMED-TEXTURE-LIFETIME-DESIGN.md on branch design/streamed-texture-lifetime-20261222.
 
 Reference snapshot: HelaFaye/PengVin commit 2aba0df3a036603e61fdfbdd8408781f5c2bd4c9. Relevant research-only sources:
 - crates/pengvin-gpu/src/d3d12x/streamed_textures.rs;
