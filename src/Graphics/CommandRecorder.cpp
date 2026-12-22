@@ -4,6 +4,7 @@
 #include <cassert>
 #include <exception>
 #include <limits>
+#include <new>
 #include <stdexcept>
 
 namespace OpenEra::Graphics
@@ -331,6 +332,14 @@ CommandRecordingRetirement::CommandRecordingRetirement(std::shared_ptr<CommandRe
         throw std::bad_alloc();
     }
     m_entries.reserve(kMaxInFlightBatches);
+    // Account for the allocator's actual capacity, not just the requested minimum.
+    m_entryStorageReservation = {};
+    m_entryStorageReservation =
+        CommandRecordingBudgetReservation(m_budget, m_entries.capacity() * sizeof(Entry));
+    if (!m_entryStorageReservation.IsReserved())
+    {
+        throw std::bad_alloc();
+    }
 }
 
 CommandRecordingRetirement::Ticket::Ticket(CommandRecordingRetirement& owner, std::unique_lock<std::mutex>&& lock,
