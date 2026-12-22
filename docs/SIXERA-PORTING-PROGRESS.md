@@ -439,3 +439,7 @@ The latest source head is being validated by exact-head PR #11 CI. This is still
 ## Shader translator fix — 2026-12-22 (v_mov_b32)
 
 - `fix/rdna2-vmov-abs-neg-bits-20261222` (draft, based on PR #1's head `cd40c22`): VOP3 `v_mov_b32` now applies `abs`/`neg` to the sign bit; they were dropped. Port record in `docs/PORTING-DECISIONS.md`; the same change is OpenEra PR #31. The hardware behaviour is unverified on RDNA. Windows build, WARP test and CI not run.
+
+## Shader translator fix — 2026-12-22
+
+- `fix/rdna2-cvt-rpi-exact-half-20261222` (PR #15, merged into PR #1's branch after #18): `v_cvt_rpi_i32_f32` now rounds the exact value half up. Port record in `docs/PORTING-DECISIONS.md`; the same change is OpenEra PR #28. Windows build, WARP test and CI not run (CI blocked by billing).

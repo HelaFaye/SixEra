@@ -104,6 +104,13 @@ int CvtI32(float a)
     if (a <= -2147483648.0f) { return int(0x80000000u); }
     return a >= 2147483648.0f ? 0x7FFFFFFF : int(a);
 }
+// v_cvt_rpi_i32_f32 rounds the exact value half up. floor(a + 0.5f) would round the f32 sum first:
+// 0.49999997 + 0.5 becomes 1.0, and an odd integer in [2^23, 2^24) moves up by one. a - floor(a) is exact.
+float RoundHalfUp(float a)
+{
+    float down = floor(a);
+    return a - down >= 0.5f ? down + 1.0f : down;
+}
 uint CvtU32D(double a) { return !(a > 0.0) ? 0u : (a >= 4294967296.0 ? 0xFFFFFFFFu : uint(a)); }
 int CvtI32D(double a)
 {
@@ -561,7 +568,7 @@ const std::unordered_map<std::string_view, ValuOp>& ValuOps()
         {"v_cvt_u32_f32", {"f>u", "CvtU32($0)"}},
         {"v_cvt_i32_f32", {"f>i", "CvtI32($0)"}},
         {"v_cvt_flr_i32_f32", {"f>i", "CvtI32(floor($0))"}},
-        {"v_cvt_rpi_i32_f32", {"f>i", "CvtI32(floor($0 + 0.5f))"}},
+        {"v_cvt_rpi_i32_f32", {"f>i", "CvtI32(RoundHalfUp($0))"}},
         {"v_cvt_f32_ubyte0", {"u>f", "float($0 & 0xFFu)"}},
         {"v_cvt_f32_ubyte1", {"u>f", "float(($0 >> 8) & 0xFFu)"}},
         {"v_cvt_f32_ubyte2", {"u>f", "float(($0 >> 16) & 0xFFu)"}},

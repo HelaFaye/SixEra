@@ -98,6 +98,13 @@ Do not read or guess undocumented descriptor-byte layouts. The current tracker s
 
 Root-signature descriptor flags are retained and static descriptor generations are validated; resource-data `DATA_*` promises are not yet enforced. Direct heap indexing remains rejected. Queue/fence attachment is not implemented. PR #5 exact-head run #50564569532 has Clang-CL and compatibility docs passing, with MSVC/Core Check and clang-tidy failing; see the current Engineer 1 handoff. No OpenEra backport is implied.
 
+## Port record: `v_cvt_rpi_i32_f32` exact half-up rounding — 2026-12-22
+
+- **Source:** HelaFaye/Belobug-HUD-Audit-Handoff (now Belobug-VIctory) commit `5e57c766895964aaf3b3d3fac1d7107e2c3b8a6b`, `crates/victory-shader/src/emit/lower.rs` (the `v_cvt_rpi_i32_f32` arm), merged to that repository's `main` by PR #5 (`de8b4eff0`). That commit ports larpcity/larp `d09d7bbb` (#2095). Licence: GPL-3.0-or-later (workspace `Cargo.toml`). Not yet in the pinned `vendor/VIctory` revision `8f27949`.
+- **What was taken:** the fact only. `v_cvt_rpi_i32_f32` is `floor(src + 0.5)` on the exact value (AMD RDNA2 ISA); adding 0.5 in f32 first rounds `0.49999997` to 1 and moves odd integers in [2^23, 2^24) up by one. No Rust code was translated: the HLSL helper `RoundHalfUp` is written fresh, the same change as OpenEra PR #28, so it is eligible for OpenEra on its own terms.
+- **Destination:** `src/Graphics/Rdna2Translator.cpp` (preamble helper and the opcode's expression). No threading, ownership, synchronization, error or persistence change.
+- **Tests:** `v_cvt_rpi_i32_f32 rounds the exact value half up` in `tests/NativeShaderRenderTests.cpp` (WARP). Not run on Windows; CI is blocked by the account's billing. On Linux: the translator built with MinGW and run under Wine translates the test program fully; the old and new formulas evaluated in f32 give 1/8388610 and 0/8388609 on the two discriminating inputs; clang-format 22.1.8 is clean.
+
 ## Port record: `v_mov_b32` abs/neg as sign-bit operations — 2026-12-22
 
 - **Source:** HelaFaye/Belobug-HUD-Audit-Handoff (now Belobug-VIctory) commit `5e57c766895964aaf3b3d3fac1d7107e2c3b8a6b`, `crates/victory-shader/src/emit/lower.rs` (`modified_src_bits`, `src_unmodified`), merged to that repository's `main` by PR #5 (`de8b4eff0`). That commit ports larpcity/larp `d09d7bbb` (#2095). Licence: GPL-3.0-or-later (workspace `Cargo.toml`). Not yet in the pinned `vendor/VIctory` revision `8f27949`.

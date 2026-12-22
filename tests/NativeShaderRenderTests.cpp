@@ -367,6 +367,32 @@ TEST_CASE("Vector ALU instructions run", "[graphics][shaders][rdna2]")
     CheckEveryPixel(Render(PixelShader(body)), {0.25f, 171.0f, 8.5f, 5.5f});
 }
 
+TEST_CASE("v_cvt_rpi_i32_f32 rounds the exact value half up", "[graphics][shaders][rdna2]")
+{
+    // AMD's RDNA2 ISA: v_cvt_rpi_i32_f32 is floor(src + 0.5) on the exact value. Adding 0.5 in f32 first
+    // rounds 0.49999997 up to 1.0, and moves an odd integer in [2^23, 2^24) up by one.
+    Program body;
+    body.Vop1("v_mov_b32", 6, kLiteral)
+        .Raw({0x3EFF'FFFF}) // 0.49999997
+        .Vop1("v_cvt_rpi_i32_f32", 7, V(6))
+        .Vop1("v_cvt_f32_i32", 2, V(7)) // 0, not 1
+        .Vop1("v_mov_b32", 6, kLiteral)
+        .Raw({0x4B00'0001}) // 8388609
+        .Vop1("v_cvt_rpi_i32_f32", 7, V(6))
+        .Vop2("v_subrev_nc_u32", 7, kLiteral, V(7))
+        .Raw({0x0080'0000})             // - 8388608
+        .Vop1("v_cvt_f32_i32", 3, V(7)) // 1, not 2
+        .Vop1("v_mov_b32", 6, kLiteral)
+        .Raw({0x4020'0000}) // 2.5
+        .Vop1("v_cvt_rpi_i32_f32", 7, V(6))
+        .Vop1("v_cvt_f32_i32", 4, V(7)) // 3
+        .Vop1("v_mov_b32", 6, kLiteral)
+        .Raw({0xC020'0000}) // -2.5
+        .Vop1("v_cvt_rpi_i32_f32", 7, V(6))
+        .Vop1("v_cvt_f32_i32", 5, V(7)); // -2
+    CheckEveryPixel(Render(PixelShader(body)), {0.0f, 1.0f, 3.0f, -2.0f});
+}
+
 TEST_CASE("v_mov_b32 applies abs and neg to the sign bit alone", "[graphics][shaders][rdna2]")
 {
     // VOP3 v_mov_b32 with abs/neg changes only bit 31, so a denormal keeps its other bits. The results are
