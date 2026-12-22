@@ -10,7 +10,7 @@ OpenEra remains a separate general GameCore project governed by its original [CO
 ## Architecture and source pins
 
 - Native product base: [HelaFaye/OpenEra](https://github.com/HelaFaye/OpenEra), source commit `4512c123b1c4330e91daa361ebd2cc5c04b63573`.
-- VIctory feature reference: private Git submodule `vendor/VIctory`, pinned to [Belobug source commit](https://github.com/HelaFaye/Belobug-HUD-Audit-Handoff/commit/8f27949d74de1da2caf8aa597fdcd328b85ea906). Engineers need read access to that repository.
+- VIctory feature reference: private Git submodule `vendor/VIctory`, pinned to [Belobug source commit](https://github.com/HelaFaye/Belobug-HUD-Audit-Handoff/commit/7048b758c18635fecec685ab2fcfcc0c5d68fd41). Engineers need read access to that repository.
 - The VIctory source remains a pinned reference while its complete viable behaviour is ported into the native C++ runtime. SixEra is not intended to ship two unrelated compatibility engines.
 
 ## Engineering documents

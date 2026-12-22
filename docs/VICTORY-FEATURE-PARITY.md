@@ -1,6 +1,6 @@
 # VIctory → SixEra feature parity matrix
 
-Pinned VIctory reference: HelaFaye/Belobug-HUD-Audit-Handoff at 8f27949d74de1da2caf8aa597fdcd328b85ea906 (GPL-3.0-or-later).
+Pinned VIctory reference: HelaFaye/Belobug-HUD-Audit-Handoff at 7048b758c18635fecec685ab2fcfcc0c5d68fd41 (GPL-3.0-or-later).
 OpenEra source baseline: 4512c123b1c4330e91daa361ebd2cc5c04b63573 (C++20, Windows x64, D3D12).
 Inventory audit: 2026-12-19. The pinned source tree has 272 tracked files and 333 tree entries.
 

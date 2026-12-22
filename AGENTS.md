@@ -6,7 +6,7 @@ These rules apply throughout SixEra. Read the plan, progress, porting decisions,
 - SixEra is the GTA VI-focused implementation of the VIctory feature set on the OpenEra C++20 / Windows x64 / D3D12 foundation.
 - OpenEra remains a general GameCore project. Its own `CONTRIBUTING.md` remains authoritative for changes proposed to OpenEra; do not relax or bypass it through SixEra.
 - SixEra may port compatible GPL-3.0-or-later VIctory/Belobug code, including title-specific implementation, where the exact source, licence, notices and provenance are recorded. This permission is for SixEra; it does not make that code eligible for OpenEra.
-- The VIctory submodule is pinned to `HelaFaye/Belobug-HUD-Audit-Handoff` commit `8f27949d74de1da2caf8aa597fdcd328b85ea906`. It is private. Developers need authorized read access to that repo to initialize the submodule.
+- The VIctory submodule is pinned to `HelaFaye/Belobug-HUD-Audit-Handoff` commit `7048b758c18635fecec685ab2fcfcc0c5d68fd41`. It is private. Developers need authorized read access to that repo to initialize the submodule.
 - The intended product is one coherent C++ SixEra runtime based on OpenEra with VIctory feature parity. The submodule is an immutable source reference for porting, not a second engine to ship alongside the C++ runtime.
 
 ## Porting and provenance
