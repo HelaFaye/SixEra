@@ -215,8 +215,8 @@ TEST_CASE("Disabling access statistics drains in-flight reads and their provenan
             started.set_value();
             releaseFuture.wait();
             stats.RecordFileRead("synthetic/in-flight.rpf", 0x20000, 0x1000, 10, &operation);
-            stats.RegisterFileBackedMemory(std::bit_cast<const void*>(kDestination), 0x1000,
-                                           "synthetic/in-flight.rpf", 0x20000, 0x1000, true, &operation);
+            stats.RegisterFileBackedMemory(std::bit_cast<const void*>(kDestination), 0x1000, "synthetic/in-flight.rpf",
+                                           0x20000, 0x1000, true, &operation);
             stats.RecordMemoryRead(std::bit_cast<const void*>(kDestination + 0x100), 0x200, 5, &operation);
         });
 
