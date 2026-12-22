@@ -66,6 +66,10 @@ public:
     // Revalidates the exact admitted slot generations and live heap pins before native submission.
     [[nodiscard]] bool ValidateForSubmit() const noexcept;
 
+    // CPU-side storage retained by this lease, including nested resource-reference
+    // vectors. Referenced resource payloads and shared_ptr control blocks are not included.
+    [[nodiscard]] std::optional<size_t> RetainedStorageBytes() const noexcept;
+
     // Combines leases for a batch. On allocation failure neither input is consumed.
     [[nodiscard]] bool Merge(DescriptorSubmissionLease&& other) noexcept;
 

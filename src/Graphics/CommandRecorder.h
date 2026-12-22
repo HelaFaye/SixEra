@@ -37,6 +37,40 @@ private:
     std::atomic<size_t> m_usedBytes{0};
 };
 
+// RAII charge for retained capture storage. A quarantined queue entry keeps this
+// object alive, so an uncertain submission cannot silently return budget.
+class CommandRecordingBudgetReservation final
+{
+public:
+    CommandRecordingBudgetReservation() noexcept = default;
+    CommandRecordingBudgetReservation(std::shared_ptr<CommandRecordingBudget> budget, size_t bytes) noexcept;
+    CommandRecordingBudgetReservation(CommandRecordingBudgetReservation&& other) noexcept;
+    CommandRecordingBudgetReservation& operator=(CommandRecordingBudgetReservation&& other) noexcept;
+    CommandRecordingBudgetReservation(const CommandRecordingBudgetReservation&) = delete;
+    CommandRecordingBudgetReservation& operator=(const CommandRecordingBudgetReservation&) = delete;
+    ~CommandRecordingBudgetReservation() noexcept;
+
+    [[nodiscard]] bool IsReserved() const noexcept { return m_budget != nullptr; }
+    [[nodiscard]] size_t Bytes() const noexcept { return m_bytes; }
+
+private:
+    void Reset() noexcept;
+
+    std::shared_ptr<CommandRecordingBudget> m_budget;
+    size_t m_bytes = 0;
+};
+
+struct QueueCompletionToken
+{
+    uint64_t QueueId = 0;
+    uint64_t FenceValue = 0;
+
+    [[nodiscard]] bool IsValid() const noexcept { return QueueId != 0 && FenceValue != 0; }
+};
+
+// A non-null context must remain alive (normally via additionalCaptures) until the callback runs.
+using QueueCompletionCallback = void (*)(void* context, QueueCompletionToken token) noexcept;
+
 // Records one list from one producer thread, seals it, then replays it from one
 // consumer thread. Commands are move-only callables so their captures own the
 // call-time copies and COM references needed by replay. Dynamic capture storage
@@ -262,7 +296,7 @@ public:
         void MarkSubmitted() noexcept;
 
         // Retain captures until this same-queue fence value has completed.
-        void Commit(uint64_t fenceValue) noexcept;
+        QueueCompletionToken Commit(uint64_t fenceValue) noexcept;
 
         // Retain forever when queue signaling or device state makes completion uncertain.
         void Quarantine() noexcept;
@@ -271,7 +305,8 @@ public:
         friend class CommandRecordingRetirement;
         Ticket(CommandRecordingRetirement& owner, std::unique_lock<std::mutex>&& lock,
                std::vector<std::shared_ptr<CommandRecorder>>&& segments,
-               std::vector<std::shared_ptr<void>>&& additionalCaptures) noexcept;
+               std::vector<std::shared_ptr<void>>&& additionalCaptures, QueueCompletionCallback completionCallback,
+               void* completionContext) noexcept;
         void Finish(bool quarantined, uint64_t fenceValue) noexcept;
 
         CommandRecordingRetirement* m_owner = nullptr;
@@ -279,10 +314,14 @@ public:
         std::vector<std::shared_ptr<CommandRecorder>> m_segments;
         // Type-erased lifetime owners (for example, a move-only descriptor lease wrapped in shared ownership).
         std::vector<std::shared_ptr<void>> m_additionalCaptures;
+        QueueCompletionCallback m_completionCallback = nullptr;
+        void* m_completionContext = nullptr;
         bool m_submitted = false;
     };
 
-    CommandRecordingRetirement() = default;
+    static constexpr size_t kMaxInFlightBatches = 256;
+
+    CommandRecordingRetirement(std::shared_ptr<CommandRecordingBudget> budget, uint64_t queueId);
     ~CommandRecordingRetirement() = default;
     CommandRecordingRetirement(const CommandRecordingRetirement&) = delete;
     CommandRecordingRetirement& operator=(const CommandRecordingRetirement&) = delete;
@@ -292,11 +331,14 @@ public:
     // Reserves one retirement entry before native queue execution. On failure,
     // no ticket is returned and the caller must not submit the batch.
     [[nodiscard]] std::optional<Ticket> Prepare(std::vector<std::shared_ptr<CommandRecorder>> segments,
-                                                std::vector<std::shared_ptr<void>> additionalCaptures = {}) noexcept;
+                                                std::vector<std::shared_ptr<void>> additionalCaptures = {},
+                                                QueueCompletionCallback completionCallback = nullptr,
+                                                void* completionContext = nullptr) noexcept;
 
-    // Releases entries whose same-queue marker completed. UINT64_MAX is the
-    // D3D12 device-removed sentinel and quarantines every outstanding entry.
+    // Releases entries whose same-queue marker completed. Completion callbacks
+    // run after the retirement lock is released and before their captures are dropped.
     [[nodiscard]] size_t RetireCompleted(uint64_t completedFenceValue) noexcept;
+    [[nodiscard]] bool IsComplete(QueueCompletionToken token) const noexcept;
 
     void QuarantineAll() noexcept;
     [[nodiscard]] size_t InFlightCount() const noexcept;
@@ -308,12 +350,20 @@ private:
     {
         uint64_t FenceValue = 0;
         bool Quarantined = false;
+        QueueCompletionToken CompletionToken;
+        QueueCompletionCallback CompletionCallback = nullptr;
+        void* CompletionContext = nullptr;
         std::vector<std::shared_ptr<CommandRecorder>> Segments;
         std::vector<std::shared_ptr<void>> AdditionalCaptures;
     };
 
+    const uint64_t m_queueId;
+    std::shared_ptr<CommandRecordingBudget> m_budget;
+    CommandRecordingBudgetReservation m_entryStorageReservation;
     mutable std::mutex m_mutex;
     std::vector<Entry> m_entries;
+    uint64_t m_completedFenceValue = 0;
+    bool m_deviceRemoved = false;
 };
 
 } // namespace OpenEra::Graphics

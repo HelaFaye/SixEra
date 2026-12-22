@@ -11,6 +11,7 @@
 #include <cstring>
 #include <format>
 #include <initializer_list>
+#include <limits>
 #include <map>
 #include <memory>
 #include <mutex>
@@ -58,6 +59,30 @@ constexpr std::string_view kModule = "d3d12_xs.dll";
 constexpr uint32_t kBottomOfPipeTimestamp = 0x1;
 // Initial device-wide logical capture budget; tune only from measured title workloads.
 constexpr size_t kCommandRecordingBudgetBytes = size_t{64} << 20;
+
+uint64_t NextQueueIdentity() noexcept
+{
+    static std::atomic<uint64_t> next{1};
+    uint64_t value = next.load(std::memory_order_relaxed);
+    while (value != 0 && value != std::numeric_limits<uint64_t>::max())
+    {
+        if (next.compare_exchange_weak(value, value + 1, std::memory_order_relaxed))
+        {
+            return value;
+        }
+    }
+    return 0;
+}
+
+bool AddRetainedBytes(size_t& total, size_t count, size_t elementBytes) noexcept
+{
+    if (elementBytes != 0 && count > (std::numeric_limits<size_t>::max() - total) / elementBytes)
+    {
+        return false;
+    }
+    total += count * elementBytes;
+    return true;
+}
 
 // HRESULT is long and Kernel::HResult is int32_t: the same 32 bits.
 HRESULT ToHresult(Kernel::HResult value) noexcept
@@ -149,9 +174,17 @@ struct ListCommands
 // title resets or releases its command-list stand-in.
 struct QueueRetirementState
 {
+    QueueRetirementState(std::shared_ptr<CommandRecordingBudget> budget, uint64_t queueId)
+        : Budget(std::move(budget))
+        , Captures(Budget, queueId)
+    {
+    }
+
     ComPtr<ID3D12Fence> Marker;
     uint64_t NextFenceValue = 1;
+    std::shared_ptr<CommandRecordingBudget> Budget;
     CommandRecordingRetirement Captures;
+    std::optional<QueueCompletionToken> LastSubmittedCompletion;
     std::shared_ptr<QueueRetirementState> NextQuarantined;
 };
 [[gsl::suppress("f.6")]] void RetireCompletedQueueCaptures(QueueRetirementState& state) noexcept
@@ -6926,15 +6959,28 @@ D3D12_PRIMITIVE_TOPOLOGY_TYPE TopologyType(D3D12_PRIMITIVE_TOPOLOGY topology) no
     return device == nullptr ? E_NOTIMPL : device->CheckFeatureSupport(feature, data, size);
 }
 
-bool EnsureQueueRetirement(StandIn& self, ID3D12CommandQueue& queue) noexcept
+bool EnsureQueueRetirement(StandIn& self, ID3D12CommandQueue& queue,
+                           const std::shared_ptr<CommandRecordingBudget>& budget) noexcept
 {
     if (self.QueueRetirement != nullptr)
     {
-        return true;
+        return budget != nullptr && self.QueueRetirement->Budget == budget;
+    }
+    if (budget == nullptr)
+    {
+        Record("queue::recording", "no shared device capture budget is available");
+        return false;
     }
 
     try
     {
+        const uint64_t queueId = NextQueueIdentity();
+        if (queueId == 0)
+        {
+            Record("queue::recording", "queue identity space exhausted");
+            return false;
+        }
+
         ComPtr<ID3D12Device> device;
         if (FAILED(queue.GetDevice(IID_PPV_ARGS(&device))) || device == nullptr)
         {
@@ -6942,7 +6988,7 @@ bool EnsureQueueRetirement(StandIn& self, ID3D12CommandQueue& queue) noexcept
             return false;
         }
 
-        auto retirement = std::make_shared<QueueRetirementState>();
+        auto retirement = std::make_shared<QueueRetirementState>(budget, queueId);
         if (FAILED(device->CreateFence(0, D3D12_FENCE_FLAG_NONE, IID_PPV_ARGS(&retirement->Marker))) ||
             retirement->Marker == nullptr)
         {
@@ -6954,7 +7000,7 @@ bool EnsureQueueRetirement(StandIn& self, ID3D12CommandQueue& queue) noexcept
     }
     catch (...)
     {
-        Record("queue::recording", "could not allocate queue capture-retirement state");
+        Record("queue::recording", "could not allocate bounded queue capture-retirement state");
         return false;
     }
 }
@@ -6982,6 +7028,7 @@ bool EnsureQueueRetirement(StandIn& self, ID3D12CommandQueue& queue) noexcept
         std::vector<ID3D12CommandList*> desktop;
         std::vector<std::shared_ptr<CommandRecorder>> captures;
         std::optional<DescriptorSubmissionLease> admittedDescriptorLease;
+        std::shared_ptr<CommandRecordingBudget> captureBudget;
         ComPtr<ID3D12Resource> pendingShown = self->Shown;
         desktop.reserve(count);
 
@@ -7003,6 +7050,21 @@ bool EnsureQueueRetirement(StandIn& self, ID3D12CommandQueue& queue) noexcept
             if (listStandIn->Type != Kind::List)
             {
                 continue;
+            }
+
+            if (listStandIn->RecordingBudget == nullptr)
+            {
+                Record("queue::ExecuteCommandLists", "command list has no shared device capture budget");
+                return;
+            }
+            if (captureBudget == nullptr)
+            {
+                captureBudget = listStandIn->RecordingBudget;
+            }
+            else if (captureBudget != listStandIn->RecordingBudget)
+            {
+                Record("queue::ExecuteCommandLists", "command lists do not share one device capture budget");
+                return;
             }
 
             if (listStandIn->Bindings != nullptr)
@@ -7049,9 +7111,9 @@ bool EnsureQueueRetirement(StandIn& self, ID3D12CommandQueue& queue) noexcept
         uint64_t fenceValue = 0;
         if (hasRetainedWork)
         {
-            if (!EnsureQueueRetirement(*self, *queue))
+            if (!EnsureQueueRetirement(*self, *queue, captureBudget))
             {
-                Record("queue::ExecuteCommandLists", "capture-retirement initialization failed");
+                Record("queue::ExecuteCommandLists", "bounded capture-retirement initialization failed");
                 return;
             }
 
@@ -7063,10 +7125,50 @@ bool EnsureQueueRetirement(StandIn& self, ID3D12CommandQueue& queue) noexcept
                 return;
             }
 
+            if (captureBudget == nullptr)
+            {
+                Record("queue::ExecuteCommandLists", "retained batch has no shared device capture budget");
+                return;
+            }
+
+            // Include descriptor-lease vectors and the queue's additional pointer arrays.
+            // Command-recorder internals are already charged as they are recorded.
+            // Two shared allocations (lease owner and budget reservation) need control-block headroom;
+            // payloads and externally owned resource control blocks remain outside this estimate.
+            if (additionalCaptures.capacity() < additionalCaptures.size() + 1)
+            {
+                additionalCaptures.reserve(additionalCaptures.size() + 1);
+            }
+            size_t retainedBytes = 0;
+            if (descriptorLeaseOwner)
+            {
+                const auto leaseBytes = descriptorLeaseOwner->RetainedStorageBytes();
+                if (!leaseBytes || !AddRetainedBytes(retainedBytes, 1, *leaseBytes))
+                {
+                    Record("queue::ExecuteCommandLists", "descriptor lease storage accounting overflowed");
+                    return;
+                }
+            }
+            if (!AddRetainedBytes(retainedBytes, captures.capacity(), sizeof(std::shared_ptr<CommandRecorder>)) ||
+                !AddRetainedBytes(retainedBytes, additionalCaptures.capacity(), sizeof(std::shared_ptr<void>)) ||
+                !AddRetainedBytes(retainedBytes, 1, sizeof(CommandRecordingBudgetReservation) + (sizeof(void*) * 4)))
+            {
+                Record("queue::ExecuteCommandLists", "retained batch storage accounting overflowed");
+                return;
+            }
+
+            auto budgetReservation = std::make_shared<CommandRecordingBudgetReservation>(captureBudget, retainedBytes);
+            if (!budgetReservation->IsReserved())
+            {
+                Record("queue::ExecuteCommandLists", "shared capture budget exhausted; submission rejected");
+                return;
+            }
+            additionalCaptures.emplace_back(budgetReservation);
+
             auto prepared = retirement.Captures.Prepare(std::move(captures), std::move(additionalCaptures));
             if (!prepared)
             {
-                Record("queue::ExecuteCommandLists", "capture-retirement reservation failed; submission rejected");
+                Record("queue::ExecuteCommandLists", "bounded queue retirement is full; submission rejected");
                 return;
             }
             ticket.emplace(std::move(*prepared));
@@ -7098,7 +7200,7 @@ bool EnsureQueueRetirement(StandIn& self, ID3D12CommandQueue& queue) noexcept
             const HRESULT markerResult = queue->Signal(self->QueueRetirement->Marker.Get(), fenceValue);
             if (SUCCEEDED(markerResult))
             {
-                ticket->Commit(fenceValue);
+                self->QueueRetirement->LastSubmittedCompletion = ticket->Commit(fenceValue);
                 RetireCompletedQueueCaptures(*self->QueueRetirement);
             }
             else
