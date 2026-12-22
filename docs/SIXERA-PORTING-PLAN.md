@@ -290,3 +290,22 @@ All profiles and report files remain local-only. CI remains synthetic-only. No a
 ## Full-allocation decommit clarification — 2026-12-21
 
 The latest telemetry code handles both whole-reservation VirtualFree(MEM_RELEASE) and zero-size VirtualFree(MEM_DECOMMIT). The shim captures the full VirtualQuery allocation extent before the operation and invalidates all overlapping provenance after successful decommit/release, including origins registered at interior destinations. Partial decommits continue to invalidate only the requested region. Both OpenEra and SixEra have identical MemoryShims.cpp and FileMemoryShimTests.cpp blobs for the two full-allocation regression tests. Exact-head CI is running on OpenEra caf4579fb2b6bd898e7f8180165ee9cf464890ba (workflow #50916956454) and SixEra 0689027d6c734218a077a0cac3650cda6333f9c3 (workflow #50916970598); keep both draft until their current-head workflows pass.
+
+
+## In-flight DirectStorage operation drain — 2026-12-21
+
+A separate follow-on branch, `fix/access-stats-drain-operations-20261221`, stacked on the latest PR #13 head `e2d094af6b690cf0501276d38a84c1ac53b6f834`, closes a final-snapshot race not covered by the earlier recorder-mutex test. `StorageShims::Execute` now holds a move-only `AccessStats::OperationScope` across the complete source operation and its post-read provenance registration/copy. `SetEnabled(false)` first rejects new operation scopes, waits for all existing scopes to drain, and only then clears provenance. Existing in-flight scopes retain authority to finish their counter and provenance updates after the enabled flag is cleared; a late unscoped call or a newly attempted scope cannot update the frozen collector.
+
+The synthetic concurrency regression pauses an active operation while finalization starts, verifies the finalizer does not return early, then releases the operation and checks that the file read, file-backed memory origin and correlated memory read are all present. It also checks that a post-freeze operation is rejected. The shared implementation, DirectStorage shim and test blobs are byte-identical with OpenEra. The existing PR #13 base/head and its already-passed exact-head CI are untouched; this is a separate stacked draft pending its own CI. No hardware or real-title profile qualification is claimed.
+
+
+## Crash-safe same-thread access report finalization — 2026-12-21
+
+The drain barrier now handles the native Windows title-crash path as well as normal launcher-thread finalization. OpenEra/SixEra's title-crash callback may call `FinishRunReport` on a thread that is itself inside `StorageShims::Execute`; waiting for all scopes would self-deadlock. `OperationScope` is now thread-affine and non-movable, and the collector tracks active scopes by originating thread. During finalization it rejects new operations, waits for all other threads to drain, revokes any unfinished scope owned by the finalizing thread, increments the dropped-event count for those scopes, freezes the collector, and only then writes the final snapshot. That crash-path report is deliberately marked incomplete rather than deadlocking or accepting late counter/provenance updates.
+
+Synthetic tests cover both ordinary cross-thread draining and finalization from inside the active operation's own thread. The four shared runtime/test files remain byte-identical between OpenEra and SixEra. The separate vicerpf PR #6 workflow is still running and has not been cancelled or restarted. No FEX guest-memory instrumentation or Linux/ARM-specific implementation is part of this follow-on.
+
+
+## Lazy scope bookkeeping and run-generation revocation — 2026-12-22
+
+The per-thread active-scope map is allocated lazily inside `BeginOperation()`'s guarded path; this avoids introducing a potentially throwing `std::map` constructor into the collector's `noexcept` initialization path. Each thread-affine scope carries the collector generation in which it was acquired. Finalization increments the generation when it freezes the collector, and re-enabling collection starts a new generation. A scope interrupted by the crash callback therefore remains revoked even after a subsequent run enables collection; it cannot record into the new run. Synthetic coverage verifies both stale-scope rejection after re-enable and successful recording through a newly acquired scope.

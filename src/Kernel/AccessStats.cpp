@@ -187,21 +187,140 @@ void AccessStats::Reset() noexcept
     }
 }
 
+AccessStats::OperationScope::~OperationScope()
+{
+    if (m_owner != nullptr)
+    {
+        m_owner->EndOperation(m_thread);
+    }
+}
+
+AccessStats::OperationScope AccessStats::BeginOperation() noexcept
+{
+    if (!m_enabled.load(std::memory_order_relaxed))
+    {
+        return OperationScope{};
+    }
+    try
+    {
+        const std::scoped_lock lock(m_mutex);
+        if (!m_enabled.load(std::memory_order_relaxed))
+        {
+            return OperationScope{};
+        }
+        if (m_activeOperations == std::numeric_limits<uint64_t>::max())
+        {
+            m_droppedEvents.fetch_add(1, std::memory_order_relaxed);
+            return OperationScope{};
+        }
+        const auto thread = std::this_thread::get_id();
+        if (!m_activeByThread)
+        {
+            m_activeByThread = std::make_unique<std::map<std::thread::id, uint64_t>>();
+        }
+        auto& threadOperations = (*m_activeByThread)[thread];
+        if (threadOperations == std::numeric_limits<uint64_t>::max())
+        {
+            m_droppedEvents.fetch_add(1, std::memory_order_relaxed);
+            return OperationScope{};
+        }
+        ++threadOperations;
+        ++m_activeOperations;
+        return OperationScope(this, thread, m_generation.load(std::memory_order_relaxed));
+    }
+    catch (...)
+    {
+        m_droppedEvents.fetch_add(1, std::memory_order_relaxed);
+        return OperationScope{};
+    }
+}
+
+bool AccessStats::CanRecord(const OperationScope* operation) const noexcept
+{
+    if (operation == nullptr)
+    {
+        return m_enabled.load(std::memory_order_relaxed);
+    }
+    return operation->m_owner == this && operation->m_thread == std::this_thread::get_id() &&
+           operation->m_generation == m_generation.load(std::memory_order_relaxed) &&
+           !m_frozen.load(std::memory_order_relaxed);
+}
+
+void AccessStats::EndOperation(std::thread::id thread) noexcept
+{
+    try
+    {
+        {
+            const std::scoped_lock lock(m_mutex);
+            if (m_activeOperations != 0)
+            {
+                --m_activeOperations;
+            }
+            if (m_activeByThread)
+            {
+                const auto found = m_activeByThread->find(thread);
+                if (found != m_activeByThread->end())
+                {
+                    if (found->second > 1)
+                    {
+                        --found->second;
+                    }
+                    else
+                    {
+                        m_activeByThread->erase(found);
+                    }
+                }
+            }
+        }
+        m_idle.notify_all();
+    }
+    catch (...)
+    {
+        m_droppedEvents.fetch_add(1, std::memory_order_relaxed);
+    }
+}
+
 void AccessStats::SetEnabled(bool enabled) noexcept
 {
     try
     {
-        const std::scoped_lock lock(m_mutex);
+        std::unique_lock lock(m_mutex);
         if (enabled)
         {
             if (!m_storage)
             {
                 m_storage = std::make_unique<Storage>();
             }
+            m_generation.fetch_add(1, std::memory_order_relaxed);
+            m_frozen.store(false, std::memory_order_relaxed);
             m_enabled.store(true, std::memory_order_relaxed);
             return;
         }
+        if (m_frozen.load(std::memory_order_relaxed))
+        {
+            return;
+        }
+        // Reject new operations. A crash report can be finalized by the same worker
+        // thread that owns an operation scope; wait for other threads, but revoke that
+        // thread's unfinished scopes and mark the snapshot incomplete instead of self-waiting.
         m_enabled.store(false, std::memory_order_relaxed);
+        const auto caller = std::this_thread::get_id();
+        uint64_t callerOperations = 0;
+        if (m_activeByThread)
+        {
+            const auto own = m_activeByThread->find(caller);
+            if (own != m_activeByThread->end())
+            {
+                callerOperations = own->second;
+            }
+        }
+        m_idle.wait(lock, [this, callerOperations] { return m_activeOperations == callerOperations; });
+        if (callerOperations != 0)
+        {
+            m_droppedEvents.fetch_add(callerOperations, std::memory_order_relaxed);
+        }
+        m_generation.fetch_add(1, std::memory_order_relaxed);
+        m_frozen.store(true, std::memory_order_relaxed);
         if (m_storage)
         {
             m_storage->Origins.clear();
@@ -210,6 +329,7 @@ void AccessStats::SetEnabled(bool enabled) noexcept
     catch (...)
     {
         m_enabled.store(false, std::memory_order_relaxed);
+        m_frozen.store(true, std::memory_order_relaxed);
         m_droppedEvents.fetch_add(1, std::memory_order_relaxed);
     }
 }
@@ -265,16 +385,17 @@ void AccessStats::AddRangeLocked(std::string_view source, uint64_t offset, uint6
     }
 }
 
-void AccessStats::RecordFileRead(std::string_view source, uint64_t offset, uint64_t bytes, uint64_t durationNs) noexcept
+void AccessStats::RecordFileRead(std::string_view source, uint64_t offset, uint64_t bytes, uint64_t durationNs,
+                                 const OperationScope* operation) noexcept
 {
-    if (bytes == 0 || !m_enabled.load(std::memory_order_relaxed))
+    if (bytes == 0 || !CanRecord(operation))
     {
         return;
     }
     try
     {
         const std::scoped_lock lock(m_mutex);
-        if (!m_enabled.load(std::memory_order_relaxed))
+        if (!CanRecord(operation))
         {
             return;
         }
@@ -336,16 +457,17 @@ void AccessStats::RegisterMemoryLocked(uintptr_t base, uint64_t size, std::strin
 }
 
 void AccessStats::RegisterFileBackedMemory(const void* base, uint64_t size, std::string_view source,
-                                           uint64_t sourceOffset, uint64_t sourceBytes, bool exact) noexcept
+                                           uint64_t sourceOffset, uint64_t sourceBytes, bool exact,
+                                           const OperationScope* operation) noexcept
 {
-    if (!m_enabled.load(std::memory_order_relaxed))
+    if (!CanRecord(operation))
     {
         return;
     }
     try
     {
         const std::scoped_lock lock(m_mutex);
-        if (!m_enabled.load(std::memory_order_relaxed))
+        if (!CanRecord(operation))
         {
             return;
         }
@@ -357,9 +479,10 @@ void AccessStats::RegisterFileBackedMemory(const void* base, uint64_t size, std:
     }
 }
 
-void AccessStats::RecordMemoryRead(const void* address, uint64_t bytes, uint64_t durationNs) noexcept
+void AccessStats::RecordMemoryRead(const void* address, uint64_t bytes, uint64_t durationNs,
+                                   const OperationScope* operation) noexcept
 {
-    if (address == nullptr || bytes == 0 || !m_enabled.load(std::memory_order_relaxed))
+    if (address == nullptr || bytes == 0 || !CanRecord(operation))
     {
         return;
     }
@@ -368,7 +491,7 @@ void AccessStats::RecordMemoryRead(const void* address, uint64_t bytes, uint64_t
         const auto at = std::bit_cast<uintptr_t>(address);
         const uint64_t end = EndOf(at, bytes);
         const std::scoped_lock lock(m_mutex);
-        if (!m_enabled.load(std::memory_order_relaxed))
+        if (!CanRecord(operation))
         {
             return;
         }
@@ -412,10 +535,10 @@ void AccessStats::RecordMemoryRead(const void* address, uint64_t bytes, uint64_t
 }
 
 void AccessStats::CopyMemoryOrigin(const void* source, const void* destination, uint64_t sourceBytes,
-                                   uint64_t destinationBytes, bool exact) noexcept
+                                   uint64_t destinationBytes, bool exact, const OperationScope* operation) noexcept
 {
     if (source == nullptr || destination == nullptr || sourceBytes == 0 || destinationBytes == 0 ||
-        !m_enabled.load(std::memory_order_relaxed))
+        !CanRecord(operation))
     {
         return;
     }
@@ -425,7 +548,7 @@ void AccessStats::CopyMemoryOrigin(const void* source, const void* destination, 
         const auto destinationAt = std::bit_cast<uintptr_t>(destination);
         const uint64_t sourceEnd = EndOf(sourceAt, sourceBytes);
         const std::scoped_lock lock(m_mutex);
-        if (!m_enabled.load(std::memory_order_relaxed))
+        if (!CanRecord(operation))
         {
             return;
         }

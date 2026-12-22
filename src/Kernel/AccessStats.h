@@ -1,12 +1,14 @@
 #pragma once
 
 #include <atomic>
+#include <condition_variable>
 #include <cstdint>
 #include <map>
 #include <memory>
 #include <mutex>
 #include <string>
 #include <string_view>
+#include <thread>
 #include <vector>
 
 namespace OpenEra::Kernel
@@ -47,6 +49,34 @@ struct AccessStatsSnapshot
 class AccessStats
 {
 public:
+    // A scope is thread-affine and must be destroyed on the thread that acquired it.
+    class OperationScope
+    {
+    public:
+        OperationScope() noexcept = default;
+        ~OperationScope();
+
+        OperationScope(const OperationScope&) = delete;
+        OperationScope& operator=(const OperationScope&) = delete;
+        OperationScope(OperationScope&&) = delete;
+        OperationScope& operator=(OperationScope&&) = delete;
+
+        [[nodiscard]] explicit operator bool() const noexcept { return m_owner != nullptr; }
+
+    private:
+        friend class AccessStats;
+        explicit OperationScope(AccessStats* owner, std::thread::id thread, uint64_t generation) noexcept
+            : m_owner(owner)
+            , m_thread(thread)
+            , m_generation(generation)
+        {
+        }
+
+        AccessStats* m_owner = nullptr;
+        std::thread::id m_thread{};
+        uint64_t m_generation = 0;
+    };
+
     explicit AccessStats(bool enabled = true) noexcept
         : m_enabled(false)
     {
@@ -60,13 +90,16 @@ public:
     void Reset() noexcept;
     void SetEnabled(bool enabled) noexcept;
     [[nodiscard]] bool IsEnabled() const noexcept;
+    [[nodiscard]] OperationScope BeginOperation() noexcept;
 
-    void RecordFileRead(std::string_view source, uint64_t offset, uint64_t bytes, uint64_t durationNs) noexcept;
+    void RecordFileRead(std::string_view source, uint64_t offset, uint64_t bytes, uint64_t durationNs,
+                        const OperationScope* operation = nullptr) noexcept;
     void RegisterFileBackedMemory(const void* base, uint64_t size, std::string_view source, uint64_t sourceOffset,
-                                  uint64_t sourceBytes, bool exact) noexcept;
-    void RecordMemoryRead(const void* address, uint64_t bytes, uint64_t durationNs) noexcept;
+                                  uint64_t sourceBytes, bool exact, const OperationScope* operation = nullptr) noexcept;
+    void RecordMemoryRead(const void* address, uint64_t bytes, uint64_t durationNs,
+                          const OperationScope* operation = nullptr) noexcept;
     void CopyMemoryOrigin(const void* source, const void* destination, uint64_t sourceBytes, uint64_t destinationBytes,
-                          bool exact) noexcept;
+                          bool exact, const OperationScope* operation = nullptr) noexcept;
     // size == 0 removes the region whose base is exactly address.
     void InvalidateMemory(const void* address, uint64_t size) noexcept;
 
@@ -116,9 +149,16 @@ private:
     void RegisterMemoryLocked(uintptr_t base, uint64_t size, std::string_view source, uint64_t sourceOffset,
                               uint64_t sourceBytes, bool exact);
     void InvalidateMemoryLocked(uintptr_t base, uint64_t size) noexcept;
+    [[nodiscard]] bool CanRecord(const OperationScope* operation) const noexcept;
+    void EndOperation(std::thread::id thread) noexcept;
 
     std::atomic<bool> m_enabled;
+    std::atomic<bool> m_frozen{true};
     mutable std::mutex m_mutex;
+    std::condition_variable m_idle;
+    uint64_t m_activeOperations = 0;
+    std::unique_ptr<std::map<std::thread::id, uint64_t>> m_activeByThread;
+    std::atomic<uint64_t> m_generation{0};
     std::unique_ptr<Storage> m_storage;
     uint64_t m_fileRequests = 0;
     uint64_t m_fileBytes = 0;

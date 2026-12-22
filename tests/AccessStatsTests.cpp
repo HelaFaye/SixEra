@@ -1,7 +1,10 @@
 #include <bit>
+#include <chrono>
 #include <cstddef>
 #include <cstdint>
+#include <future>
 #include <string>
+#include <thread>
 
 #include <catch2/catch_test_macros.hpp>
 
@@ -192,6 +195,99 @@ TEST_CASE("Access reports state their coverage and distinguish precise from appr
     const std::string report = stats.FormatReport();
     CHECK(report.find("not arbitrary CPU/GPU load counts") != std::string::npos);
     CHECK(report.find("data/a.rpf") != std::string::npos);
+}
+
+TEST_CASE("Disabling access statistics drains in-flight reads and their provenance updates",
+          "[kernel][access-stats][concurrency]")
+{
+    AccessStats stats;
+    std::promise<void> started;
+    std::promise<void> release;
+    const auto releaseFuture = release.get_future().share();
+    std::atomic<bool> operationActive{false};
+    constexpr uintptr_t kDestination = 0x700000;
+
+    std::thread worker(
+        [&]
+        {
+            auto operation = stats.BeginOperation();
+            operationActive.store(static_cast<bool>(operation), std::memory_order_relaxed);
+            started.set_value();
+            releaseFuture.wait();
+            stats.RecordFileRead("synthetic/in-flight.rpf", 0x20000, 0x1000, 10, &operation);
+            stats.RegisterFileBackedMemory(std::bit_cast<const void*>(kDestination), 0x1000, "synthetic/in-flight.rpf",
+                                           0x20000, 0x1000, true, &operation);
+            stats.RecordMemoryRead(std::bit_cast<const void*>(kDestination + 0x100), 0x200, 5, &operation);
+        });
+
+    started.get_future().wait();
+    CHECK(operationActive.load(std::memory_order_relaxed));
+
+    std::promise<void> freezeStarted;
+    auto freeze = std::async(std::launch::async,
+                             [&]
+                             {
+                                 freezeStarted.set_value();
+                                 stats.SetEnabled(false);
+                             });
+    freezeStarted.get_future().wait();
+    const auto freezeDeadline = std::chrono::steady_clock::now() + std::chrono::seconds(2);
+    while (stats.IsEnabled() && std::chrono::steady_clock::now() < freezeDeadline)
+    {
+        std::this_thread::yield();
+    }
+    const bool freezeDisabledNewOperations = !stats.IsEnabled();
+    const bool returnedBeforeOperationFinished =
+        freeze.wait_for(std::chrono::milliseconds(25)) == std::future_status::ready;
+
+    release.set_value();
+    worker.join();
+    freeze.get();
+
+    CHECK(freezeDisabledNewOperations);
+    CHECK_FALSE(returnedBeforeOperationFinished);
+    CHECK_FALSE(stats.IsEnabled());
+    const auto snapshot = stats.Snapshot();
+    CHECK(snapshot.FileRequests == 1);
+    CHECK(snapshot.FileBytes == 0x1000);
+    CHECK(snapshot.MemoryRequests == 1);
+    CHECK(snapshot.MemoryBytes == 0x200);
+    CHECK(snapshot.UnattributedMemoryRequests == 0);
+    REQUIRE(snapshot.Ranges.size() == 1);
+    CHECK(snapshot.Ranges.front().FileRequests == 1);
+    CHECK(snapshot.Ranges.front().MemoryRequests == 1);
+
+    auto lateOperation = stats.BeginOperation();
+    CHECK_FALSE(static_cast<bool>(lateOperation));
+    stats.RecordFileRead("synthetic/late.rpf", 0x30000, 0x1000, 10, &lateOperation);
+    CHECK(stats.Snapshot().FileRequests == 1);
+}
+
+TEST_CASE("Finalizing on an active DirectStorage worker revokes its own scope without self-deadlock",
+          "[kernel][access-stats][concurrency]")
+{
+    AccessStats stats;
+    auto operation = stats.BeginOperation();
+    REQUIRE(static_cast<bool>(operation));
+
+    stats.RecordFileRead("synthetic/crash-worker.rpf", 0x10000, 0x1000, 10, &operation);
+    stats.SetEnabled(false);
+
+    CHECK_FALSE(stats.IsEnabled());
+    const auto snapshot = stats.Snapshot();
+    CHECK(snapshot.FileRequests == 1);
+    CHECK(snapshot.DroppedEvents == 1);
+    stats.RecordFileRead("synthetic/late-after-crash.rpf", 0x20000, 0x1000, 10, &operation);
+    CHECK(stats.Snapshot().FileRequests == 1);
+
+    stats.SetEnabled(true);
+    stats.RecordFileRead("synthetic/stale-after-reenable.rpf", 0x30000, 0x1000, 10, &operation);
+    CHECK(stats.Snapshot().FileRequests == 1);
+
+    auto freshOperation = stats.BeginOperation();
+    REQUIRE(static_cast<bool>(freshOperation));
+    stats.RecordFileRead("synthetic/fresh-after-reenable.rpf", 0x40000, 0x1000, 10, &freshOperation);
+    CHECK(stats.Snapshot().FileRequests == 2);
 }
 
 TEST_CASE("Access reports disclose omitted rows when the display limit is reached", "[kernel][access-stats]")
