@@ -344,8 +344,7 @@ CommandRecordingRetirement::CommandRecordingRetirement(std::shared_ptr<CommandRe
 CommandRecordingRetirement::Ticket::Ticket(CommandRecordingRetirement& owner, std::unique_lock<std::mutex>&& lock,
                                            std::vector<std::shared_ptr<CommandRecorder>>&& segments,
                                            std::vector<std::shared_ptr<void>>&& additionalCaptures,
-                                           QueueCompletionCallback completionCallback,
-                                           void* completionContext) noexcept
+                                           QueueCompletionCallback completionCallback, void* completionContext) noexcept
     : m_owner(&owner)
     , m_lock(std::move(lock))
     , m_segments(std::move(segments))
@@ -449,10 +448,8 @@ void CommandRecordingRetirement::Ticket::Finish(bool quarantined, uint64_t fence
 }
 
 std::optional<CommandRecordingRetirement::Ticket> CommandRecordingRetirement::Prepare(
-    std::vector<std::shared_ptr<CommandRecorder>> segments,
-    std::vector<std::shared_ptr<void>> additionalCaptures,
-    QueueCompletionCallback completionCallback,
-    void* completionContext) noexcept
+    std::vector<std::shared_ptr<CommandRecorder>> segments, std::vector<std::shared_ptr<void>> additionalCaptures,
+    QueueCompletionCallback completionCallback, void* completionContext) noexcept
 {
     if ((completionCallback == nullptr) != (completionContext == nullptr))
     {
@@ -466,8 +463,8 @@ std::optional<CommandRecordingRetirement::Ticket> CommandRecordingRetirement::Pr
         {
             return std::nullopt;
         }
-        Ticket ticket(*this, std::move(lock), std::move(segments), std::move(additionalCaptures),
-                      completionCallback, completionContext);
+        Ticket ticket(*this, std::move(lock), std::move(segments), std::move(additionalCaptures), completionCallback,
+                      completionContext);
         return {std::move(ticket)};
     }
     catch (...)
