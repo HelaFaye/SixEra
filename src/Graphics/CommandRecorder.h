@@ -305,8 +305,8 @@ public:
         friend class CommandRecordingRetirement;
         Ticket(CommandRecordingRetirement& owner, std::unique_lock<std::mutex>&& lock,
                std::vector<std::shared_ptr<CommandRecorder>>&& segments,
-               std::vector<std::shared_ptr<void>>&& additionalCaptures,
-               QueueCompletionCallback completionCallback, void* completionContext) noexcept;
+               std::vector<std::shared_ptr<void>>&& additionalCaptures, QueueCompletionCallback completionCallback,
+               void* completionContext) noexcept;
         void Finish(bool quarantined, uint64_t fenceValue) noexcept;
 
         CommandRecordingRetirement* m_owner = nullptr;
