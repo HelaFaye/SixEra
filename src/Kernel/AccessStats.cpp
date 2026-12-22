@@ -214,7 +214,11 @@ AccessStats::OperationScope AccessStats::BeginOperation() noexcept
             return OperationScope{};
         }
         const auto thread = std::this_thread::get_id();
-        auto& threadOperations = m_activeByThread[thread];
+        if (!m_activeByThread)
+        {
+            m_activeByThread = std::make_unique<std::map<std::thread::id, uint64_t>>();
+        }
+        auto& threadOperations = (*m_activeByThread)[thread];
         if (threadOperations == std::numeric_limits<uint64_t>::max())
         {
             m_droppedEvents.fetch_add(1, std::memory_order_relaxed);
@@ -222,7 +226,7 @@ AccessStats::OperationScope AccessStats::BeginOperation() noexcept
         }
         ++threadOperations;
         ++m_activeOperations;
-        return OperationScope(this, thread);
+        return OperationScope(this, thread, m_generation.load(std::memory_order_relaxed));
     }
     catch (...)
     {
@@ -238,6 +242,7 @@ bool AccessStats::CanRecord(const OperationScope* operation) const noexcept
         return m_enabled.load(std::memory_order_relaxed);
     }
     return operation->m_owner == this && operation->m_thread == std::this_thread::get_id() &&
+           operation->m_generation == m_generation.load(std::memory_order_relaxed) &&
            !m_frozen.load(std::memory_order_relaxed);
 }
 
@@ -251,16 +256,19 @@ void AccessStats::EndOperation(std::thread::id thread) noexcept
             {
                 --m_activeOperations;
             }
-            const auto found = m_activeByThread.find(thread);
-            if (found != m_activeByThread.end())
+            if (m_activeByThread)
             {
-                if (found->second > 1)
+                const auto found = m_activeByThread->find(thread);
+                if (found != m_activeByThread->end())
                 {
-                    --found->second;
-                }
-                else
-                {
-                    m_activeByThread.erase(found);
+                    if (found->second > 1)
+                    {
+                        --found->second;
+                    }
+                    else
+                    {
+                        m_activeByThread->erase(found);
+                    }
                 }
             }
         }
@@ -283,8 +291,13 @@ void AccessStats::SetEnabled(bool enabled) noexcept
             {
                 m_storage = std::make_unique<Storage>();
             }
+            m_generation.fetch_add(1, std::memory_order_relaxed);
             m_frozen.store(false, std::memory_order_relaxed);
             m_enabled.store(true, std::memory_order_relaxed);
+            return;
+        }
+        if (m_frozen.load(std::memory_order_relaxed))
+        {
             return;
         }
         // Reject new operations. A crash report can be finalized by the same worker
@@ -292,13 +305,21 @@ void AccessStats::SetEnabled(bool enabled) noexcept
         // thread's unfinished scopes and mark the snapshot incomplete instead of self-waiting.
         m_enabled.store(false, std::memory_order_relaxed);
         const auto caller = std::this_thread::get_id();
-        const auto own = m_activeByThread.find(caller);
-        const uint64_t callerOperations = own == m_activeByThread.end() ? 0 : own->second;
+        uint64_t callerOperations = 0;
+        if (m_activeByThread)
+        {
+            const auto own = m_activeByThread->find(caller);
+            if (own != m_activeByThread->end())
+            {
+                callerOperations = own->second;
+            }
+        }
         m_idle.wait(lock, [this, callerOperations] { return m_activeOperations == callerOperations; });
         if (callerOperations != 0)
         {
             m_droppedEvents.fetch_add(callerOperations, std::memory_order_relaxed);
         }
+        m_generation.fetch_add(1, std::memory_order_relaxed);
         m_frozen.store(true, std::memory_order_relaxed);
         if (m_storage)
         {
