@@ -7157,8 +7157,7 @@ bool EnsureQueueRetirement(StandIn& self, ID3D12CommandQueue& queue,
                 return;
             }
 
-            auto budgetReservation =
-                std::make_shared<CommandRecordingBudgetReservation>(captureBudget, retainedBytes);
+            auto budgetReservation = std::make_shared<CommandRecordingBudgetReservation>(captureBudget, retainedBytes);
             if (!budgetReservation->IsReserved())
             {
                 Record("queue::ExecuteCommandLists", "shared capture budget exhausted; submission rejected");
