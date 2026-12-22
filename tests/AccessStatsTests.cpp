@@ -207,28 +207,30 @@ TEST_CASE("Disabling access statistics drains in-flight reads and their provenan
     std::atomic<bool> operationActive{false};
     constexpr uintptr_t kDestination = 0x700000;
 
-    std::thread worker([&]
-                       {
-                           auto operation = stats.BeginOperation();
-                           operationActive.store(static_cast<bool>(operation), std::memory_order_relaxed);
-                           started.set_value();
-                           releaseFuture.wait();
-                           stats.RecordFileRead("synthetic/in-flight.rpf", 0x20000, 0x1000, 10, &operation);
-                           stats.RegisterFileBackedMemory(std::bit_cast<const void*>(kDestination), 0x1000,
-                                                          "synthetic/in-flight.rpf", 0x20000, 0x1000, true, &operation);
-                           stats.RecordMemoryRead(std::bit_cast<const void*>(kDestination + 0x100), 0x200, 5,
-                                                  &operation);
-                       });
+    std::thread worker(
+          [&]
+          {
+              auto operation = stats.BeginOperation();
+              operationActive.store(static_cast<bool>(operation), std::memory_order_relaxed);
+              started.set_value();
+              releaseFuture.wait();
+              stats.RecordFileRead("synthetic/in-flight.rpf", 0x20000, 0x1000, 10, &operation);
+              stats.RegisterFileBackedMemory(std::bit_cast<const void*>(kDestination), 0x1000,
+                                             "synthetic/in-flight.rpf", 0x20000, 0x1000, true, &operation);
+              stats.RecordMemoryRead(std::bit_cast<const void*>(kDestination + 0x100), 0x200, 5,
+                                     &operation);
+          });
 
     started.get_future().wait();
     CHECK(operationActive.load(std::memory_order_relaxed));
 
     std::promise<void> freezeStarted;
-    auto freeze = std::async(std::launch::async, [&]
-                         {
-                             freezeStarted.set_value();
-                             stats.SetEnabled(false);
-                         });
+    auto freeze = std::async(std::launch::async,
+                               [&]
+                               {
+                                   freezeStarted.set_value();
+                                   stats.SetEnabled(false);
+                               });
     freezeStarted.get_future().wait();
     const auto freezeDeadline = std::chrono::steady_clock::now() + std::chrono::seconds(2);
     while (stats.IsEnabled() && std::chrono::steady_clock::now() < freezeDeadline)
