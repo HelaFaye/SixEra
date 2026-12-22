@@ -36,8 +36,8 @@ void CommandRecordingBudget::Release(size_t bytes) noexcept
     assert(previous >= bytes);
 }
 
-CommandRecordingBudgetReservation::CommandRecordingBudgetReservation(
-    std::shared_ptr<CommandRecordingBudget> budget, size_t bytes) noexcept
+CommandRecordingBudgetReservation::CommandRecordingBudgetReservation(std::shared_ptr<CommandRecordingBudget> budget,
+                                                                     size_t bytes) noexcept
 {
     if (budget != nullptr && budget->TryReserve(bytes))
     {
@@ -316,7 +316,7 @@ bool CommandListRecording::AppendRetainedSegments(
 }
 
 CommandRecordingRetirement::CommandRecordingRetirement(std::shared_ptr<CommandRecordingBudget> budget,
-                                                                       uint64_t queueId)
+                                                       uint64_t queueId)
     : m_queueId(queueId)
     , m_budget(std::move(budget))
 {
@@ -334,8 +334,7 @@ CommandRecordingRetirement::CommandRecordingRetirement(std::shared_ptr<CommandRe
     m_entries.reserve(kMaxInFlightBatches);
     // Account for the allocator's actual capacity, not just the requested minimum.
     m_entryStorageReservation = {};
-    m_entryStorageReservation =
-        CommandRecordingBudgetReservation(m_budget, m_entries.capacity() * sizeof(Entry));
+    m_entryStorageReservation = CommandRecordingBudgetReservation(m_budget, m_entries.capacity() * sizeof(Entry));
     if (!m_entryStorageReservation.IsReserved())
     {
         throw std::bad_alloc();
@@ -409,12 +408,15 @@ void CommandRecordingRetirement::Ticket::Finish(bool quarantined, uint64_t fence
 
     if (m_submitted && m_lock.owns_lock())
     {
+        QueueCompletionToken completionToken;
+        if (!quarantined)
+        {
+            completionToken = {.QueueId = m_owner->m_queueId, .FenceValue = fenceValue};
+        }
         Entry entry{
             .FenceValue = fenceValue,
             .Quarantined = quarantined,
-            .CompletionToken = quarantined ? QueueCompletionToken{} :
-                                             QueueCompletionToken{.QueueId = m_owner->m_queueId,
-                                                                  .FenceValue = fenceValue},
+            .CompletionToken = completionToken,
             .CompletionCallback = quarantined ? nullptr : m_completionCallback,
             .CompletionContext = quarantined ? nullptr : m_completionContext,
             .Segments = std::move(m_segments),
