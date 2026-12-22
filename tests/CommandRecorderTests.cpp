@@ -296,7 +296,7 @@ TEST_CASE("Queue retirement preserves recorded captures across list reset until 
 
     int destroyed = 0;
     std::weak_ptr<Lifetime> weak;
-    auto budget = std::make_shared<CommandRecordingBudget>(4096);
+    auto budget = std::make_shared<CommandRecordingBudget>(size_t{1} << 20);
     CommandListRecording recording(budget);
     {
         auto owner = std::make_shared<Lifetime>(&destroyed);
