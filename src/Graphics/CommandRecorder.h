@@ -68,7 +68,8 @@ struct QueueCompletionToken
     [[nodiscard]] bool IsValid() const noexcept { return QueueId != 0 && FenceValue != 0; }
 };
 
-// A non-null context must remain alive (normally via additionalCaptures) until the callback runs.\nusing QueueCompletionCallback = void (*)(void* context, QueueCompletionToken token) noexcept;
+// A non-null context must remain alive (normally via additionalCaptures) until the callback runs.
+using QueueCompletionCallback = void (*)(void* context, QueueCompletionToken token) noexcept;
 
 // Records one list from one producer thread, seals it, then replays it from one
 // consumer thread. Commands are move-only callables so their captures own the
