@@ -127,3 +127,13 @@ Root-signature descriptor flags are retained and static descriptor generations a
 - **Destination:** `src/Graphics/Rdna2Translator.cpp` (`ToH` rounds to nearest even on the bits; new `ToHZ` truncates, for `v_cvt_pkrtz_f16_f32`); `src/Graphics/ShaderCache.h` (translation folder `Dxil3` → `Dxil4`, since the output changes; #15 and #18 also changed it without a rename, and this covers them).
 - **Tests:** `16-bit float conversions round as the ISA says` in `tests/NativeShaderRenderTests.cpp` (WARP). In OpenEra's CI it failed before the fix and passes with it (330/330). `ToH` and `ToHZ`, ported line for line to Python, match IEEE references on 499,206 f32 values.
 - **Title/hardware evidence:** not run. Unlike Belobug, there is no switch: every 16-bit float result now costs a few integer instructions more than `f32tof16`.
+
+## Decision: where a future BCPack port starts — 2026-12-23
+
+- **Not ported yet.** SixEra has no BCPack decoder (`docs/ENGINE-INTEGRATION.md` lists it under `victory-formats`), and OpenEra's DirectStorage shim refuses BCPack requests (`src/Kernel/StorageShims.cpp`, "not decoded yet").
+- **Start from Belobug-VIctory `74afeed` or later, not the pinned `7048b75`.** Two decoder fixes landed after the pin, both checked against Ahmet-Dedeler/bcpack-rs `95da8ca` (MIT OR Apache-2.0), an independent decoder whose README reports matching a reference decoder on 85.8 M retail blocks:
+  - Belobug PR #23 (`fb91afb`): BC7 dictionary indices read as Microsoft's decoder (`BCPack.dll`) reads them, after bymsec/victory-rx580 `d0a965d`; Belobug's switch `VICTORY_BC7_INDEX_FIX=0` restores the old reading. Before it, 13,281 of 121,007 BC7 blocks differed from bcpack-rs; after it, none.
+  - Belobug PR #25 (`74afeed`): a lane that has decoded its symbols asks for no more input, as in bcpack-rs `rans::phase1` (after Microsoft's `mdu_minirans.v`). Before it, Belobug refused every stream with a one-symbol fragment.
+  - With both, Belobug and bcpack-rs agree on all six formats over bcpack-rs's synthetic streams (Belobug's `docs/upstream-review.md`, 2026-12-23).
+- **Tables.** Belobug's built-in table stays excluded (no licence). bcpack-rs ships its own tables (`data/*.json`) under MIT OR Apache-2.0, but its findings say some were filled "from the format's tables as carried by a reference decoder": check that provenance before taking them.
+- **Not verified:** how either fix looks in the title.
