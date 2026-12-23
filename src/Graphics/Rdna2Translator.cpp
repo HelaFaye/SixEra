@@ -59,7 +59,45 @@ uint Lo(uint64_t v) { return uint(v); }
 uint Hi(uint64_t v) { return uint(v >> 32); }
 double D64(uint lo, uint hi) { return asdouble(lo, hi); }
 float H(uint v) { return f16tof32(v & 0xFFFFu); }
-uint ToH(float v) { return f32tof16(v) & 0xFFFFu; }
+// f32 to f16 bits, rounded to nearest, ties to even: the RDNA2 ISA's default MODE rounding for 16-bit float
+// results. HLSL's f32tof16 may round either way (WARP truncates), so the rounding is done here, on the bits.
+uint ToH(float v)
+{
+    uint b = asuint(v);
+    uint sn = (b >> 16) & 0x8000u;
+    uint e = (b >> 23) & 0xFFu;
+    uint m = b & 0x7FFFFFu;
+    if (e == 0xFFu) { return sn | 0x7C00u | (m != 0u ? 0x200u : 0u); }
+    int ex = int(e) - 112;
+    if (ex >= 31) { return sn | 0x7C00u; }
+    if (ex <= 0)
+    {
+        if (ex < -10) { return sn; }
+        uint sig = m | 0x800000u;
+        uint shift = uint(14 - ex);
+        uint q = sig >> shift;
+        uint r = sig & ((1u << shift) - 1u);
+        uint halfway = 1u << (shift - 1u);
+        return sn | (q + ((r > halfway || (r == halfway && (q & 1u) != 0u)) ? 1u : 0u));
+    }
+    uint q = (uint(ex) << 10) | (m >> 13);
+    uint r = m & 0x1FFFu;
+    return sn | (q + ((r > 0x1000u || (r == 0x1000u && (q & 1u) != 0u)) ? 1u : 0u));
+}
+// f32 to f16 bits, rounded toward zero, as v_cvt_pkrtz_f16_f32 always rounds: past the largest half a finite
+// value stays at it, 0x7bff.
+uint ToHZ(float v)
+{
+    uint b = asuint(v);
+    uint sn = (b >> 16) & 0x8000u;
+    uint e = (b >> 23) & 0xFFu;
+    uint m = b & 0x7FFFFFu;
+    if (e == 0xFFu) { return sn | 0x7C00u | (m != 0u ? 0x200u : 0u); }
+    int ex = int(e) - 112;
+    if (ex >= 31) { return sn | 0x7BFFu; }
+    if (ex <= 0) { return ex < -10 ? sn : sn | ((m | 0x800000u) >> uint(14 - ex)); }
+    return sn | (uint(ex) << 10) | (m >> 13);
+}
 float LegacyMul(float a, float b) { return (a == 0.0f || b == 0.0f) ? 0.0f : a * b; }
 float Med3(float a, float b, float c) { return max(min(a, b), min(max(a, b), c)); }
 uint Med3U(uint a, uint b, uint c) { return max(min(a, b), min(max(a, b), c)); }
@@ -581,7 +619,7 @@ const std::unordered_map<std::string_view, ValuOp>& ValuOps()
         {"v_cvt_f64_u32", {"u>d", "double($0)"}},
         {"v_cvt_i32_f64", {"d>i", "CvtI32D($0)"}},
         {"v_cvt_u32_f64", {"d>u", "CvtU32D($0)"}},
-        {"v_cvt_pkrtz_f16_f32", {"ff>u", "ToH($0) | (ToH($1) << 16)"}},
+        {"v_cvt_pkrtz_f16_f32", {"ff>u", "ToHZ($0) | (ToHZ($1) << 16)"}},
         {"v_cvt_pknorm_u16_f32",
          {"ff>u", "uint(round(saturate($0) * 65535.0f)) | (uint(round(saturate($1) * 65535.0f)) << 16)"}},
         {"v_cvt_pk_u8_f32", {"fuu>u", "PkU8($0, $1, $2)"}},

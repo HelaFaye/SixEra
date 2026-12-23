@@ -411,6 +411,35 @@ TEST_CASE("v_mov_b32 applies abs and neg to the sign bit alone", "[graphics][sha
     CheckEveryPixel(Render(PixelShader(body)), {1.0f, 1.0f, 0.0f, 1.0f});
 }
 
+TEST_CASE("16-bit float conversions round as the ISA says", "[graphics][shaders][rdna2]")
+{
+    // AMD's RDNA2 ISA: v_cvt_f16_f32 rounds as the MODE register says, to nearest even by
+    // default; v_cvt_pkrtz_f16_f32 always rounds toward zero. HLSL's f32tof16 may round
+    // either way, so inputs where the two roundings differ are checked. Each half is read
+    // back as an integer.
+    Program body;
+    body.Vop1("v_mov_b32", 6, kLiteral)
+        .Raw({0x3F80'3000}) // 1 + 3 * 2^-11, a tie: to the even 0x3c02 (toward zero: 0x3c01)
+        .Vop1("v_mov_b32", 7, Int(0))
+        .Vop1("v_cvt_f16_f32", 7, V(6))
+        .Vop1("v_cvt_f32_u32", 2, V(7)) // 0x3c02
+        .Vop1("v_mov_b32", 6, kLiteral)
+        .Raw({0x3F80'1008}) // 1 + 2^-11 + 2^-20, past halfway: 0x3c01 (toward zero: 0x3c00)
+        .Vop1("v_mov_b32", 7, Int(0))
+        .Vop1("v_cvt_f16_f32", 7, V(6))
+        .Vop1("v_cvt_f32_u32", 3, V(7)) // 0x3c01
+        .Vop2("v_cvt_pkrtz_f16_f32", 8, V(6), V(6))
+        .Vop2("v_and_b32", 8, kLiteral, V(8))
+        .Raw({0x0000'FFFF})
+        .Vop1("v_cvt_f32_u32", 4, V(8)) // toward zero: 0x3c00 (to nearest: 0x3c01)
+        .Vop1("v_mov_b32", 6, kLiteral)
+        .Raw({0x477F'F000}) // 65520, past the largest half: infinity 0x7c00 (toward zero: 0x7bff)
+        .Vop1("v_mov_b32", 7, Int(0))
+        .Vop1("v_cvt_f16_f32", 7, V(6))
+        .Vop1("v_cvt_f32_u32", 5, V(7)); // 0x7c00
+    CheckEveryPixel(Render(PixelShader(body)), {15362.0f, 15361.0f, 15360.0f, 31744.0f});
+}
+
 TEST_CASE("Packed and mixed-precision instructions run", "[graphics][shaders][rdna2]")
 {
     Program body;

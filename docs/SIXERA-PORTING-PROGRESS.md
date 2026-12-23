@@ -447,3 +447,7 @@ The latest source head is being validated by exact-head PR #11 CI. This is still
 ## VIctory pin moved — 2026-12-22
 
 - `vendor/VIctory` now points at Belobug `7048b75` (was `8f27949`): 48 commits, recorded in `docs/PORTING-DECISIONS.md`. A reference update only; no SixEra code changes. Checking out the submodule needs read access to the private Belobug repository, as before.
+
+## Shader translator fix — 2026-12-23 (16-bit float rounding)
+
+- `fix/rdna2-f16-rounding-20261223` (based on PR #1's head `eca41a1`): 16-bit float results round to nearest even as the ISA's default MODE does, and `v_cvt_pkrtz_f16_f32` truncates, on every host (WARP's `f32tof16` truncates). The translation folder moves to `Dxil4`. Port record in `docs/PORTING-DECISIONS.md`; the same change is OpenEra PR #33.
