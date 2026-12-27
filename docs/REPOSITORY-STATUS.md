@@ -20,7 +20,7 @@ The default branch contains the imported native foundation and the merged work r
 | [#27](https://github.com/HelaFaye/SixEra/pull/27) | Versioned experiment-result schema and offline comparator | [#52073881293](https://github.com/HelaFaye/SixEra/actions/runs/52073881293) passed | Open draft; stacked on #26 |
 | [#28](https://github.com/HelaFaye/SixEra/pull/28) | Independent DescriptorDirtySet oracle and concurrent-drain test | [#52081561383](https://github.com/HelaFaye/SixEra/actions/runs/52081561383) in progress at last check | Open draft; stacked on descriptor PR #5 |
 
-PR #28's previous exact-head run [#52080560580](https://github.com/HelaFaye/SixEra/actions/runs/52080560580) failed only the clang-format job; MSVC + Core Check, Clang-CL build/CTest and compatibility-doc checks passed. The formatting issue was corrected on the newer head. The newer run is authoritative and must pass before the oracle is considered CI-verified.
+PR #28 runs [#52080560580](https://github.com/HelaFaye/SixEra/actions/runs/52080560580) and [#52081561383](https://github.com/HelaFaye/SixEra/actions/runs/52081561383) both failed only clang-format; compatibility docs passed, and the MSVC + Core Check and Clang-CL build/test jobs passed on #52081561383. The declaration was adjusted again at exact head `602e0f100795b6b759145efea2c0466a602ea5e1`. A workflow run for this newest head had not appeared at the last check, so the oracle is not yet CI-verified.
 
 The comparative protocol and result comparator are foundations, not a completed benchmark system. There is not yet a competing-implementation adapter, deterministic benchmark driver, local performance dataset, or actual-title A/B qualification.
 
