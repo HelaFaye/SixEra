@@ -95,10 +95,3 @@ target_compile_definitions(OpenEraTests PRIVATE
 catch_discover_tests(OpenEraTests)
 
 
-# Local-only microbenchmarks are excluded from default and hosted CI builds.
-if(OPENERA_BUILD_BENCHMARKS)
-    add_executable(DescriptorDirtySetBench DescriptorDirtySetBench.cpp)
-    target_link_libraries(DescriptorDirtySetBench PRIVATE
-        OpenEra::Graphics
-        OpenEra::CompileOptions)
-endif()
