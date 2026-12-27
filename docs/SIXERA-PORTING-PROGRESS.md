@@ -1,20 +1,23 @@
 # SixEra porting progress
 
-Last updated: 2026-12-26 (comparative evaluation protocol added)
+Last updated: 2026-12-26 (comparative record schema and offline comparator added)
 
 ## Mission and architecture
 
 SixEra is the GTA VI-focused native C++ implementation of the VIctory feature set on the OpenEra C++20 / Windows x64 / D3D12 foundation. The target is one native C++ runtime; the private Rust submodule is a pinned source reference, not a second runtime. Full parity remains an engineering objective subject to the source-admissibility requirements in `AGENTS.md`, `docs/PORTING-DECISIONS.md` and `docs/ASSET-POLICY.md`.
 
-## Comparative evaluation direction — protocol defined, harness not yet implemented (2026-12-26)
+## Comparative evaluation direction — schema and offline comparator implemented (2026-12-26)
 
 The goal of the OpenEra/SixEra testing work is to measure competing approaches against one another and select the fastest approach that remains within the required correctness/accuracy envelope. SixEra owns the broader candidate and optimization comparisons; OpenEra remains a separate general GameCore target, and every proposed backport must independently satisfy OpenEra's original contribution rules.
 
-A proposed decision contract is now documented in [COMPARATIVE-EVALUATION-PROTOCOL.md](COMPARATIVE-EVALUATION-PROTOCOL.md). It requires an independent correctness oracle and hard correctness gate before performance ranking, fixed workloads and target environments, paired repeated A/B runs, per-platform results, uncertainty/spread reporting, and a Pareto view when metrics trade off. PortWatch VI rankings are discovery signals only; exact source revisions and provenance remain mandatory.
+The decision contract is documented in [COMPARATIVE-EVALUATION-PROTOCOL.md](COMPARATIVE-EVALUATION-PROTOCOL.md). The first executable layer is now present:
+- [Versioned experiment record v1](COMPARATIVE-EVALUATION-RECORD-V1.md) and [JSON Schema](schemas/comparative-experiment-v1.schema.json) define sanitized experiment, candidate, provenance, paired-run, oracle, correctness and metric fields.
+- [Offline comparator](../tools/compare_experiments.py) validates records, requires complete correctness-test accounting and source admissibility, pairs valid runs, and reports median speedup, IQR and a deterministic 95% percentile-bootstrap interval.
+- Synthetic unit tests cover a correct faster candidate, a fast-but-incorrect candidate, insufficient pairs, invalidated runs, source inadmissibility, malformed pairing and baseline failure. The tests run in the lightweight CI lint job.
 
-This is a **design/documentation milestone, not an implemented benchmark system**. Deterministic replay, a versioned experiment/result schema, candidate selection, per-run measurement capture, offline comparison/statistics and an end-to-end A/B qualification remain future work. Existing synthetic CI does not qualify title behavior or target-device performance. Under current SixEra policy, game content and title-derived captures remain outside GitHub CI; real-title comparisons must run locally.
+This is **not a completed benchmark system**. The comparator consumes recorded measurements; it does not capture telemetry, execute workloads, implement replay, establish independent subsystem oracles, measure statistical power, or qualify hardware/title behavior. Its bootstrap interval is an initial offline decision aid, not a substitute for the protocol's full qualification review. Actual-title inputs and outputs remain local/private; no game content or title-derived capture is added to GitHub CI.
 
-OpenEra PR [#30](https://github.com/HelaFaye/OpenEra/pull/30) adds frame-time P50/P95/P99 and maximum reporting and is still open as of 2026-12-26. It is not yet part of OpenEra main or SixEra; consume it only through a reviewed OpenEra-base sync after merge.
+Next: establish the first subsystem-specific independent oracle, then make baseline/candidate selection and a deterministic synthetic workload driver feed this record. Keep actual-title A/B qualification local.
 
 ## Source and repository state
 
