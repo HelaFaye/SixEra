@@ -7,6 +7,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <exception>
+#include <iterator>
 #include <set>
 #include <span>
 #include <string>
@@ -73,21 +74,27 @@ uint32_t NextDeterministic(uint32_t& state) noexcept
 template <typename T>
 bool ParseInteger(std::string_view value, T& result) noexcept
 {
-    const auto [end, error] = std::from_chars(value.begin(), value.end(), result);
-    return error == std::errc{} && end == value.end();
+    const char* const first = value.data();
+#pragma warning(suppress : 26481) // from_chars requires a pointer range.
+    const char* const last = first + value.size();
+    const auto [end, error] = std::from_chars(first, last, result);
+    return error == std::errc{} && end == last;
 }
 
 template <typename T>
 bool AppendJsonNumber(std::string& output, T value)
 {
     std::array<char, 64> buffer{};
-    const auto [end, error] = std::to_chars(buffer.begin(), buffer.end(), value);
+    char* const first = buffer.data();
+#pragma warning(suppress : 26481) // to_chars requires a pointer range.
+    char* const last = first + buffer.size();
+    const auto [end, error] = std::to_chars(first, last, value);
     if (error != std::errc{})
     {
         return false;
     }
 
-    output.append(buffer.begin(), end);
+    output.append(first, static_cast<std::size_t>(std::distance(first, end)));
     return true;
 }
 
