@@ -593,6 +593,11 @@ int main(int argc, char** argv)
             PrintUsage();
             return 2;
         }
+        if (options.Workload == "controlled-half-full-take" && options.Slots % 2U != 0)
+        {
+            PrintUsage();
+            return 2;
+        }
         if (options.Workload != "multi-writer-drainer" && options.Workload != "controlled-half-full-take" &&
             options.Operations == 0)
         {
