@@ -638,16 +638,28 @@ int main(int argc, char** argv)
         const double elapsedNsPerOperation =
             static_cast<double>(result.ElapsedNs) / static_cast<double>(result.OperationCount);
 
-        std::cout << kCandidateJsonPrefix << options.Candidate
-                  << kWorkloadJsonPrefix << options.Workload
-                  << kCorrectJsonPrefix << (result.Correct ? "true" : "false")
-                  << kFailedCasesJsonPrefix << result.FailedCases
-                  << kOperationCountJsonPrefix << result.OperationCount
-                  << kElapsedNsJsonPrefix << result.ElapsedNs
-                  << kOperationsPerSecondJsonPrefix << operationsPerSecond
-                  << kElapsedNsPerOperationJsonPrefix << elapsedNsPerOperation
-                  << kTakeLatencyNsJsonPrefix << result.TakeLatencyNs
-                  << kDrainedItemsJsonPrefix << result.DrainedItems << '}' << '\n';
+        std::cout << kCandidateJsonPrefix
+                  << options.Candidate
+                  << kWorkloadJsonPrefix
+                  << options.Workload
+                  << kCorrectJsonPrefix
+                  << (result.Correct ? "true" : "false")
+                  << kFailedCasesJsonPrefix
+                  << result.FailedCases
+                  << kOperationCountJsonPrefix
+                  << result.OperationCount
+                  << kElapsedNsJsonPrefix
+                  << result.ElapsedNs
+                  << kOperationsPerSecondJsonPrefix
+                  << operationsPerSecond
+                  << kElapsedNsPerOperationJsonPrefix
+                  << elapsedNsPerOperation
+                  << kTakeLatencyNsJsonPrefix
+                  << result.TakeLatencyNs
+                  << kDrainedItemsJsonPrefix
+                  << result.DrainedItems
+                  << '}'
+                  << '\n';
 
         return 0;
     }
