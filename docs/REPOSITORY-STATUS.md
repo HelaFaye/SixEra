@@ -18,7 +18,7 @@ The default branch contains the imported native foundation and the merged work r
 |---|---|---|---|
 | [#26](https://github.com/HelaFaye/SixEra/pull/26) | Comparative correctness/performance protocol | [#52072933060](https://github.com/HelaFaye/SixEra/actions/runs/52072933060) passed | Open draft; targets main |
 | [#27](https://github.com/HelaFaye/SixEra/pull/27) | Versioned experiment-result schema and offline comparator | [#52073881293](https://github.com/HelaFaye/SixEra/actions/runs/52073881293) passed | Open draft; stacked on #26 |
-| [#28](https://github.com/HelaFaye/SixEra/pull/28) | Independent DescriptorDirtySet oracle and concurrent-drain test | [#52081561383](https://github.com/HelaFaye/SixEra/actions/runs/52081561383) in progress at last check | Open draft; stacked on descriptor PR #5 |
+| [#28](https://github.com/HelaFaye/SixEra/pull/28) | Independent DescriptorDirtySet oracle and concurrent-drain test | [#52081561383](https://github.com/HelaFaye/SixEra/actions/runs/52081561383) failed clang-format on the preceding head; a formatting correction is on head `602e0f100795b6b759145efea2c0466a602ea5e1`, awaiting its own CI run | Open draft; stacked on descriptor PR #5 |
 
 PR #28 runs [#52080560580](https://github.com/HelaFaye/SixEra/actions/runs/52080560580) and [#52081561383](https://github.com/HelaFaye/SixEra/actions/runs/52081561383) both failed only clang-format; compatibility docs passed, and the MSVC + Core Check and Clang-CL build/test jobs passed on #52081561383. The declaration was adjusted again at exact head `602e0f100795b6b759145efea2c0466a602ea5e1`. A workflow run for this newest head had not appeared at the last check, so the oracle is not yet CI-verified.
 
