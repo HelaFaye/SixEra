@@ -7,6 +7,7 @@
 #include <exception>
 #include <iostream>
 #include <set>
+#include <sstream>
 #include <string_view>
 #include <thread>
 #include <vector>
@@ -638,28 +639,29 @@ int main(int argc, char** argv)
         const double elapsedNsPerOperation =
             static_cast<double>(result.ElapsedNs) / static_cast<double>(result.OperationCount);
 
-        std::cout << kCandidateJsonPrefix
-                  << options.Candidate
-                  << kWorkloadJsonPrefix
-                  << options.Workload
-                  << kCorrectJsonPrefix
-                  << (result.Correct ? "true" : "false")
-                  << kFailedCasesJsonPrefix
-                  << result.FailedCases
-                  << kOperationCountJsonPrefix
-                  << result.OperationCount
-                  << kElapsedNsJsonPrefix
-                  << result.ElapsedNs
-                  << kOperationsPerSecondJsonPrefix
-                  << operationsPerSecond
-                  << kElapsedNsPerOperationJsonPrefix
-                  << elapsedNsPerOperation
-                  << kTakeLatencyNsJsonPrefix
-                  << result.TakeLatencyNs
-                  << kDrainedItemsJsonPrefix
-                  << result.DrainedItems
-                  << '}'
-                  << '\n';
+        std::ostringstream json;
+        json << kCandidateJsonPrefix;
+        json << options.Candidate;
+        json << kWorkloadJsonPrefix;
+        json << options.Workload;
+        json << kCorrectJsonPrefix;
+        json << (result.Correct ? "true" : "false");
+        json << kFailedCasesJsonPrefix;
+        json << result.FailedCases;
+        json << kOperationCountJsonPrefix;
+        json << result.OperationCount;
+        json << kElapsedNsJsonPrefix;
+        json << result.ElapsedNs;
+        json << kOperationsPerSecondJsonPrefix;
+        json << operationsPerSecond;
+        json << kElapsedNsPerOperationJsonPrefix;
+        json << elapsedNsPerOperation;
+        json << kTakeLatencyNsJsonPrefix;
+        json << result.TakeLatencyNs;
+        json << kDrainedItemsJsonPrefix;
+        json << result.DrainedItems;
+        json << '}';
+        std::cout << json.str() << '\n';
 
         return 0;
     }
