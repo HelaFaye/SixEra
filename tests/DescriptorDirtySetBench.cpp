@@ -551,9 +551,11 @@ void PrintUsage() noexcept
 
 } // namespace
 
+// clang-format off
 #ifdef _MSC_VER
-#  pragma warning(suppress : 26461) // The standard C++ entry-point signature requires char**.
+#pragma warning(suppress : 26461) // The standard C++ entry-point signature requires char**.
 #endif
+// clang-format on
 int main(int argc, char** argv)
 {
     if (argc < 0 || argv == nullptr)
