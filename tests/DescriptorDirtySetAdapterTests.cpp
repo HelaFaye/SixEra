@@ -139,6 +139,7 @@ TEST_CASE("Atomic and mutex candidates retain unique marks under concurrent drai
         std::atomic<uint32_t> activeWorkers{kWorkers};
         std::atomic<uint32_t> drainedCount{0};
         std::atomic<bool> invalidSlot{false};
+        std::atomic<bool> invalidMark{false};
         std::atomic<bool> duplicateDrain{false};
         std::vector<std::thread> workers;
         std::vector<std::thread> drainers;
@@ -182,14 +183,13 @@ TEST_CASE("Atomic and mutex candidates retain unique marks under concurrent drai
         for (uint32_t worker = 0; worker < kWorkers; ++worker)
         {
             workers.emplace_back(
-                [worker, &actual, &activeWorkers]
+                [worker, &actual, &activeWorkers, &invalidMark]
                 {
                     for (uint32_t slot = worker; slot < kSlots; slot += kWorkers)
                     {
                         if (!actual->Mark(slot))
                         {
-                            // The tested slot range is valid; an invalid result is detected below.
-                            activeWorkers.fetch_add(kWorkers + 1, std::memory_order_relaxed);
+                            invalidMark.store(true, std::memory_order_relaxed);
                             break;
                         }
                     }
@@ -208,6 +208,7 @@ TEST_CASE("Atomic and mutex candidates retain unique marks under concurrent drai
         recordBatch();
 
         CHECK_FALSE(invalidSlot.load(std::memory_order_relaxed));
+        CHECK_FALSE(invalidMark.load(std::memory_order_relaxed));
         CHECK_FALSE(duplicateDrain.load(std::memory_order_relaxed));
         CHECK(drainedCount.load(std::memory_order_relaxed) == kSlots);
         for (uint32_t slot = 0; slot < kSlots; ++slot)
