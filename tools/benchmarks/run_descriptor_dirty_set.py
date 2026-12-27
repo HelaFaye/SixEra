@@ -51,16 +51,22 @@ def workload_identity(workload: str, seed: int, slots: int, operations: int) -> 
     payload = json.dumps(
         {
             "workload": workload,
-            "seed": seed,
+            "seed": None if workload == "controlled-half-full-take" else seed,
             "slots": slots,
-            "operations": None if workload == "multi-writer-drainer" else operations,
+            "operations": None if workload in ("multi-writer-drainer", "controlled-half-full-take") else operations,
             "generator": "xorshift32-v1",
         },
         sort_keys=True,
         separators=(",", ":"),
     ).encode("utf-8")
-    return (f"synthetic:descriptor-dirty-set:{workload}:seed={seed}:slots={slots}:"
-            f"operations={operations}:sha256:{hashlib.sha256(payload).hexdigest()}")
+    seed_label = "not-applicable" if workload == "controlled-half-full-take" else str(seed)
+    operations_label = "not-applicable" if workload in (
+        "multi-writer-drainer", "controlled-half-full-take"
+    ) else str(operations)
+    return (
+        f"synthetic:descriptor-dirty-set:{workload}:seed={seed_label}:slots={slots}:"
+        f"operations={operations_label}:sha256:{hashlib.sha256(payload).hexdigest()}"
+    )
 
 
 def build_command(
@@ -213,9 +219,13 @@ def make_record(
                         "passed_tests": 1 if correct else 0,
                         "failed_tests": 0 if correct else 1,
                         "oracle_id": (
-                            "ordered-set-differential-v1"
-                            if workload != "multi-writer-drainer"
-                            else "unique-mark-exact-once-v1"
+                            "half-full-take-exact-order-v1"
+                            if workload == "controlled-half-full-take"
+                            else (
+                                "unique-mark-exact-once-v1"
+                                if workload == "multi-writer-drainer"
+                                else "ordered-set-differential-v1"
+                            )
                         ),
                     },
                     "measurements": {"primary": measurement},
@@ -331,6 +341,8 @@ def main(argv: list[str] | None = None) -> int:
     run_stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S%fZ")
     any_correctness_failure = False
 
+    paired_results_by_workload: dict[str, list[tuple[str, dict[str, dict[str, Any]]]]] = {}
+
     for workload in args.workloads:
         for candidate in CANDIDATES:
             for _ in range(args.warmup_runs):
@@ -359,28 +371,53 @@ def main(argv: list[str] | None = None) -> int:
                     any_correctness_failure = True
             paired_results.append((pair_id, results_by_candidate))
 
+        paired_results_by_workload[workload] = paired_results
         workload_short = workload.replace("-", "_")
-        for metric_name in METRICS:
-            experiment_id = f"descriptor-dirty-set-{workload_short}-{metric_name}-{run_stamp}"
-            record = make_record(
-                experiment_id=experiment_id,
-                workload=workload,
-                seed=args.seed,
-                slots=args.slots,
-                operations=args.operations,
-                environment_fingerprint=args.environment_fingerprint,
-                practical_threshold_percent=args.practical_threshold_percent,
-                minimum_pairs=args.pairs,
-                baseline_commit=args.baseline_commit,
-                candidate_commit=args.candidate_commit,
-                metric_name=metric_name,
-                pairs=paired_results,
-            )
-            destination = output_dir / f"{experiment_id}.json"
-            if destination.exists():
-                raise RunnerError(f"refusing to overwrite an existing result record: {destination}")
-            destination.write_text(json.dumps(record, indent=2, sort_keys=True) + "\n", encoding="utf-8")
-            print(destination)
+        experiment_id = f"descriptor-dirty-set-{workload_short}-operations_per_second-{run_stamp}"
+        record = make_record(
+            experiment_id=experiment_id,
+            workload=workload,
+            seed=args.seed,
+            slots=args.slots,
+            operations=args.operations,
+            environment_fingerprint=args.environment_fingerprint,
+            practical_threshold_percent=args.practical_threshold_percent,
+            minimum_pairs=args.pairs,
+            baseline_commit=args.baseline_commit,
+            candidate_commit=args.candidate_commit,
+            metric_name="operations_per_second",
+            pairs=paired_results,
+        )
+        destination = output_dir / f"{experiment_id}.json"
+        if destination.exists():
+            raise RunnerError(f"refusing to overwrite an existing result record: {destination}")
+        destination.write_text(json.dumps(record, indent=2, sort_keys=True) + "\\n", encoding="utf-8")
+        print(destination)
+
+    # Every invocation also measures the same controlled half-full Take operation.
+    # Store it once as its own experiment rather than repeating identical drain data
+    # under each unrelated operation-stream workload identity.
+    drain_source_workload = args.workloads[0]
+    drain_experiment_id = f"descriptor-dirty-set-controlled-half-full-take-latency-{run_stamp}"
+    drain_record = make_record(
+        experiment_id=drain_experiment_id,
+        workload="controlled-half-full-take",
+        seed=args.seed,
+        slots=args.slots,
+        operations=args.operations,
+        environment_fingerprint=args.environment_fingerprint,
+        practical_threshold_percent=args.practical_threshold_percent,
+        minimum_pairs=args.pairs,
+        baseline_commit=args.baseline_commit,
+        candidate_commit=args.candidate_commit,
+        metric_name="take_latency_ns",
+        pairs=paired_results_by_workload[drain_source_workload],
+    )
+    drain_destination = output_dir / f"{drain_experiment_id}.json"
+    if drain_destination.exists():
+        raise RunnerError(f"refusing to overwrite an existing result record: {drain_destination}")
+    drain_destination.write_text(json.dumps(drain_record, indent=2, sort_keys=True) + "\\n", encoding="utf-8")
+    print(drain_destination)
 
     return 1 if any_correctness_failure else 0
 
