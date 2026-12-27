@@ -39,7 +39,7 @@ The default baseline commit is the exact descriptor PR #5 feature head used when
 
 Available workloads are `sparse`, `dense`, `repeated-mark`, `remove-heavy`, and `multi-writer-drainer`. The default run exercises all five with a fixed seed and 8,192 slots. Sequential workloads make 50,000 operation attempts; the concurrent workload makes one unique mark per slot and drains while writers are active. Change workload inputs only before the run and preserve the exact values for repetition.
 
-The runner writes one `operations_per_second` (higher-is-better) experiment record per selected operation workload. It writes one additional `take_latency_ns` (lower-is-better) experiment for a separately controlled drain of a half-populated bitmap. That controlled Take is identical regardless of operation-stream workload, so it is deliberately recorded once with its own workload identity rather than duplicated under each workload.
+The runner writes one `operations_per_second` (higher-is-better) experiment record per selected operation workload. It then invokes the executable separately with `--workload controlled-half-full-take` and writes one `take_latency_ns` (lower-is-better) experiment for that half-populated bitmap drain. This invocation has its own correctness preflight and timed Take; it does not reuse correctness state or measurements from an operation-stream workload.
 
 These are independent experiments; do not combine them into one score. The concurrent workload's throughput includes thread startup and the writer/drainer execution, and counts successful unique-slot marks. The separate drain-latency measurement is not the same as total concurrent-drain completion time.
 
