@@ -89,7 +89,7 @@ bool AppendJsonNumber(std::string& output, T value)
     return true;
 }
 
-bool IsSupportedWorkload(std::string_view workload)
+bool IsSupportedWorkload(std::string_view workload) noexcept
 {
     if (workload == "sparse" || workload == "dense" || workload == "repeated-mark")
     {
