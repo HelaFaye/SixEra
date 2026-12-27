@@ -175,9 +175,7 @@ TEST_CASE("Descriptor dirty set agrees with an independent ordered-set oracle", 
     CHECK(actual.All() == std::vector<uint32_t>(expected.begin(), expected.end()));
 }
 
-TEST_CASE(
-    "Concurrent dirty-set drains neither lose nor duplicate unique marks",
-    "[graphics][descriptors][oracle][concurrency]")
+TEST_CASE("Concurrent dirty-set drains neither lose nor duplicate unique marks", "[graphics][descriptors][oracle][concurrency]")
 {
     constexpr uint32_t kSlots = 8192;
     constexpr uint32_t kWorkers = 8;
