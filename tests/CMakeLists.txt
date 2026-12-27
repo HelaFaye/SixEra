@@ -22,6 +22,7 @@ add_executable(OpenEraTests
     CpuEmulationTests.cpp
     CrashReportingTests.cpp
     DescriptorDirtySetTests.cpp
+    DescriptorDirtySetAdapterTests.cpp
     DescriptorRecordTableTests.cpp
     DescriptorHeapTrackerTests.cpp
     CrtFileTests.cpp
@@ -92,3 +93,12 @@ target_compile_definitions(OpenEraTests PRIVATE
     OPENERA_EXPECTED_VERSION="${OPENERA_VERSION}")
 
 catch_discover_tests(OpenEraTests)
+
+
+# Local-only microbenchmarks are excluded from default and hosted CI builds.
+if(OPENERA_BUILD_BENCHMARKS)
+    add_executable(DescriptorDirtySetBench DescriptorDirtySetBench.cpp)
+    target_link_libraries(DescriptorDirtySetBench PRIVATE
+        OpenEra::Graphics
+        OpenEra::CompileOptions)
+endif()
