@@ -540,7 +540,7 @@ Measurement MeasureConcurrent(const Options& options)
     return result;
 }
 
-void PrintUsage()
+void PrintUsage() noexcept
 {
     std::fputs("Usage: DescriptorDirtySetBench --candidate atomic|mutex\n", stderr);
     std::fputs("  --workload sparse|dense|repeated-mark|remove-heavy\n", stderr);
