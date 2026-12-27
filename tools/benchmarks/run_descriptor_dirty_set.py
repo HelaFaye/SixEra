@@ -1,0 +1,393 @@
+#!/usr/bin/env python3
+"""Run paired local DescriptorDirtySet microbenchmarks and emit v1 records.
+
+The executable performs its own oracle preflight for every invocation. This
+runner adds warm-up, counterbalanced candidate order, repeat collection, and
+sanitized version-1 experiment records. It never reads title files or traces.
+"""
+
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import math
+import re
+import subprocess
+import sys
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any
+
+SCHEMA_VERSION = "1.0.0"
+BASELINE_COMMIT = "bc09bca77583ccc173b1d23dbddab2538ff29b"
+CANDIDATES = ("atomic", "mutex")
+WORKLOADS = ("sparse", "dense", "repeated-mark", "remove-heavy", "multi-writer-drainer")
+METRICS = {
+    "operations_per_second": ("ops/s", "higher_is_better"),
+    "take_latency_ns": ("ns", "lower_is_better"),
+}
+SHA_PATTERN = re.compile(r"^[0-9a-f]{40}$")
+
+
+class RunnerError(RuntimeError):
+    """A benchmark invocation or its output is invalid."""
+
+
+def validate_commit(value: str, label: str) -> str:
+    if not SHA_PATTERN.fullmatch(value):
+        raise argparse.ArgumentTypeError(f"{label} must be a full lowercase 40-character commit SHA")
+    return value
+
+
+def pair_order(index: int) -> tuple[tuple[str, str], str]:
+    """Return AB, BA, BA, AB counterbalancing and an auditable pair suffix."""
+    if index % 4 in (0, 3):
+        return (("atomic", "mutex"), "AB")
+    return (("mutex", "atomic"), "BA")
+
+
+def workload_identity(workload: str, seed: int, slots: int, operations: int) -> str:
+    payload = json.dumps(
+        {
+            "workload": workload,
+            "seed": seed,
+            "slots": slots,
+            "operations": operations,
+            "generator": "xorshift32-v1",
+        },
+        sort_keys=True,
+        separators=(",", ":"),
+    ).encode("utf-8")
+    return "synthetic:descriptor-dirty-set:sha256:" + hashlib.sha256(payload).hexdigest()
+
+
+def build_command(
+    executable: Path,
+    candidate: str,
+    workload: str,
+    seed: int,
+    slots: int,
+    operations: int,
+) -> list[str]:
+    if candidate not in CANDIDATES:
+        raise RunnerError(f"unsupported candidate: {candidate}")
+    if workload not in WORKLOADS:
+        raise RunnerError(f"unsupported workload: {workload}")
+    return [
+        str(executable),
+        "--candidate",
+        candidate,
+        "--workload",
+        workload,
+        "--seed",
+        str(seed),
+        "--slots",
+        str(slots),
+        "--operations",
+        str(operations),
+    ]
+
+
+def parse_benchmark_output(stdout: str, stderr: str = "") -> dict[str, Any]:
+    lines = [line.strip() for line in stdout.splitlines() if line.strip()]
+    if not lines:
+        raise RunnerError(f"benchmark emitted no JSON output; stderr={stderr[-2000:]!r}")
+    try:
+        result = json.loads(lines[-1])
+    except json.JSONDecodeError as error:
+        raise RunnerError(f"benchmark output is not valid JSON: {error}; stderr={stderr[-2000:]!r}") from error
+    if not isinstance(result, dict):
+        raise RunnerError("benchmark JSON result must be an object")
+
+    required = (
+        "candidate",
+        "workload",
+        "correct",
+        "failed_cases",
+        "operation_count",
+        "elapsed_ns",
+        "operations_per_second",
+        "take_latency_ns",
+    )
+    missing = [key for key in required if key not in result]
+    if missing:
+        raise RunnerError(f"benchmark JSON is missing fields: {', '.join(missing)}")
+    if result["candidate"] not in CANDIDATES or result["workload"] not in WORKLOADS:
+        raise RunnerError("benchmark reported an unknown candidate or workload")
+    if not isinstance(result["correct"], bool):
+        raise RunnerError("benchmark correct field must be boolean")
+    for key in ("failed_cases", "operation_count", "elapsed_ns", "take_latency_ns"):
+        value = result[key]
+        if isinstance(value, bool) or not isinstance(value, int) or value < 0:
+            raise RunnerError(f"benchmark {key} must be a non-negative integer")
+    if result["operation_count"] <= 0 or result["elapsed_ns"] <= 0 or result["take_latency_ns"] <= 0:
+        raise RunnerError("benchmark operation count and timing measurements must be positive")
+    throughput = result["operations_per_second"]
+    if isinstance(throughput, bool) or not isinstance(throughput, (int, float)):
+        raise RunnerError("benchmark operations_per_second must be numeric")
+    if not math.isfinite(float(throughput)) or float(throughput) <= 0.0:
+        raise RunnerError("benchmark operations_per_second must be finite and positive")
+    if result["correct"] != (result["failed_cases"] == 0):
+        raise RunnerError("benchmark correctness flag disagrees with failed_cases")
+    return result
+
+
+def invoke(
+    executable: Path,
+    candidate: str,
+    workload: str,
+    seed: int,
+    slots: int,
+    operations: int,
+    timeout_seconds: float,
+) -> dict[str, Any]:
+    command = build_command(executable, candidate, workload, seed, slots, operations)
+    try:
+        completed = subprocess.run(
+            command,
+            check=False,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=timeout_seconds,
+        )
+    except (OSError, subprocess.TimeoutExpired) as error:
+        raise RunnerError(f"could not complete {' '.join(command)}: {error}") from error
+    if completed.returncode != 0:
+        raise RunnerError(
+            f"benchmark exited {completed.returncode}: {' '.join(command)}; "
+            f"stdout={completed.stdout[-2000:]!r}; stderr={completed.stderr[-2000:]!r}"
+        )
+    result = parse_benchmark_output(completed.stdout, completed.stderr)
+    if result["candidate"] != candidate or result["workload"] != workload:
+        raise RunnerError("benchmark output candidate/workload does not match the requested invocation")
+    return result
+
+
+def make_record(
+    *,
+    experiment_id: str,
+    workload: str,
+    seed: int,
+    slots: int,
+    operations: int,
+    environment_fingerprint: str,
+    practical_threshold_percent: float,
+    minimum_pairs: int,
+    baseline_commit: str,
+    candidate_commit: str,
+    metric_name: str,
+    pairs: list[tuple[str, dict[str, dict[str, Any]]]],
+) -> dict[str, Any]:
+    if metric_name not in METRICS:
+        raise RunnerError(f"unsupported primary metric: {metric_name}")
+    unit, direction = METRICS[metric_name]
+    candidate_commits = {
+        "atomic": baseline_commit,
+        "mutex": candidate_commit,
+    }
+    runs: list[dict[str, Any]] = []
+    for pair_id, results_by_candidate in pairs:
+        for candidate in CANDIDATES:
+            result = results_by_candidate[candidate]
+            correct = result["correct"]
+            failed_cases = result["failed_cases"]
+            measurement = result[metric_name]
+            if isinstance(measurement, bool) or not isinstance(measurement, (int, float)):
+                raise RunnerError(f"{candidate} has an invalid {metric_name} measurement")
+            measurement = float(measurement)
+            if not math.isfinite(measurement) or measurement <= 0:
+                raise RunnerError(f"{candidate} {metric_name} must be finite and positive")
+
+            runs.append(
+                {
+                    "pair_id": pair_id,
+                    "candidate_id": "atomic-bitset" if candidate == "atomic" else "mutex-bitmap",
+                    "valid": True,
+                    "correctness": {
+                        "status": "pass" if correct else "fail",
+                        "required_tests": 1,
+                        "passed_tests": 1 if correct else 0,
+                        "failed_tests": 0 if correct else 1,
+                        "oracle_id": (
+                            "ordered-set-differential-v1"
+                            if workload != "multi-writer-drainer"
+                            else "unique-mark-exact-once-v1"
+                        ),
+                    },
+                    "measurements": {"primary": measurement},
+                    "measured_samples": result["operation_count"],
+                }
+            )
+
+    settings = {
+        "workload": workload,
+        "seed": seed,
+        "slots": slots,
+        "operations": operations,
+        "warmup_policy": "two per candidate, excluded from measurements",
+        "pair_order": "ABBA counterbalanced in four-pair cycles; AB/BA encoded in pair_id",
+    }
+    return {
+        "schema_version": SCHEMA_VERSION,
+        "experiment": {
+            "id": experiment_id,
+            "subsystem": "graphics.descriptor-dirty-set",
+            "workload_id": workload_identity(workload, seed, slots, operations),
+            "environment_fingerprint": environment_fingerprint,
+            "primary_metric": {
+                "name": metric_name,
+                "unit": unit,
+                "direction": direction,
+            },
+            "baseline_candidate_id": "atomic-bitset",
+            "practical_threshold_percent": practical_threshold_percent,
+            "minimum_pairs": minimum_pairs,
+        },
+        "candidates": [
+            {
+                "id": "atomic-bitset",
+                "implementation_commit": candidate_commits["atomic"],
+                "source_admissible": True,
+            },
+            {
+                "id": "mutex-bitmap",
+                "implementation_commit": candidate_commits["mutex"],
+                "source_admissible": True,
+            },
+        ],
+        "runs": runs,
+    }
+
+
+def positive_float(value: str) -> float:
+    try:
+        result = float(value)
+    except ValueError as error:
+        raise argparse.ArgumentTypeError("must be a number") from error
+    if not math.isfinite(result) or result < 0.0:
+        raise argparse.ArgumentTypeError("must be finite and non-negative")
+    return result
+
+
+def positive_int(value: str) -> int:
+    try:
+        result = int(value, 10)
+    except ValueError as error:
+        raise argparse.ArgumentTypeError("must be an integer") from error
+    if result <= 0 or result > 0xFFFFFFFF:
+        raise argparse.ArgumentTypeError("must be between 1 and 2^32-1")
+    return result
+
+
+def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--benchmark", required=True, type=Path, help="Path to DescriptorDirtySetBench.exe")
+    parser.add_argument("--output-dir", required=True, type=Path, help="Local directory for sanitized JSON records")
+    parser.add_argument("--candidate-commit", required=True, type=lambda x: validate_commit(x, "candidate commit"))
+    parser.add_argument("--baseline-commit", default=BASELINE_COMMIT, type=lambda x: validate_commit(x, "baseline commit"))
+    parser.add_argument("--environment-fingerprint", required=True, help="Sanitized, non-personal environment identifier")
+    parser.add_argument("--practical-threshold-percent", required=True, type=positive_float)
+    parser.add_argument("--pairs", type=int, default=10, help="Measured paired repetitions (minimum 10)")
+    parser.add_argument("--warmup-runs", type=int, default=2)
+    parser.add_argument("--seed", type=positive_int, default=0x51A7E123)
+    parser.add_argument("--slots", type=positive_int, default=8192)
+    parser.add_argument("--operations", type=positive_int, default=50000)
+    parser.add_argument("--timeout-seconds", type=positive_float, default=300.0)
+    parser.add_argument(
+        "--workloads",
+        default=",".join(WORKLOADS),
+        help="Comma-separated workload names: " + ", ".join(WORKLOADS),
+    )
+    args = parser.parse_args(argv)
+
+    if args.pairs < 10:
+        parser.error("--pairs must be at least 10 to establish a comparison")
+    if args.warmup_runs < 1:
+        parser.error("--warmup-runs must be at least 1")
+    if args.slots < 256:
+        parser.error("--slots must be at least 256")
+    if args.timeout_seconds <= 0:
+        parser.error("--timeout-seconds must be positive")
+    if not args.environment_fingerprint.strip():
+        parser.error("--environment-fingerprint cannot be empty")
+    workloads = tuple(item.strip() for item in args.workloads.split(",") if item.strip())
+    if not workloads or len(set(workloads)) != len(workloads) or any(item not in WORKLOADS for item in workloads):
+        parser.error("--workloads contains an empty, duplicate, or unsupported workload")
+    args.workloads = workloads
+
+    if not args.benchmark.is_file():
+        parser.error(f"benchmark executable does not exist: {args.benchmark}")
+    return args
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = parse_args(argv)
+    executable = args.benchmark.resolve()
+    output_dir = args.output_dir.resolve()
+    output_dir.mkdir(parents=True, exist_ok=True)
+    run_stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+    any_correctness_failure = False
+
+    for workload in args.workloads:
+        for candidate in CANDIDATES:
+            for warmup_index in range(args.warmup_runs):
+                warmup = invoke(
+                    executable, candidate, workload, args.seed, args.slots,
+                    args.operations, args.timeout_seconds
+                )
+                if not warmup["correct"]:
+                    raise RunnerError(
+                        f"warm-up correctness failed for {candidate}/{workload}: "
+                        f"{warmup['failed_cases']} failed cases"
+                    )
+
+        paired_results: list[tuple[str, dict[str, dict[str, Any]]]] = []
+        for pair_index in range(args.pairs):
+            order, suffix = pair_order(pair_index)
+            pair_id = f"pair-{pair_index + 1:03d}-{suffix}"
+            results_by_candidate: dict[str, dict[str, Any]] = {}
+            for candidate in order:
+                result = invoke(
+                    executable, candidate, workload, args.seed, args.slots,
+                    args.operations, args.timeout_seconds
+                )
+                results_by_candidate[candidate] = result
+                if not result["correct"]:
+                    any_correctness_failure = True
+            paired_results.append((pair_id, results_by_candidate))
+
+        workload_short = workload.replace("-", "_")
+        for metric_name in METRICS:
+            experiment_id = f"descriptor-dirty-set-{workload_short}-{metric_name}-{run_stamp}"
+            record = make_record(
+                experiment_id=experiment_id,
+                workload=workload,
+                seed=args.seed,
+                slots=args.slots,
+                operations=args.operations,
+                environment_fingerprint=args.environment_fingerprint,
+                practical_threshold_percent=args.practical_threshold_percent,
+                minimum_pairs=args.pairs,
+                baseline_commit=args.baseline_commit,
+                candidate_commit=args.candidate_commit,
+                metric_name=metric_name,
+                pairs=paired_results,
+            )
+            destination = output_dir / f"{experiment_id}.json"
+            if destination.exists():
+                raise RunnerError(f"refusing to overwrite an existing result record: {destination}")
+            destination.write_text(json.dumps(record, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+            print(destination)
+
+    return 1 if any_correctness_failure else 0
+
+
+if __name__ == "__main__":
+    try:
+        raise SystemExit(main())
+    except RunnerError as error:
+        print(f"descriptor benchmark runner: {error}", file=sys.stderr)
+        raise SystemExit(2)
