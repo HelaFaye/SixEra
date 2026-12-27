@@ -568,22 +568,26 @@ int main(int argc, char** argv)
     try
     {
         Options options;
-        for (std::size_t index = 1; index < arguments.size(); ++index)
+        auto nextArgument = arguments.begin();
+        ++nextArgument; // argv[0] is the executable name.
+        while (nextArgument != arguments.end())
         {
-            if (arguments[index] == nullptr)
+            if (*nextArgument == nullptr)
             {
                 PrintUsage();
                 return 2;
             }
 
-            const std::string_view argument(arguments[index]);
-            if (index + 1 >= arguments.size() || arguments[index + 1] == nullptr)
+            const std::string_view argument(*nextArgument);
+            ++nextArgument;
+            if (nextArgument == arguments.end() || *nextArgument == nullptr)
             {
                 PrintUsage();
                 return 2;
             }
 
-            const std::string_view value(arguments[++index]);
+            const std::string_view value(*nextArgument);
+            ++nextArgument;
             if (argument == "--candidate")
             {
                 options.Candidate = value;
