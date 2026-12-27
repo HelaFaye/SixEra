@@ -8,6 +8,8 @@ Inventory audit: 2026-12-19. The pinned source tree has 272 tracked files and 33
 
 This matrix is the work tracker for full VIctory feature parity. A source pin or a plan is not an implementation. Each row must end in tested native C++ parity, a retained superior OpenEra implementation, or a concrete blocker/deprecation decision.
 
+For competing implementations, parity tests are only the correctness gate. Use [the comparative evaluation protocol](COMPARATIVE-EVALUATION-PROTOCOL.md) to compare admissible candidates against the same oracle/workload and select the fastest correct approach with repeatable evidence. No candidate is selected from PortWatch rank, donor defaults, or a single benchmark. Keep performance qualification and GTA VI title verification distinct from host CI status.
+
 ## Status vocabulary
 
 - Not started: source behaviour inventoried; no native implementation yet.
