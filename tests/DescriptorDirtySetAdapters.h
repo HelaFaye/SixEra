@@ -17,8 +17,8 @@ class IDirtySet
 public:
     virtual ~IDirtySet() = default;
 
-    [[nodiscard]] virtual bool Mark(uint32_t slot) noexcept = 0;
-    [[nodiscard]] virtual bool Remove(uint32_t slot) noexcept = 0;
+    [[nodiscard]] virtual bool Mark(uint32_t slot) = 0;
+    [[nodiscard]] virtual bool Remove(uint32_t slot) = 0;
     [[nodiscard]] virtual std::vector<uint32_t> All(uint64_t mask = ~uint64_t{0}) const = 0;
     [[nodiscard]] virtual std::vector<uint32_t> Part(uint32_t parts, uint32_t part) const = 0;
     [[nodiscard]] virtual std::vector<uint32_t> Take() = 0;
@@ -34,8 +34,8 @@ public:
     {
     }
 
-    [[nodiscard]] bool Mark(uint32_t slot) noexcept override { return m_set.Mark(slot); }
-    [[nodiscard]] bool Remove(uint32_t slot) noexcept override { return m_set.Remove(slot); }
+    [[nodiscard]] bool Mark(uint32_t slot) override { return m_set.Mark(slot); }
+    [[nodiscard]] bool Remove(uint32_t slot) override { return m_set.Remove(slot); }
     [[nodiscard]] std::vector<uint32_t> All(uint64_t mask = ~uint64_t{0}) const override
     {
         return m_set.All(mask);
