@@ -1,0 +1,68 @@
+name: Bug report
+description: Something in OpenEra crashes, fails to build, or behaves incorrectly.
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Do not attach or link game files, dumps, keys, or copyrighted binaries. Logs and descriptions only.
+  - type: textarea
+    id: description
+    attributes:
+      label: What happened?
+      description: What you expected, and what happened instead.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Build with ...
+        2. Run ...
+        3. See error
+    validations:
+      required: true
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      options:
+        - Build system / tooling
+        - Core
+        - Loader (PE / XVD / XVC)
+        - Kernel
+        - Graphics
+        - Audio
+        - Input
+        - Other / unsure
+    validations:
+      required: true
+  - type: input
+    id: commit
+    attributes:
+      label: OpenEra commit or version
+      placeholder: e.g. 98fac91
+    validations:
+      required: true
+  - type: textarea
+    id: environment
+    attributes:
+      label: Environment
+      description: Windows version, compiler (MSVC / Clang-CL and version), CMake version, GPU and driver if relevant.
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs
+      description: Relevant OpenEra log output or build errors.
+      render: text
+  - type: textarea
+    id: log-file
+    attributes:
+      label: Log file
+      description: |
+        If it happened while running a title, attach `openera.log`. Drag it into this box, or click the bar under the box to choose it.
+        Every run saves one in `%LOCALAPPDATA%\OpenEra\Titles\<title identity>\Reports\<start time>\`. OpenEra prints the folder when the run starts and ends. Open the newest one.
+      placeholder: Drop openera.log here.

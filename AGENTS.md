@@ -2,6 +2,12 @@
 
 These rules apply throughout SixEra. Follow inherited OpenEra CONTRIBUTING.md, README, COMPATIBILITY.md, and the SixEra documentation.
 
+## SixEra product boundary and source pin
+- SixEra is the GTA VI-focused implementation of the VIctory feature set on the OpenEra C++20 / Windows x64 / D3D12 foundation. The product target is one coherent native C++ runtime; the Rust VIctory submodule is an immutable implementation reference, not a second engine to ship.
+- The native baseline is OpenEra commit `4512c123b1c4330e91daa361ebd2cc5c04b63573`. The private source reference is `vendor/VIctory`, pinned to HelaFaye/Belobug-VIctory commit `7048b758c18635fecec685ab2fcfcc0c5d68fd41`. Preserve that pin until a separately reviewed source update is approved.
+- The feature-parity matrix is an inventory and engineering target, not permission to import restricted reverse-engineering observations. Every source-derived change remains subject to the clean-room and source-admissibility rules below and OpenEra's original CONTRIBUTING.md for any proposed OpenEra backport.
+- Before substantial work, also read `docs/ENGINE-INTEGRATION.md`, `docs/VICTORY-FEATURE-PARITY.md`, and the current `docs/HANDOFF-2026-12-19.md`.
+
 ## Purpose and repository boundaries
 - SixEra is the GTA VI-focused optimization fork of OpenEra. Keep generally useful GameCore fixes in OpenEra; keep title-specific profiles, renderer experiments, benchmarks, and patches here.
 - Preserve the exact OpenEra source baseline and record every later upstream sync.

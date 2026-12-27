@@ -1,0 +1,3 @@
+[submodule "vendor/VIctory"]
+	path = vendor/VIctory
+	url = https://github.com/HelaFaye/Belobug-HUD-Audit-Handoff.git

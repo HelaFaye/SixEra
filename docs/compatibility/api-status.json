@@ -1,0 +1,380 @@
+{
+  "categories": [
+    {
+      "name": "GDK runtime",
+      "modules": [
+        {
+          "name": "XGameRuntime",
+          "functions": {
+            "XGameRuntimeInitialize": "implemented",
+            "XGameRuntimeUninitialize": "implemented",
+            "XGameRuntimeIsFeatureAvailable": "implemented",
+            "XGameGetXboxTitleId": "implemented",
+            "XSystemGetDeviceType": "implemented",
+            "XSystemGetConsoleId": "implemented",
+            "XSystemGetAppSpecificDeviceId": "missing",
+            "XSystemGetXboxLiveSandboxId": "implemented",
+            "XSystemGetAnalyticsInfo": "implemented",
+            "XPackageGetCurrentProcessPackageIdentifier": "missing",
+            "XPackageGetUserLocale": "implemented",
+            "XLaunchUri": "missing",
+            "XPackageEnumeratePackages": "missing",
+            "XPersistentLocalStorageGetPathSize": "missing"
+          }
+        },
+        {
+          "name": "XTaskQueue",
+          "functions": {
+            "XTaskQueueCreate": "implemented",
+            "XTaskQueueCreateComposite": "implemented",
+            "XTaskQueueGetPort": "implemented",
+            "XTaskQueueDuplicateHandle": "implemented",
+            "XTaskQueueDispatch": "implemented",
+            "XTaskQueueCloseHandle": "implemented",
+            "XTaskQueueTerminate": "implemented",
+            "XTaskQueueSubmitCallback": "implemented",
+            "XTaskQueueSubmitDelayedCallback": "implemented",
+            "XTaskQueueRegisterWaiter": "implemented",
+            "XTaskQueueUnregisterWaiter": "implemented",
+            "XTaskQueueRegisterMonitor": "implemented",
+            "XTaskQueueUnregisterMonitor": "implemented",
+            "XTaskQueueGetCurrentProcessTaskQueue": "implemented",
+            "XTaskQueueSetCurrentProcessTaskQueue": "implemented"
+          }
+        },
+        {
+          "name": "XAsync",
+          "functions": {
+            "XAsyncBegin": "implemented",
+            "XAsyncComplete": "implemented",
+            "XAsyncGetStatus": "implemented",
+            "XAsyncGetResultSize": "implemented",
+            "XAsyncGetResult": "implemented",
+            "XAsyncCancel": "implemented",
+            "XAsyncRun": "implemented",
+            "XAsyncSchedule": "implemented"
+          }
+        },
+        {
+          "name": "XUser",
+          "functions": {
+            "XUserAddAsync": "missing",
+            "XUserAddResult": "missing",
+            "XUserDuplicateHandle": "missing",
+            "XUserCloseHandle": "missing",
+            "XUserGetId": "missing",
+            "XUserGetLocalId": "missing",
+            "XUserGetGamertag": "missing",
+            "XUserGetState": "missing",
+            "XUserGetIsGuest": "missing",
+            "XUserGetAgeGroup": "missing",
+            "XUserCheckPrivilege": "missing",
+            "XUserRegisterForChangeEvent": "missing",
+            "XUserUnregisterForChangeEvent": "missing",
+            "XUserGetGamerPictureAsync": "missing",
+            "XUserGetGamerPictureResultSize": "missing",
+            "XUserGetGamerPictureResult": "missing"
+          }
+        },
+        {
+          "name": "XGameSave",
+          "functions": {
+            "XGameSaveInitializeProvider": "missing",
+            "XGameSaveInitializeProviderAsync": "missing",
+            "XGameSaveInitializeProviderResult": "missing",
+            "XGameSaveCloseProvider": "missing",
+            "XGameSaveGetRemainingQuota": "missing",
+            "XGameSaveCreateContainer": "missing",
+            "XGameSaveCloseContainer": "missing",
+            "XGameSaveEnumerateContainerInfo": "missing",
+            "XGameSaveCreateUpdate": "missing",
+            "XGameSaveSubmitBlobWrite": "missing",
+            "XGameSaveSubmitUpdate": "missing",
+            "XGameSaveCloseUpdate": "missing",
+            "XGameSaveReadBlobData": "missing"
+          }
+        },
+        {
+          "name": "XNetworking",
+          "functions": {
+            "XNetworkingGetConnectivityHint": "implemented",
+            "XNetworkingRegisterConnectivityHintChanged": "missing",
+            "XNetworkingUnregisterConnectivityHintChanged": "missing"
+          }
+        },
+        {
+          "name": "XMem / XThread",
+          "functions": {
+            "XMemAllocDefault": "missing",
+            "XMemFreeDefault": "missing",
+            "XMemSetAllocationHooks": "missing",
+            "XThreadIsTimeSensitive": "implemented",
+            "XThreadSetTimeSensitive": "implemented"
+          }
+        }
+      ]
+    },
+    {
+      "name": "Windows system",
+      "modules": [
+        {
+          "name": "Files",
+          "functions": {
+            "CreateFileW": "implemented",
+            "ReadFile": "implemented",
+            "WriteFile": "implemented",
+            "CloseHandle": "implemented",
+            "GetFileSizeEx": "implemented",
+            "SetFilePointerEx": "implemented",
+            "GetFileAttributesW": "implemented",
+            "FindFirstFileW": "implemented",
+            "FindNextFileW": "implemented",
+            "FindClose": "implemented",
+            "CreateDirectoryW": "implemented",
+            "DeleteFileW": "implemented",
+            "CreateFile2": "implemented",
+            "CreateFileMappingFromApp": "implemented",
+            "FlushViewOfFile": "implemented"
+          }
+        },
+        {
+          "name": "Memory",
+          "functions": {
+            "VirtualAlloc": "implemented",
+            "VirtualFree": "implemented",
+            "VirtualProtect": "implemented",
+            "VirtualQuery": "implemented",
+            "HeapAlloc": "implemented",
+            "HeapFree": "implemented",
+            "GetProcessHeap": "implemented",
+            "VirtualAlloc2": "implemented",
+            "MapViewOfFile3": "implemented",
+            "GlobalMemoryStatusEx": "implemented",
+            "K32GetProcessMemoryInfo": "implemented",
+            "GetLargePageMinimum": "implemented"
+          }
+        },
+        {
+          "name": "Threads and TLS",
+          "functions": {
+            "CreateThread": "implemented",
+            "ExitThread": "implemented",
+            "GetCurrentThreadId": "implemented",
+            "SetThreadPriority": "implemented",
+            "SetThreadAffinityMask": "implemented",
+            "SetThreadDescription": "implemented",
+            "Sleep": "implemented",
+            "SleepEx": "implemented",
+            "SwitchToThread": "implemented",
+            "TlsAlloc": "implemented",
+            "TlsGetValue": "implemented",
+            "TlsSetValue": "implemented",
+            "TlsFree": "implemented",
+            "GetThreadDescription": "implemented",
+            "SetThreadIdealProcessorEx": "implemented",
+            "GetCurrentThreadStackLimits": "implemented",
+            "QueryThreadCycleTime": "implemented"
+          }
+        },
+        {
+          "name": "Synchronization",
+          "functions": {
+            "InitializeCriticalSection": "implemented",
+            "EnterCriticalSection": "implemented",
+            "LeaveCriticalSection": "implemented",
+            "DeleteCriticalSection": "implemented",
+            "InitializeSRWLock": "implemented",
+            "AcquireSRWLockExclusive": "implemented",
+            "ReleaseSRWLockExclusive": "implemented",
+            "CreateEventW": "implemented",
+            "SetEvent": "implemented",
+            "ResetEvent": "implemented",
+            "WaitForSingleObject": "implemented",
+            "WaitForMultipleObjects": "implemented",
+            "WaitOnAddress": "implemented",
+            "CreateWaitableTimerExW": "implemented"
+          }
+        },
+        {
+          "name": "Time and process",
+          "functions": {
+            "QueryPerformanceCounter": "implemented",
+            "QueryPerformanceFrequency": "implemented",
+            "GetSystemTimeAsFileTime": "implemented",
+            "GetTickCount64": "implemented",
+            "GetSystemInfo": "implemented",
+            "GetLastError": "implemented",
+            "SetLastError": "implemented",
+            "OutputDebugStringW": "implemented",
+            "GetModuleHandleW": "implemented",
+            "GetProcAddress": "implemented",
+            "LoadLibraryExW": "implemented",
+            "GetSystemTimePreciseAsFileTime": "implemented",
+            "QueryUnbiasedInterruptTime": "implemented",
+            "GetLogicalProcessorInformationEx": "implemented",
+            "RtlCaptureStackBackTrace": "partial"
+          }
+        },
+        {
+          "name": "Other system libraries",
+          "functions": {
+            "WSAStartup": "implemented",
+            "WSAPoll": "implemented",
+            "CoInitializeEx": "partial",
+            "RoInitialize": "missing",
+            "GetAdaptersAddresses": "missing",
+            "NtQuerySystemInformation": "missing",
+            "NtQueryInformationProcess": "missing",
+            "NtAllocateVirtualMemory": "missing",
+            "NtDelayExecution": "missing",
+            "RtlGetVersion": "missing"
+          }
+        },
+        {
+          "name": "WinHTTP",
+          "functions": {
+            "WinHttpOpen": "missing",
+            "WinHttpConnect": "missing",
+            "WinHttpOpenRequest": "missing",
+            "WinHttpAddRequestHeaders": "missing",
+            "WinHttpSendRequest": "missing",
+            "WinHttpWriteData": "missing",
+            "WinHttpReceiveResponse": "missing",
+            "WinHttpQueryHeaders": "missing",
+            "WinHttpQueryDataAvailable": "missing",
+            "WinHttpReadData": "missing",
+            "WinHttpQueryOption": "missing",
+            "WinHttpSetOption": "missing",
+            "WinHttpSetTimeouts": "missing",
+            "WinHttpSetStatusCallback": "missing",
+            "WinHttpCrackUrl": "missing",
+            "WinHttpCloseHandle": "missing"
+          }
+        },
+        {
+          "name": "Certificates (CRYPT32)",
+          "functions": {
+            "CertOpenSystemStoreW": "missing",
+            "CertFindChainInStore": "missing",
+            "CertFreeCertificateChain": "missing",
+            "CertCloseStore": "missing"
+          }
+        },
+        {
+          "name": "Media Foundation",
+          "functions": {
+            "MFStartup": "missing",
+            "MFShutdown": "missing",
+            "MFCreateAttributes": "missing",
+            "MFCreateMediaType": "missing",
+            "MFCreateSourceResolver": "missing",
+            "MFGetSystemTime": "missing",
+            "MFCreateSourceReaderFromMediaSource": "missing"
+          }
+        }
+      ]
+    },
+    {
+      "name": "Direct3D 12",
+      "modules": [
+        {
+          "name": "ID3D12Device",
+          "functions": {
+            "CreateCommandQueue": "partial",
+            "CreateCommandAllocator": "partial",
+            "CreateCommandList": "partial",
+            "CreateGraphicsPipelineState": "partial",
+            "CreateComputePipelineState": "partial",
+            "CreateRootSignature": "partial",
+            "CreateDescriptorHeap": "partial",
+            "GetDescriptorHandleIncrementSize": "partial",
+            "CreateConstantBufferView": "partial",
+            "CreateShaderResourceView": "partial",
+            "CreateUnorderedAccessView": "partial",
+            "CreateRenderTargetView": "partial",
+            "CreateDepthStencilView": "partial",
+            "CreateSampler": "missing",
+            "CreateCommittedResource": "partial",
+            "CreateHeap": "partial",
+            "CreatePlacedResource": "partial",
+            "CreateFence": "partial"
+          }
+        },
+        {
+          "name": "ID3D12GraphicsCommandList",
+          "functions": {
+            "Close": "partial",
+            "Reset": "partial",
+            "DrawInstanced": "partial",
+            "DrawIndexedInstanced": "missing",
+            "Dispatch": "partial",
+            "ExecuteIndirect": "partial",
+            "CopyBufferRegion": "partial",
+            "CopyTextureRegion": "partial",
+            "ResourceBarrier": "partial",
+            "SetPipelineState": "partial",
+            "SetGraphicsRootSignature": "partial",
+            "SetComputeRootSignature": "partial",
+            "SetDescriptorHeaps": "partial",
+            "SetGraphicsRootDescriptorTable": "partial",
+            "SetGraphicsRoot32BitConstants": "partial",
+            "IASetPrimitiveTopology": "partial",
+            "IASetVertexBuffers": "partial",
+            "IASetIndexBuffer": "missing",
+            "RSSetViewports": "partial",
+            "RSSetScissorRects": "partial",
+            "OMSetRenderTargets": "partial",
+            "ClearRenderTargetView": "partial",
+            "ClearDepthStencilView": "missing"
+          }
+        },
+        {
+          "name": "ID3D12CommandQueue",
+          "functions": {
+            "ExecuteCommandLists": "partial",
+            "Signal": "partial",
+            "Wait": "partial"
+          }
+        }
+      ]
+    },
+    {
+      "name": "Input and audio",
+      "modules": [
+        {
+          "name": "GameInput",
+          "functions": {
+            "GameInputCreate": "implemented",
+            "IGameInput::GetCurrentReading": "missing",
+            "IGameInput::GetNextReading": "missing",
+            "IGameInput::GetPreviousReading": "missing",
+            "IGameInput::RegisterDeviceCallback": "missing",
+            "IGameInput::UnregisterCallback": "missing",
+            "IGameInput::FindDeviceFromId": "missing",
+            "IGameInputReading::GetGamepadState": "missing",
+            "IGameInputReading::GetTimestamp": "missing",
+            "IGameInputReading::GetDevice": "missing",
+            "IGameInputDevice::GetDeviceInfo": "missing",
+            "IGameInputDevice::SetRumbleState": "missing"
+          }
+        },
+        {
+          "name": "XAudio2",
+          "functions": {
+            "XAudio2Create": "missing",
+            "IXAudio2::CreateMasteringVoice": "missing",
+            "IXAudio2::CreateSourceVoice": "missing",
+            "IXAudio2::CreateSubmixVoice": "missing",
+            "IXAudio2::StartEngine": "missing",
+            "IXAudio2::StopEngine": "missing",
+            "IXAudio2SourceVoice::SubmitSourceBuffer": "missing",
+            "IXAudio2SourceVoice::Start": "missing",
+            "IXAudio2SourceVoice::Stop": "missing",
+            "IXAudio2SourceVoice::FlushSourceBuffers": "missing",
+            "IXAudio2Voice::SetVolume": "missing"
+          }
+        }
+      ]
+    }
+  ]
+}
