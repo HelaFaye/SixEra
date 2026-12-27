@@ -8,6 +8,7 @@
 #include <cstdio>
 #include <exception>
 #include <set>
+#include <string>
 #include <string_view>
 #include <thread>
 #include <vector>
@@ -39,7 +40,6 @@ struct Operation
 };
 
 using OperationList = std::vector<Operation>;
-using JsonBuffer = std::array<char, 1024>;
 
 struct Options
 {
@@ -75,24 +75,20 @@ bool ParseInteger(std::string_view value, T& result)
     return error == std::errc{} && end == value.data() + value.size();
 }
 
-template <typename... Args>
-bool AppendJson(JsonBuffer& output, std::size_t& used, const char* format, Args... args) noexcept
+template <typename T>
+bool AppendJsonNumber(std::string& output, T value)
 {
-    if (used >= output.size())
+    std::array<char, 64> buffer{};
+    const auto [end, error] = std::to_chars(buffer.data(), buffer.data() + buffer.size(), value);
+    if (error != std::errc{})
     {
         return false;
     }
 
-    const std::size_t remaining = output.size() - used;
-    const int written = std::snprintf(output.data() + used, remaining, format, args...);
-    if (written < 0 || static_cast<std::size_t>(written) >= remaining)
-    {
-        return false;
-    }
-
-    used += static_cast<std::size_t>(written);
+    output.append(buffer.data(), static_cast<std::size_t>(end - buffer.data()));
     return true;
 }
+
 
 bool IsSupportedWorkload(std::string_view workload)
 {
@@ -649,31 +645,50 @@ int main(int argc, char** argv)
         const double elapsedNsPerOperation =
             static_cast<double>(result.ElapsedNs) / static_cast<double>(result.OperationCount);
 
-        JsonBuffer out{};
-        std::size_t len = 0;
-        const int candidateLength = static_cast<int>(options.Candidate.size());
-        const int workloadLength = static_cast<int>(options.Workload.size());
-        const auto operationCount = static_cast<unsigned long long>(result.OperationCount);
-        const auto elapsedNs = static_cast<unsigned long long>(result.ElapsedNs);
-        const auto takeLatencyNs = static_cast<unsigned long long>(result.TakeLatencyNs);
-        const auto drainedItems = static_cast<unsigned long long>(result.DrainedItems);
-        auto add = [&out, &len](const char* fmt, auto... args) noexcept { return AppendJson(out, len, fmt, args...); };
-
-        bool complete = add(R"({"candidate":"%.*s",)", candidateLength, options.Candidate.data());
-        complete = complete && add(R"("workload":"%.*s",)", workloadLength, options.Workload.data());
-        complete = complete && add(R"("correct":%s,)", result.Correct ? "true" : "false");
-        complete = complete && add(R"("failed_cases":%u,)", result.FailedCases);
-        complete = complete && add(R"("operation_count":%llu,)", operationCount);
-        complete = complete && add(R"("elapsed_ns":%llu,)", elapsedNs);
-        complete = complete && add(R"("operations_per_second":%.17g,)", operationsPerSecond);
-        complete = complete && add(R"("elapsed_ns_per_operation":%.17g,)", elapsedNsPerOperation);
-        complete = complete && add(R"("take_latency_ns":%llu,)", takeLatencyNs);
-        complete = complete && add(R"("drained_items":%llu})", drainedItems);
-        if (!complete)
+        std::string output = R"({"candidate":")";
+        output.append(options.Candidate.data(), options.Candidate.size());
+        output.append(R"(","workload":")");
+        output.append(options.Workload.data(), options.Workload.size());
+        output.append(R"(","correct":)");
+        output.append(result.Correct ? "true" : "false");
+        output.append(R"(,"failed_cases":)");
+        if (!AppendJsonNumber(output, result.FailedCases))
         {
             return 2;
         }
-        if (std::fwrite(out.data(), 1, len, stdout) != len || std::fputc('\n', stdout) == EOF)
+        output.append(R"(,"operation_count":)");
+        if (!AppendJsonNumber(output, result.OperationCount))
+        {
+            return 2;
+        }
+        output.append(R"(,"elapsed_ns":)");
+        if (!AppendJsonNumber(output, result.ElapsedNs))
+        {
+            return 2;
+        }
+        output.append(R"(,"operations_per_second":)");
+        if (!AppendJsonNumber(output, operationsPerSecond))
+        {
+            return 2;
+        }
+        output.append(R"(,"elapsed_ns_per_operation":)");
+        if (!AppendJsonNumber(output, elapsedNsPerOperation))
+        {
+            return 2;
+        }
+        output.append(R"(,"take_latency_ns":)");
+        if (!AppendJsonNumber(output, result.TakeLatencyNs))
+        {
+            return 2;
+        }
+        output.append(R"(,"drained_items":)");
+        if (!AppendJsonNumber(output, result.DrainedItems))
+        {
+            return 2;
+        }
+        output.append('}');
+        output.push_back('\n');
+        if (std::fwrite(output.data(), 1, output.size(), stdout) != output.size())
         {
             return 2;
         }
