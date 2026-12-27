@@ -1,6 +1,7 @@
 #pragma once
 
 #include <bit>
+#include <cstddef>
 #include <cstdint>
 #include <memory>
 #include <mutex>
@@ -62,7 +63,7 @@ public:
     {
     }
 
-    [[nodiscard]] bool Mark(uint32_t slot) noexcept override
+    [[nodiscard]] bool Mark(uint32_t slot) override
     {
         if (slot >= m_slotCount)
         {
@@ -74,7 +75,7 @@ public:
         return true;
     }
 
-    [[nodiscard]] bool Remove(uint32_t slot) noexcept override
+    [[nodiscard]] bool Remove(uint32_t slot) override
     {
         if (slot >= m_slotCount)
         {
