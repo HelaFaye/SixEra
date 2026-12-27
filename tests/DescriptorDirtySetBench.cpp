@@ -534,103 +534,103 @@ int main(int argc, char** argv)
     try
     {
         Options options;
-    for (int index = 1; index < argc; ++index)
-    {
-        const std::string_view argument(argv[index]);
-        if (index + 1 >= argc)
+        for (int index = 1; index < argc; ++index)
+        {
+            const std::string_view argument(argv[index]);
+            if (index + 1 >= argc)
+            {
+                PrintUsage();
+                return 2;
+            }
+
+            const std::string_view value(argv[++index]);
+            if (argument == "--candidate")
+            {
+                options.Candidate = value;
+            }
+            else if (argument == "--workload")
+            {
+                options.Workload = value;
+            }
+            else if (argument == "--seed")
+            {
+                if (!ParseInteger(value, options.Seed))
+                {
+                    PrintUsage();
+                    return 2;
+                }
+            }
+            else if (argument == "--slots")
+            {
+                if (!ParseInteger(value, options.Slots))
+                {
+                    PrintUsage();
+                    return 2;
+                }
+            }
+            else if (argument == "--operations")
+            {
+                if (!ParseInteger(value, options.Operations))
+                {
+                    PrintUsage();
+                    return 2;
+                }
+            }
+            else
+            {
+                PrintUsage();
+                return 2;
+            }
+        }
+
+        if (options.Candidate != "atomic" && options.Candidate != "mutex")
+        {
+            PrintUsage();
+            return 2;
+        }
+        if (!IsSupportedWorkload(options.Workload) || options.Slots < 256)
+        {
+            PrintUsage();
+            return 2;
+        }
+        if (options.Workload != "multi-writer-drainer" && options.Workload != "controlled-half-full-take" &&
+            options.Operations == 0)
         {
             PrintUsage();
             return 2;
         }
 
-        const std::string_view value(argv[++index]);
-        if (argument == "--candidate")
+        Measurement result;
+        if (options.Workload == "multi-writer-drainer")
         {
-            options.Candidate = value;
+            result = MeasureConcurrent(options);
         }
-        else if (argument == "--workload")
+        else if (options.Workload == "controlled-half-full-take")
         {
-            options.Workload = value;
-        }
-        else if (argument == "--seed")
-        {
-            if (!ParseInteger(value, options.Seed))
-            {
-                PrintUsage();
-                return 2;
-            }
-        }
-        else if (argument == "--slots")
-        {
-            if (!ParseInteger(value, options.Slots))
-            {
-                PrintUsage();
-                return 2;
-            }
-        }
-        else if (argument == "--operations")
-        {
-            if (!ParseInteger(value, options.Operations))
-            {
-                PrintUsage();
-                return 2;
-            }
+            result = MeasureControlledDrain(options);
         }
         else
         {
-            PrintUsage();
-            return 2;
+            result = MeasureSequential(options, BuildOperations(options));
         }
-    }
 
-    if (options.Candidate != "atomic" && options.Candidate != "mutex")
-    {
-        PrintUsage();
-        return 2;
-    }
-    if (!IsSupportedWorkload(options.Workload) || options.Slots < 256)
-    {
-        PrintUsage();
-        return 2;
-    }
-    if (options.Workload != "multi-writer-drainer" && options.Workload != "controlled-half-full-take" &&
-        options.Operations == 0)
-    {
-        PrintUsage();
-        return 2;
-    }
+        const double seconds = static_cast<double>(result.ElapsedNs) / 1'000'000'000.0;
+        const double operationsPerSecond = static_cast<double>(result.OperationCount) / seconds;
+        const double elapsedNsPerOperation =
+            static_cast<double>(result.ElapsedNs) / static_cast<double>(result.OperationCount);
 
-    Measurement result;
-    if (options.Workload == "multi-writer-drainer")
-    {
-        result = MeasureConcurrent(options);
-    }
-    else if (options.Workload == "controlled-half-full-take")
-    {
-        result = MeasureControlledDrain(options);
-    }
-    else
-    {
-        result = MeasureSequential(options, BuildOperations(options));
-    }
+        std::cout << R"({"candidate":")" << options.Candidate
+                  << R"(","workload":")" << options.Workload
+                  << R"(,"correct":)" << (result.Correct ? "true" : "false")
+                  << R"(,"failed_cases":)" << result.FailedCases
+                  << R"(,"operation_count":)" << result.OperationCount
+                  << R"(,"elapsed_ns":)" << result.ElapsedNs
+                  << R"(,"operations_per_second":)" << operationsPerSecond
+                  << R"(,"elapsed_ns_per_operation":)" << elapsedNsPerOperation
+                  << R"(,"take_latency_ns":)" << result.TakeLatencyNs
+                  << R"(,"drained_items":)" << result.DrainedItems << '}' << '\n';
 
-    const double seconds = static_cast<double>(result.ElapsedNs) / 1'000'000'000.0;
-    const double operationsPerSecond = static_cast<double>(result.OperationCount) / seconds;
-    const double elapsedNsPerOperation =
-        static_cast<double>(result.ElapsedNs) / static_cast<double>(result.OperationCount);
-
-    std::cout << R"({"candidate":")" << options.Candidate
-              << R"(","workload":")" << options.Workload
-              << R"(,"correct":)" << (result.Correct ? "true" : "false")
-              << R"(,"failed_cases":)" << result.FailedCases
-              << R"(,"operation_count":)" << result.OperationCount
-              << R"(,"elapsed_ns":)" << result.ElapsedNs
-              << R"(,"operations_per_second":)" << operationsPerSecond
-              << R"(,"elapsed_ns_per_operation":)" << elapsedNsPerOperation
-              << R"(,"take_latency_ns":)" << result.TakeLatencyNs
-              << R"(,"drained_items":)" << result.DrainedItems << '}' << '\n';
-
-    return 0;
+        return 0;
     }
     catch (const std::exception& error)
     {
