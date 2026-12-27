@@ -3,9 +3,9 @@
 #include <atomic>
 #include <charconv>
 #include <chrono>
+#include <cstddef>
 #include <cstdint>
 #include <cstdio>
-#include <cstddef>
 #include <exception>
 #include <set>
 #include <string_view>
@@ -19,7 +19,6 @@ using OpenEra::Graphics::Testing::CreateDirtySetAdapter;
 namespace
 {
 using Clock = std::chrono::steady_clock;
-
 
 enum class OperationKind : uint8_t
 {
@@ -73,6 +72,29 @@ bool ParseInteger(std::string_view value, T& result)
 {
     const auto [end, error] = std::from_chars(value.data(), value.data() + value.size(), result);
     return error == std::errc{} && end == value.data() + value.size();
+}
+
+template <typename... Args>
+bool AppendJson(
+    std::array<char, 1024>& output,
+    std::size_t& used,
+    const char* format,
+    Args... args) noexcept
+{
+    if (used >= output.size())
+    {
+        return false;
+    }
+
+    const std::size_t remaining = output.size() - used;
+    const int written = std::snprintf(output.data() + used, remaining, format, args...);
+    if (written < 0 || static_cast<std::size_t>(written) >= remaining)
+    {
+        return false;
+    }
+
+    used += static_cast<std::size_t>(written);
+    return true;
 }
 
 bool IsSupportedWorkload(std::string_view workload)
@@ -527,11 +549,10 @@ Measurement MeasureConcurrent(const Options& options)
 
 void PrintUsage()
 {
-    std::fputs(
-        "Usage: DescriptorDirtySetBench --candidate atomic|mutex --workload "
-        "sparse|dense|repeated-mark|remove-heavy|multi-writer-drainer|controlled-half-full-take "
-        "[--seed N] [--slots N] [--operations N]\n",
-        stderr);
+    std::fputs("Usage: DescriptorDirtySetBench --candidate atomic|mutex\n", stderr);
+    std::fputs("  --workload sparse|dense|repeated-mark|remove-heavy\n", stderr);
+    std::fputs("  --workload multi-writer-drainer|controlled-half-full-take\n", stderr);
+    std::fputs("  [--seed N] [--slots N] [--operations N]\n", stderr);
 }
 
 } // namespace
@@ -632,32 +653,37 @@ int main(int argc, char** argv)
             static_cast<double>(result.ElapsedNs) / static_cast<double>(result.OperationCount);
 
         std::array<char, 1024> output{};
-        const int written = std::snprintf(
-            output.data(),
-            output.size(),
-            "{\"candidate\":\"%.*s\",\"workload\":\"%.*s\",\"correct\":%s,"
-            "\"failed_cases\":%u,\"operation_count\":%llu,\"elapsed_ns\":%llu,"
-            "\"operations_per_second\":%.17g,\"elapsed_ns_per_operation\":%.17g,"
-            "\"take_latency_ns\":%llu,\"drained_items\":%llu}",
-            static_cast<int>(options.Candidate.size()),
-            options.Candidate.data(),
-            static_cast<int>(options.Workload.size()),
-            options.Workload.data(),
-            result.Correct ? "true" : "false",
-            result.FailedCases,
-            static_cast<unsigned long long>(result.OperationCount),
-            static_cast<unsigned long long>(result.ElapsedNs),
-            operationsPerSecond,
-            elapsedNsPerOperation,
-            static_cast<unsigned long long>(result.TakeLatencyNs),
+        std::size_t outputLength = 0;
+        const int candidateLength = static_cast<int>(options.Candidate.size());
+        const int workloadLength = static_cast<int>(options.Workload.size());
+        bool complete = AppendJson(output, outputLength, R"({"candidate":"%.*s",)", candidateLength,
+                                   options.Candidate.data());
+        complete = complete && AppendJson(output, outputLength, R"("workload":"%.*s",)", workloadLength,
+                                          options.Workload.data());
+        complete = complete && AppendJson(output, outputLength, R"("correct":%s,)",
+                                          result.Correct ? "true" : "false");
+        complete = complete && AppendJson(output, outputLength, R"("failed_cases":%u,)", result.FailedCases);
+        complete = complete && AppendJson(
+            output, outputLength, R"("operation_count":%llu,)",
+            static_cast<unsigned long long>(result.OperationCount));
+        complete = complete && AppendJson(
+            output, outputLength, R"("elapsed_ns":%llu,)",
+            static_cast<unsigned long long>(result.ElapsedNs));
+        complete = complete && AppendJson(
+            output, outputLength, R"("operations_per_second":%.17g,)", operationsPerSecond);
+        complete = complete && AppendJson(
+            output, outputLength, R"("elapsed_ns_per_operation":%.17g,)", elapsedNsPerOperation);
+        complete = complete && AppendJson(
+            output, outputLength, R"("take_latency_ns":%llu,)",
+            static_cast<unsigned long long>(result.TakeLatencyNs));
+        complete = complete && AppendJson(
+            output, outputLength, R"("drained_items":%llu})",
             static_cast<unsigned long long>(result.DrainedItems));
-        if (written < 0 || static_cast<std::size_t>(written) >= output.size())
+        if (!complete)
         {
             return 2;
         }
-        if (std::fwrite(output.data(), 1, static_cast<std::size_t>(written), stdout) !=
-                static_cast<std::size_t>(written) ||
-            std::fputc('\n', stdout) == EOF)
+        if (std::fwrite(output.data(), 1, outputLength, stdout) != outputLength || std::fputc('\n', stdout) == EOF)
         {
             return 2;
         }
