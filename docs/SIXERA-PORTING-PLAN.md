@@ -1,6 +1,6 @@
 # SixEra porting plan
 
-Last revised: 2026-12-20
+Last revised: 2026-12-26
 
 ## Objective
 
@@ -34,6 +34,10 @@ The full-parity inventory below describes capabilities to assess; it does not au
 - Where OpenEra is demonstrably more complete or better tested, keep that implementation and port the missing VIctory semantics/optimizations into it.
 - Use a subsystem comparison and public API/behaviour contracts; do not force a Rust/C++ one-to-one translation where the ownership or execution model differs.
 - SixEra is not an exception to OpenEra policy. **Only backport changes that independently comply with OpenEra's original `CONTRIBUTING.md`**; require a separate clean-room/provenance review and OpenEra verification. GPL compatibility by itself is insufficient.
+
+## Comparative evaluation policy
+
+Parity and implementation provenance are necessary but not sufficient to select an optimization. For each subsystem with multiple plausible approaches, compare the known-good native baseline and each admissible candidate against the same correctness oracle, workload, build settings, and target platform. Correctness is a hard eligibility gate; among candidates that pass it, select based on repeatable performance evidence and resource/stability trade-offs. Do not treat PortWatch rank, source popularity, a synthetic pass, or a single timing as proof that an approach is best. Follow [the comparative evaluation protocol](COMPARATIVE-EVALUATION-PROTOCOL.md) for oracles, A/B controls, metrics, result records, and winner selection.
 
 ## Full parity inventory
 
@@ -77,7 +81,7 @@ The full-parity inventory below describes capabilities to assess; it does not au
 5. **Shader parity**: translator/IR, resource tracing, DXIL generation, cache, pipeline and warm.
 6. **GTA VI optimization parity**: port all eligible profile-specific renderer patches and tuning controls, one independently testable patch at a time.
 7. **Ray tracing and reconstruction**: port optional ray-tracing/ambient/FSR work, with correct external SDK/runtime handling and per-adapter capability gates.
-8. **Replay, profiling and release**: deterministic test harness, benchmark protocol, compatibility evidence, package and license audit.
+8. **Comparative evaluation, replay and release**: define correctness oracles and immutable workloads; build deterministic replay, per-candidate telemetry and paired A/B analysis; qualify each target platform separately; select only candidates that pass correctness and show repeatable performance gains; then complete compatibility evidence, package and licence audit.
 
 No stage is complete merely because its documentation or source reference exists. Every native port needs tests and CI; game behaviour needs the actual title and hardware path.
 
@@ -88,6 +92,7 @@ No stage is complete merely because its documentation or source reference exists
 - Tests validate queue/fence ordering, descriptor/memory coherence, resource lifetime, shader semantics, format handling, input mapping and error paths.
 - All source licences/notices are preserved. Belobug's stated-unlicensed BCPack table is not redistributed.
 - GTA VI boot, frame rate, visual or ray-tracing claims are tied to reproducible runs on explicitly recorded hardware/software.
+- Every selected competing approach has a recorded baseline, candidate/source revisions, independent correctness oracle, controlled workload/environment, repeated performance measurements, uncertainty/spread, and an explicit decision; no winner is declared when the evidence is inconclusive.
 
 
 ## Delegated engineering work packages
