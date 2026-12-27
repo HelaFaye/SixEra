@@ -36,6 +36,8 @@ struct Operation
     uint32_t part = 0;
 };
 
+using OperationList = std::vector<Operation>;
+
 struct Options
 {
     std::string_view candidate = "atomic";
@@ -242,8 +244,7 @@ std::vector<uint32_t> SelectExpectedPart(const std::set<uint32_t>& expected, uin
     return result;
 }
 
-uint32_t VerifySequential(std::string_view candidate, const Options& options,
-                          const std::vector<Operation>& operations)
+uint32_t VerifySequential(std::string_view candidate, const Options& options, const OperationList& operations)
 {
     auto actual = CreateDirtySetAdapter(candidate, options.slots);
     std::set<uint32_t> expected;
