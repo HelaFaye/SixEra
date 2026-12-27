@@ -19,6 +19,17 @@ namespace
 {
 using Clock = std::chrono::steady_clock;
 
+constexpr std::string_view kCandidateJsonPrefix = R"({"candidate":")";
+constexpr std::string_view kWorkloadJsonPrefix = R"(","workload":")";
+constexpr std::string_view kCorrectJsonPrefix = R"(,"correct":)";
+constexpr std::string_view kFailedCasesJsonPrefix = R"(,"failed_cases":)";
+constexpr std::string_view kOperationCountJsonPrefix = R"(,"operation_count":)";
+constexpr std::string_view kElapsedNsJsonPrefix = R"(,"elapsed_ns":)";
+constexpr std::string_view kOperationsPerSecondJsonPrefix = R"(,"operations_per_second":)";
+constexpr std::string_view kElapsedNsPerOperationJsonPrefix = R"(,"elapsed_ns_per_operation":)";
+constexpr std::string_view kTakeLatencyNsJsonPrefix = R"(,"take_latency_ns":)";
+constexpr std::string_view kDrainedItemsJsonPrefix = R"(,"drained_items":)";
+
 enum class OperationKind : uint8_t
 {
     Mark,
@@ -627,27 +638,16 @@ int main(int argc, char** argv)
         const double elapsedNsPerOperation =
             static_cast<double>(result.ElapsedNs) / static_cast<double>(result.OperationCount);
 
-        std::cout << R"({"candidate":")"
-                  << options.Candidate
-                  << R"(","workload":")"
-                  << options.Workload
-                  << R"(,"correct":)"
-                  << (result.Correct ? "true" : "false")
-                  << R"(,"failed_cases":)"
-                  << result.FailedCases
-                  << R"(,"operation_count":)"
-                  << result.OperationCount
-                  << R"(,"elapsed_ns":)"
-                  << result.ElapsedNs
-                  << R"(,"operations_per_second":)"
-                  << operationsPerSecond
-                  << R"(,"elapsed_ns_per_operation":)"
-                  << elapsedNsPerOperation
-                  << R"(,"take_latency_ns":)"
-                  << result.TakeLatencyNs
-                  << R"(,"drained_items":)"
-                  << result.DrainedItems
-                  << '}' << '\n';
+        std::cout << kCandidateJsonPrefix << options.Candidate
+                  << kWorkloadJsonPrefix << options.Workload
+                  << kCorrectJsonPrefix << (result.Correct ? "true" : "false")
+                  << kFailedCasesJsonPrefix << result.FailedCases
+                  << kOperationCountJsonPrefix << result.OperationCount
+                  << kElapsedNsJsonPrefix << result.ElapsedNs
+                  << kOperationsPerSecondJsonPrefix << operationsPerSecond
+                  << kElapsedNsPerOperationJsonPrefix << elapsedNsPerOperation
+                  << kTakeLatencyNsJsonPrefix << result.TakeLatencyNs
+                  << kDrainedItemsJsonPrefix << result.DrainedItems << '}' << '\n';
 
         return 0;
     }
