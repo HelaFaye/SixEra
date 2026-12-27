@@ -75,3 +75,18 @@ Exact-head run #52081692243 completed with MSVC + Core Check, Clang-CL and compa
 The test was corrected to use `std::array` with bounds-checked `at()`, const lock guards, and a narrowly scoped `NOLINTNEXTLINE(bugprone-random-generator-seed)` whose rationale is deterministic replay. The suppression does not disable unrelated checks. Fix commit: `e630ddce25e94df7dea37c6f82bc0966337e9d13`.
 
 The correction has not yet been CI-qualified. Recheck the exact branch head after all documentation updates; do not treat the previous three passing jobs as an all-green result.
+
+
+## Comparative candidate benchmark — DescriptorDirtySet (2026-12-27)
+
+A separate successor branch, `feat/descriptor-dirty-set-candidate-bench-20261227`, now adds test-only implementations for the first controlled comparison target:
+- `atomic-bitset`: adapter over the existing production `DescriptorDirtySet`.
+- `mutex-bitmap`: independently implemented mutex-protected bitmap candidate.
+
+Both candidates implement the same interface and are checked against an independent ordered-set model for deterministic Mark, Remove, All(mask), Part, and Take sequences. A concurrent four-writer/two-drainer test verifies that unique marks are returned exactly once. No production synchronization or runtime behavior is changed.
+
+A local-only `DescriptorDirtySetBench` executable supports sparse, dense, repeated-mark, remove-heavy, and concurrent writer/drainer workloads. Its C++ preflight checks correctness before reporting timings. The Python runner adds warm-up, counterbalanced paired trials (minimum 10 pairs), and writes two separate PR #27 schema-v1 records per workload: operation throughput and controlled half-full Take latency. Result output is local and sanitized; hosted CI runs only the runner's pure-Python tests and the correctness/build gates, never the performance benchmark.
+
+Build is opt-in via `OPENERA_BUILD_BENCHMARKS=ON` (default OFF). Exact local run instructions and metric definitions are in [COMPARATIVE-DIRTY-SET-LOCAL-USE.md](COMPARATIVE-DIRTY-SET-LOCAL-USE.md).
+
+**Current validation boundary:** adapter/oracle tests, runner tests, CMake target wiring and the optional benchmark source have been committed to the draft successor branch. The branch still needs exact-head Windows CI. No local Windows benchmark, performance dataset, winning candidate, GPU/device behavior, title compatibility, or GTA VI result is claimed. PR #28's previous exact-head run failed only clang-tidy; the narrow deterministic-seed suppression and related fixes are committed, but that repaired head also has no observed Actions run yet. Keep both CI gates explicit before treating the oracle or benchmark harness as qualified.
