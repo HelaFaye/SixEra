@@ -2,6 +2,9 @@
 #include <atomic>
 #include <cstdint>
 #include <thread>
+#include <mutex>
+#include <random>
+#include <set>
 #include <vector>
 
 #include <catch2/catch_test_macros.hpp>
@@ -88,4 +91,171 @@ TEST_CASE("Descriptor dirty slot tracking retains marks made by concurrent write
         CHECK(dirty.at(slot) == slot);
     }
     CHECK(slots.Take().empty());
+}
+
+
+TEST_CASE("Descriptor dirty set agrees with an independent ordered-set oracle", "[graphics][descriptors][oracle]")
+{
+    constexpr uint32_t kSlots = 257;
+    constexpr uint32_t kOperations = 20000;
+    constexpr uint32_t kSeed = 0x51A7E123;
+    constexpr uint32_t kParts[] = {1, 2, 4, 8, 16, 32, 64};
+
+    DescriptorDirtySet actual(kSlots);
+    std::set<uint32_t> expected;
+    std::mt19937 random(kSeed);
+
+    const auto expectedAll = [&expected](uint64_t mask)
+    {
+        std::vector<uint32_t> result;
+        for (const uint32_t slot : expected)
+        {
+            if ((mask & (uint64_t{1} << (slot % 64))) != 0)
+            {
+                result.push_back(slot);
+            }
+        }
+        return result;
+    };
+
+    for (uint32_t operation = 0; operation < kOperations; ++operation)
+    {
+        const uint32_t slot = random() % (kSlots + 2);
+        switch (random() % 6)
+        {
+        case 0:
+        case 1:
+        {
+            const bool expectedResult = slot < kSlots;
+            CHECK(actual.Mark(slot) == expectedResult);
+            if (expectedResult)
+            {
+                expected.insert(slot);
+            }
+            break;
+        }
+        case 2:
+        {
+            const bool expectedResult = expected.erase(slot) != 0;
+            CHECK(actual.Remove(slot) == expectedResult);
+            break;
+        }
+        case 3:
+        {
+            const uint64_t mask = (static_cast<uint64_t>(random()) << 32) | random();
+            CHECK(actual.All(mask) == expectedAll(mask));
+            break;
+        }
+        case 4:
+        {
+            const uint32_t parts = kParts[random() % (sizeof(kParts) / sizeof(kParts[0]))];
+            const uint32_t part = random() % parts;
+            std::vector<uint32_t> reference;
+            for (const uint32_t marked : expected)
+            {
+                if (((marked % 64) % parts) == part)
+                {
+                    reference.push_back(marked);
+                }
+            }
+            CHECK(actual.Part(parts, part) == reference);
+            break;
+        }
+        case 5:
+        {
+            std::vector<uint32_t> reference(expected.begin(), expected.end());
+            CHECK(actual.Take() == reference);
+            expected.clear();
+            break;
+        }
+        default:
+            FAIL("unreachable operation");
+        }
+    }
+
+    CHECK(actual.All() == std::vector<uint32_t>(expected.begin(), expected.end()));
+}
+
+TEST_CASE("Concurrent dirty-set drains neither lose nor duplicate unique marks", "[graphics][descriptors][oracle][concurrency]")
+{
+    constexpr uint32_t kSlots = 8192;
+    constexpr uint32_t kWorkers = 8;
+    constexpr uint32_t kDrainers = 2;
+
+    DescriptorDirtySet actual(kSlots);
+    std::atomic<uint32_t> activeWorkers{kWorkers};
+    std::atomic<bool> invalidSlot{false};
+    std::atomic<bool> duplicateDrain{false};
+    std::mutex drainedMutex;
+    std::set<uint32_t> drained;
+    std::vector<std::thread> workers;
+    std::vector<std::thread> drainers;
+    workers.reserve(kWorkers);
+    drainers.reserve(kDrainers);
+
+    for (uint32_t drainer = 0; drainer < kDrainers; ++drainer)
+    {
+        drainers.emplace_back(
+            [&]
+            {
+                while (activeWorkers.load(std::memory_order_acquire) != 0)
+                {
+                    const auto batch = actual.Take();
+                    std::lock_guard lock(drainedMutex);
+                    for (const uint32_t slot : batch)
+                    {
+                        if (!drained.insert(slot).second)
+                        {
+                            duplicateDrain.store(true, std::memory_order_relaxed);
+                        }
+                    }
+                    std::this_thread::yield();
+                }
+            });
+    }
+
+    for (uint32_t worker = 0; worker < kWorkers; ++worker)
+    {
+        workers.emplace_back(
+            [worker, &actual, &invalidSlot, &activeWorkers]
+            {
+                for (uint32_t slot = worker; slot < kSlots; slot += kWorkers)
+                {
+                    if (!actual.Mark(slot))
+                    {
+                        invalidSlot.store(true, std::memory_order_relaxed);
+                    }
+                }
+                activeWorkers.fetch_sub(1, std::memory_order_release);
+            });
+    }
+
+    for (auto& worker : workers)
+    {
+        worker.join();
+    }
+    for (auto& drainer : drainers)
+    {
+        drainer.join();
+    }
+
+    const auto finalBatch = actual.Take();
+    {
+        std::lock_guard lock(drainedMutex);
+        for (const uint32_t slot : finalBatch)
+        {
+            if (!drained.insert(slot).second)
+            {
+                duplicateDrain.store(true, std::memory_order_relaxed);
+            }
+        }
+        REQUIRE_FALSE(invalidSlot.load(std::memory_order_relaxed));
+        REQUIRE_FALSE(duplicateDrain.load(std::memory_order_relaxed));
+        REQUIRE(drained.size() == kSlots);
+        for (uint32_t slot = 0; slot < kSlots; ++slot)
+        {
+            CHECK(drained.contains(slot));
+        }
+    }
+    CHECK(actual.Take().empty());
 }
