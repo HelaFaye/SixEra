@@ -47,6 +47,10 @@ class DescriptorDirtySetRunnerTests(unittest.TestCase):
             workload_identity("multi-writer-drainer", 123, 8192, 10),
             workload_identity("multi-writer-drainer", 123, 8192, 90000),
         )
+        self.assertEqual(
+            workload_identity("controlled-half-full-take", 123, 8192, 10),
+            workload_identity("controlled-half-full-take", 999, 8192, 90000),
+        )
 
     def test_command_uses_exact_candidate_and_workload_inputs(self) -> None:
         command = build_command(Path("bench.exe"), "mutex", "dense", 7, 2048, 9000)
