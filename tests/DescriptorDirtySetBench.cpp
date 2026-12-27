@@ -79,8 +79,11 @@ bool IsSupportedWorkload(std::string_view workload)
     {
         return true;
     }
-    return workload == "remove-heavy" || workload == "multi-writer-drainer" ||
-           workload == "controlled-half-full-take";
+    if (workload == "remove-heavy" || workload == "multi-writer-drainer")
+    {
+        return true;
+    }
+    return workload == "controlled-half-full-take";
 }
 
 std::vector<Operation> BuildOperations(const Options& options)
@@ -624,16 +627,27 @@ int main(int argc, char** argv)
         const double elapsedNsPerOperation =
             static_cast<double>(result.ElapsedNs) / static_cast<double>(result.OperationCount);
 
-        std::cout << R"({"candidate":")" << options.Candidate
-                  << R"(","workload":")" << options.Workload
-                  << R"(,"correct":)" << (result.Correct ? "true" : "false")
-                  << R"(,"failed_cases":)" << result.FailedCases
-                  << R"(,"operation_count":)" << result.OperationCount
-                  << R"(,"elapsed_ns":)" << result.ElapsedNs
-                  << R"(,"operations_per_second":)" << operationsPerSecond
-                  << R"(,"elapsed_ns_per_operation":)" << elapsedNsPerOperation
-                  << R"(,"take_latency_ns":)" << result.TakeLatencyNs
-                  << R"(,"drained_items":)" << result.DrainedItems << '}' << '\n';
+        std::cout << R"({"candidate":")"
+                  << options.Candidate
+                  << R"(","workload":")"
+                  << options.Workload
+                  << R"(,"correct":)"
+                  << (result.Correct ? "true" : "false")
+                  << R"(,"failed_cases":)"
+                  << result.FailedCases
+                  << R"(,"operation_count":)"
+                  << result.OperationCount
+                  << R"(,"elapsed_ns":)"
+                  << result.ElapsedNs
+                  << R"(,"operations_per_second":)"
+                  << operationsPerSecond
+                  << R"(,"elapsed_ns_per_operation":)"
+                  << elapsedNsPerOperation
+                  << R"(,"take_latency_ns":)"
+                  << result.TakeLatencyNs
+                  << R"(,"drained_items":)"
+                  << result.DrainedItems
+                  << '}' << '\n';
 
         return 0;
     }
