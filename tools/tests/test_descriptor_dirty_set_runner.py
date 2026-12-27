@@ -7,6 +7,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "benchmarks"))
 from run_descriptor_dirty_set import (  # noqa: E402
     METRICS,
+    RunnerError,
     build_command,
     make_record,
     pair_order,
@@ -55,7 +56,7 @@ class DescriptorDirtySetRunnerTests(unittest.TestCase):
                                         '"failed_cases":0,"operation_count":10,"elapsed_ns":20,'
                                         '"operations_per_second":500.0,"take_latency_ns":4}')
         self.assertTrue(result["correct"])
-        with self.assertRaises(ValueError):
+        with self.assertRaises(RunnerError):
             parse_benchmark_output('{"candidate":"atomic","workload":"sparse","correct":true,'
                                    '"failed_cases":1,"operation_count":10,"elapsed_ns":20,'
                                    '"operations_per_second":500.0,"take_latency_ns":4}')
