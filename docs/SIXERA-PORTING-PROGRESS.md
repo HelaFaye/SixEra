@@ -428,3 +428,16 @@ The latest source head is being validated by exact-head PR #11 CI. This is still
 ## Shader translator fix — 2026-12-23 (16-bit float rounding)
 
 - `fix/rdna2-f16-rounding-20261223` (based on PR #1's head `eca41a1`): 16-bit float results round to nearest even as the ISA's default MODE does, and `v_cvt_pkrtz_f16_f32` truncates, on every host (WARP's `f32tof16` truncates). The translation folder moves to `Dxil4`. Port record in `docs/PORTING-DECISIONS.md`; the same change is OpenEra PR #33.
+
+## Repository status refresh — 2026-12-27
+
+The default-branch status is now summarized in [REPOSITORY-STATUS.md](REPOSITORY-STATUS.md). The key distinction is between merged baseline code and open proposal branches:
+
+- Comparative protocol PR #26 is open; exact-head CI run #52072933060 passed.
+- Versioned experiment schema/offline comparator PR #27 is open and stacked on #26; exact-head CI run #52073881293 passed.
+- DescriptorDirtySet independent-oracle PR #28 is open and stacked on descriptor PR #5. Its first exact-head run #52080560580 failed only clang-format; the test declaration was corrected. The replacement exact-head run #52081561383 was queued at the last status check, so the oracle is not yet CI-qualified.
+- These PRs do not mean the comparative benchmark pipeline is complete. No candidate adapter, deterministic benchmark driver, local performance dataset, or actual-title A/B qualification exists yet.
+- The descriptor oracle is test-only and uses synthetic slot IDs. It does not change production synchronization and does not introduce title-derived data into CI.
+
+Other active PR chains (DirectStorage telemetry, queue capture, streamed-texture lifetime, submission scheduling and descriptor integration) remain independent. Check each PR's base and exact-head CI before integrating; do not infer that an open branch is part of main.
+
