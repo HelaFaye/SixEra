@@ -43,6 +43,10 @@ class DescriptorDirtySetRunnerTests(unittest.TestCase):
         first = workload_identity("sparse", 123, 8192, 50000)
         self.assertEqual(first, workload_identity("sparse", 123, 8192, 50000))
         self.assertNotEqual(first, workload_identity("dense", 123, 8192, 50000))
+        self.assertEqual(
+            workload_identity("multi-writer-drainer", 123, 8192, 10),
+            workload_identity("multi-writer-drainer", 123, 8192, 90000),
+        )
 
     def test_command_uses_exact_candidate_and_workload_inputs(self) -> None:
         command = build_command(Path("bench.exe"), "mutex", "dense", 7, 2048, 9000)
@@ -86,6 +90,8 @@ class DescriptorDirtySetRunnerTests(unittest.TestCase):
         self.assertEqual(drain["experiment"]["primary_metric"]["direction"], "lower_is_better")
         self.assertEqual(throughput["runs"][0]["measurements"]["primary"], 1000000.0)
         self.assertEqual(drain["runs"][0]["measurements"]["primary"], 2000.0)
+        self.assertEqual(throughput["runs"][0]["measured_samples"], 1000)
+        self.assertEqual(drain["runs"][0]["measured_samples"], 1)
         self.assertEqual(len(throughput["runs"]), 4)
         self.assertEqual(throughput["runs"][0]["correctness"]["status"], "pass")
         self.assertEqual(set(METRICS), {"operations_per_second", "take_latency_ns"})
