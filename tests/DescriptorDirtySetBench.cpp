@@ -685,7 +685,7 @@ int main(int argc, char** argv)
         {
             return 2;
         }
-        output.append('}');
+        output.push_back('}');
         output.push_back('\n');
         if (std::fwrite(output.data(), 1, output.size(), stdout) != output.size())
         {
