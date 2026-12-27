@@ -8,6 +8,16 @@ Make SixEra effectively **VIctory rebuilt on the OpenEra foundation**: retain Op
 
 This is not limited to general-purpose ideas. Every meaningful VIctory subsystem and GTA VI optimization is in scope for a parity assessment. Each item must end up as one of: ported, adapted, independently implemented with equivalent behaviour, blocked by a concrete technical/licensing reason, or deliberately deprecated with evidence.
 
+## Source admissibility is a hard gate
+
+The full-parity inventory below describes capabilities to assess; it does not authorize copying every implementation or observation in the reference project. Follow the current SixEra `AGENTS.md` and OpenEra `CONTRIBUTING.md`:
+
+- Do not copy or translate undocumented reverse-engineered GUIDs, interface layouts, vtable slots, calling conventions, game-specific memory structures, shader identifiers, runtime mappings, hook offsets, title identities, or other title observations from VIctory/Belobug or another reverse-engineering project.
+- Do not port title-derived BVH node/header layouts, builder metadata, traversal assumptions, title-specific shader identifiers, or profile values from that source. Generic ray/intersection algorithms and public ISA/API semantics may be implemented from public references with independent synthetic tests.
+- Establish undocumented behavior independently through public sources or controlled observation of a title the user owns. Record public facts, direct observations, inference, and unknowns separately; synthetic fixtures do not qualify title behavior.
+- Compatible GPL code may be ported only where the exact source, author/notices, licence, path, destination, changes, and tests are recorded and the material is not restricted by the rules above. A source repository's own asset policy or permission does not override SixEra's stricter policy.
+- Keep the VIctory submodule as a pinned, immutable reference. Its presence does not imply that all of its title-derived data or implementation details are admissible for SixEra.
+
 ## Fixed baselines
 
 - OpenEra base imported into SixEra through commit `99f2075ceb2d66d86c1924bacd3a960df9c348de`, whose second parent is OpenEra `4512c123b1c4330e91daa361ebd2cc5c04b63573`.
@@ -31,7 +41,7 @@ This is not limited to general-purpose ideas. Every meaningful VIctory subsystem
 - PE census/inspection, executable preparation, mapping, relocations, imports/exports, delay imports, TLS, unwind/crash reporting, module loading and title start.
 - HLE/API modules: kernel/base, memory, virtual file system, storage/DirectStorage, XMem, GameInput, audio, Gaming Runtime/offline services, process/thread/async and all VIctory module families.
 - Host pass-through policy, title-local DLL loading, API override precedence, pseudo handles, import diagnostics and safe stub/trap policy.
-- GTA VI profile and supported-build identity/selection, including Series X/S profile configuration and per-build runtime options.
+- Versioned GTA VI profiles and supported-build selection are a parity topic only where values are independently sourced from public documentation or controlled observation of a title the user owns. Do not copy source-project build identities, title mappings, offsets, signatures, or hook metadata.
 
 ### GPU and renderer
 - D3D12.X object model and host D3D12 backend, command allocators/lists/queues, barriers, fences, presentation, resource/heap/residency handling, descriptor heaps and shadow/mirror state.
@@ -49,7 +59,7 @@ This is not limited to general-purpose ideas. Every meaningful VIctory subsystem
 ### Game-specific rendering and input
 - GTA VI build profiles, render-target/output-size controls, Series S/X profiles, title renderer patches, command/data-path optimization switches, frame interval, ambient settling, texture streaming and visual workarounds.
 - GTA keyboard/mouse mapping, mouse-lock/focus/cursor behaviour and controller mapping; verify against GTA VI rather than assume GTA V mappings are identical.
-- VIctory's ray-tracing/BVH and indirect-lighting path, optional activation, AS build/dispatch details, debug controls and known image defects. Port the existing licensed implementation with provenance; do not claim visual correctness without title-run evidence.
+- Ray tracing, acceleration structures, and indirect lighting: independently implement generic algorithms from public specifications and synthetic fixtures. Do not copy VIctory/Belobug title-derived BVH layouts, builder metadata, traversal assumptions, identifiers, or title-specific shader mappings. Gate any title integration on independently established evidence and actual-title validation.
 - FidelityFX/FSR 4/3 bridge, quality presets and adapter/version capability checks. Runtime SDK DLLs remain external user-supplied files unless redistribution rights are separately confirmed.
 - Ambient lighting stand-in, texture residency/demand mips, shader/pipeline warm-up and all measurable renderer patches.
 

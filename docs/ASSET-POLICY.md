@@ -25,9 +25,9 @@ Never store or send through Git, CI, issues or PRs:
 
 User-supplied title files, converted data, shader cache, captures, replay traces, logs and reports remain outside the repository. Use synthetic fixtures in CI. Runtime outputs must be guarded against writing into the Git worktree.
 
-## VIctory title-specific implementation
+## VIctory-derived and title-specific implementation
 
-The source repository's policy distinguishes authored build identities/offsets/signatures from copyrighted title assets. SixEra may port licensed source logic that locates or patches title functions only with exact source attribution, the relevant asset-policy basis, profile gating, tests, and a clear statement of what data is embedded. This does not authorize such material in OpenEra: its original `CONTRIBUTING.md` remains stricter and independently governs OpenEra.
+The private source repository's policy does not override SixEra's repository policy. Do not copy or translate undocumented title identities, GUIDs, interface/vtable layouts, calling conventions, memory structures, shader identifiers, runtime mappings, hook offsets, signatures, title-derived BVH layouts, builder metadata, or traversal assumptions from VIctory/Belobug or another reverse-engineering project. Public API/ISA semantics and generic published algorithms may be implemented independently with attribution and synthetic tests. Establish undocumented title behavior only through public sources or controlled observation of a title the user owns. Profile-gate independently established title behavior, record its evidence/provenance, and do not imply that it is eligible for OpenEra.
 
 ## External runtime components
 

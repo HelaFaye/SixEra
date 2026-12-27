@@ -10,7 +10,7 @@ OpenEra remains a separate general GameCore project governed by its original [CO
 ## Architecture and source pins
 
 - Native product base: [HelaFaye/OpenEra](https://github.com/HelaFaye/OpenEra), source commit `4512c123b1c4330e91daa361ebd2cc5c04b63573`.
-- VIctory feature reference: private Git submodule `vendor/VIctory`, pinned to [Belobug source commit](https://github.com/HelaFaye/Belobug-HUD-Audit-Handoff/commit/7048b758c18635fecec685ab2fcfcc0c5d68fd41). Engineers need read access to that repository.
+- VIctory feature reference: private Git submodule `vendor/VIctory`, pinned to [Belobug source commit](https://github.com/HelaFaye/Belobug-VIctory/commit/7048b758c18635fecec685ab2fcfcc0c5d68fd41). Engineers need read access to that repository.
 - The VIctory source remains a pinned reference while its complete viable behaviour is ported into the native C++ runtime. SixEra is not intended to ship two unrelated compatibility engines.
 
 ## Engineering documents
@@ -25,7 +25,7 @@ OpenEra remains a separate general GameCore project governed by its original [CO
 
 ## Clean separation
 
-OpenEra's original clean-room contribution rules remain unchanged. OpenEra only accepts changes that meet its own policy. SixEra may port compatible GPL-licensed VIctory code with notices and source provenance, but those ports stay in SixEra unless independently reviewed for OpenEra.
+OpenEra's original clean-room contribution rules remain unchanged. OpenEra only accepts changes that meet its own policy. SixEra may port compatible GPL-licensed source code with notices and provenance, but licence compatibility does not authorize copying undocumented reverse-engineering observations. Do not copy or translate undocumented GUIDs, interface/vtable layouts, calling conventions, game-specific memory structures, shader identifiers, runtime mappings, hook offsets, title-derived BVH layouts, or builder/traversal metadata from VIctory/Belobug or another reverse-engineering project. Re-establish undocumented behavior from public sources or controlled observation of a title the user owns. Any OpenEra backport must independently satisfy OpenEra's original CONTRIBUTING.md.
 
 No game assets, proprietary binaries, SDK contents, firmware, keys or certificates belong in Git or CI. Belobug specifically records its BCPack table as outside its repository licence; it is not to be redistributed or linked into SixEra binaries without separately verified permission.
 

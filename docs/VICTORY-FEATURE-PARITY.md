@@ -1,5 +1,7 @@
 # VIctory → SixEra feature parity matrix
 
+> **Source-policy gate:** This matrix is a capability inventory, not permission to copy all reference implementations or observations. SixEra does not copy undocumented reverse-engineered GUIDs, interface/vtable layouts, calling conventions, game-specific memory structures, shader identifiers, title identities/mappings, signatures, hook offsets, or title-derived BVH layouts/builder/traversal metadata from VIctory/Belobug or another RE project. Implement generic algorithms and public API/ISA behavior independently; establish undocumented title behavior only from public sources or controlled observation of a title the user owns. See `AGENTS.md`, `docs/PORTING-DECISIONS.md`, and `docs/ASSET-POLICY.md`.
+
 Pinned VIctory reference: HelaFaye/Belobug-HUD-Audit-Handoff at 7048b758c18635fecec685ab2fcfcc0c5d68fd41 (GPL-3.0-or-later).
 OpenEra source baseline: 4512c123b1c4330e91daa361ebd2cc5c04b63573 (C++20, Windows x64, D3D12).
 Inventory audit: 2026-12-19. The pinned source tree has 272 tracked files and 333 tree entries.
@@ -37,7 +39,7 @@ This matrix is the work tracker for full VIctory feature parity. A source pin or
 | victory-shader | Native shader decode, SSA/IR, control-flow structure, resource tracing, DXIL emission, wave semantics and BVH/intersection | src/Graphics/NativeProgram.*, Rdna2Translator.*, ShaderTranslator.*, ShaderCompiler.* | Retain / enhance. Compare semantic coverage and add missing emit/resource/wave behaviour with synthetic tests. |
 | victory-formats | Texture tiling, BC formats/BCPack, XMA/Opus and zlib | src/Graphics/TextureLayout.*, TextureComputer.*, kernel audio/format modules | Not started for full parity. Built-in BCPack table is blocked by its source licence notice. |
 | victory-pipeline | Content-addressed conversion cache, cache versioning and validation | src/Graphics/ShaderCache.*, native pipeline/bake commands | Retain / enhance. Port cache keys, versioning, deterministic invalidation and warm-up. |
-| victory-game | GTA build identity, SGD5/title formats and per-build hooks/profile | New src/Game/* or src/Title/* plus profile settings | Not started. Port source-authorized GTA VI logic with exact provenance, profile gating and no game data in Git. |
+| victory-game | GTA build identity, SGD5/title formats and per-build hooks/profile | New src/Game/* or src/Title/* plus profile settings | Not started. Use public sources or independently observed behavior from a title the user owns; do not copy title identities, undocumented formats, hook offsets, mappings, or signatures from RE sources. |
 | apps/victory | census, inspect, run, shader, translate, warm, replay, fsr_4k | src/App/Main.cpp, launcher/settings/reports and future commands | Not started for full command parity. Keep one SixEra executable. |
 
 ## HLE module inventory
@@ -87,7 +89,7 @@ Source directory: crates/victory-shader/src/.
 | io.rs, native.rs, dxbc.rs, dxil.rs, gfx10/fields.rs, gfx10/opcodes.rs, gfx10/sp3.rs | Shader container/ISA parse and decode | NativeProgram.*, Rdna2.*, Rdna2Opcodes.inc | Retain / enhance |
 | ir.rs, structure.rs, resource.rs, spill.rs | SSA/IR, control flow, register/EXEC and descriptor/resource tracing | Rdna2Translator.*, ShaderTranslator.* | Not started for VIctory parity; compare semantic coverage |
 | emit/*.rs, emit/bitcode/*.rs, wave/threading/host/sampler/intersect/rect helpers | DXIL emitter, wave/EXEC semantics, resource access and optimization | Rdna2Translator.cpp, ShaderCompiler.cpp | Retain / enhance; add opcode/feature parity tests |
-| bvh.rs, emit/intersect.rs | BVH/intersection and ray tracing | Optional native ray tracing path | Not started; licensed implementation may be ported with provenance; never import game assets |
+| bvh.rs, emit/intersect.rs | BVH/intersection and ray tracing | Optional native ray tracing path | Not started. Generic published algorithms may be independently implemented; title-derived BVH layouts, builder metadata and traversal assumptions are excluded. |
 
 ## CLI and workflow inventory
 

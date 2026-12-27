@@ -1,77 +1,54 @@
 # SixEra porting progress
 
-Last updated: 2026-12-22 (combined descriptor/queue-retirement candidate)
+Last updated: 2026-12-26 (integration review and main-branch policy reconciliation)
 
 ## Mission and architecture
 
-SixEra is the GTA VI-focused VIctory implementation on the OpenEra C++20 / Windows x64 / D3D12 foundation. The intended product is one native C++ runtime; the pinned Rust source remains an immutable reference and provenance source during ports.
-
-OpenEra remains a separate general GameCore project governed by its original `CONTRIBUTING.md`. SixEra-specific VIctory/title work is not automatically eligible for OpenEra.
+SixEra is the GTA VI-focused native C++ implementation of the VIctory feature set on the OpenEra C++20 / Windows x64 / D3D12 foundation. The target is one native C++ runtime; the private Rust submodule is a pinned source reference, not a second runtime. Full parity remains an engineering objective subject to the source-admissibility requirements in `AGENTS.md`, `docs/PORTING-DECISIONS.md` and `docs/ASSET-POLICY.md`.
 
 ## Source and repository state
 
-- OpenEra source baseline imported at `99f2075ceb2d66d86c1924bacd3a960df9c348de`, with second parent `4512c123b1c4330e91daa361ebd2cc5c04b63573`.
-- VIctory reference pinned at `7048b758c18635fecec685ab2fcfcc0c5d68fd41` in private submodule `vendor/VIctory` (moved from `8f27949` on 2026-12-22 with the owner's approval; see `docs/PORTING-DECISIONS.md`). Move it again only in a reviewed update.
-- The pinned VIctory root `AGENTS.md`, README, architecture, findings, replay and asset-policy documents were previously read at that immutable pin. No nested `AGENTS.md` was found in its tree.
-- Preserve file-level authorship, source paths, commit provenance, licences and notices for every source-derived change. The expressly unlicensed BCPack table remains excluded.
-- Keep all title assets, binaries, captures, shader dumps and runtime data outside Git and CI.
+- OpenEra baseline: `4512c123b1c4330e91daa361ebd2cc5c04b63573`, preserved through the history-aware SixEra import.
+- VIctory reference: private submodule `vendor/VIctory`, pinned to HelaFaye/Belobug-VIctory `7048b758c18635fecec685ab2fcfcc0c5d68fd41`.
+- Integration branch before this reconciliation: `integration/victory-full-port-20261219` at `c4f42d013fecbfad20481ab10ea2b577c095ebb4`; it was 609 commits ahead and 6 behind `main` at `79bae5ad9fed48d3afb89787962cce0b2d071bb4`, with merge base `a83810f9ef736629687f7ec74dcf0fa93549808d`.
+- The six intervening `main` commits update repository guidance and add/remove a one-time import workflow; the only lasting tree change is `AGENTS.md`. The stricter current `main` source-admissibility rules are retained and incorporated into the integration documentation in this reconciliation.
+- The private submodule requires separately authorized read access. No source pin update is made here.
 
-## Current exact-head pull requests
+## Current integration state
 
-| PR | Branch / exact head | Scope | Exact-head CI and status |
-|---|---|---|---|
-| [#11](https://github.com/HelaFaye/SixEra/pull/11) | `integration/descriptor-queue-batch-20261221` / `2401bdc2cbac63e07864466d71ec66a9fb55dbca` | Combined descriptor submission leases, command recording and queue/fence retirement | [Run #50881007266](https://github.com/HelaFaye/SixEra/actions/runs/50881007266): all four jobs passed. Draft/open before integration. |
-| [#12](https://github.com/HelaFaye/SixEra/pull/12) | `feat/presentx-plane-lifetime-20261221` / `3ae3aca029c393c59d7392efae1939abb160bdc2` | PresentX plane ABI and per-presentation source-resource retirement | [Run #50890157582](https://github.com/HelaFaye/SixEra/actions/runs/50890157582): all four jobs passed. Keep draft pending independent source-policy review and Windows runtime evidence. |
-
-The older descriptor dirty-set, record-table, command-recorder and queue-retirement PRs are the reviewed source components of PR #11. PR #11 is the current combined integration candidate; it supersedes earlier progress entries that describe the queue path as not yet retaining descriptor leases.
-
-## Combined descriptor/queue implementation
-
-The current PR #11 candidate:
-
-- Acquires one descriptor submission lease per submitted stand-in list synchronously at queue admission, merges all list leases all-or-none, and rejects the full batch if preparation/merge fails.
-- Retains the merged move-only descriptor lease together with command-recorder captures in the queue-local retirement owner.
-- Revalidates the same admitted lease immediately before native `ExecuteCommandLists`; it does not acquire a newer replacement snapshot at pre-submit.
-- Skips native execution and post-execute CPU-write mirror work when lease preparation or validation fails.
-- Commits retained captures to a successful same-queue fence ticket; uncertain signaling or teardown quarantines captures rather than releasing potentially in-flight resources.
-- Serializes the internal `QueuePresent` Execute/Present/Signal sequence with title queue Execute/Wait/Signal.
-
-Exact-head host CI passed MSVC + C++ Core Check, Clang-CL, clang-format/clang-tidy and compatibility documentation. This is synthetic/host validation, not Windows D3D12 device qualification.
+- PR [#1](https://github.com/HelaFaye/SixEra/pull/1) is the 609-commit import/integration PR targeting `main`; before reconciliation it remained open and draft, with no review submissions and no checks recorded for its exact head.
+- PR [#11](https://github.com/HelaFaye/SixEra/pull/11) is merged into this integration branch. It combines descriptor leases, command recording and queue/fence retirement. Queue admission acquires and retains descriptor leases before native execution; same-queue fence tickets govern retirement, with quarantine on uncertain signaling/teardown.
+- PRs [#15](https://github.com/HelaFaye/SixEra/pull/15), [#18](https://github.com/HelaFaye/SixEra/pull/18), and [#24](https://github.com/HelaFaye/SixEra/pull/24) carry RDNA2 translator fixes. PRs [#23](https://github.com/HelaFaye/SixEra/pull/23) and [#25](https://github.com/HelaFaye/SixEra/pull/25) update the VIctory pin and document future BCPack work, respectively.
+- The PR #11 combined integration head `bef71a60c63e2c0957de52f45ecb3cc1b1236742` passed all four jobs in [run #51038716094](https://github.com/HelaFaye/SixEra/actions/runs/51038716094).
+- PR #24 code head `27442713a142278c5eec167f4a9885963246239e` passed all four jobs in [run #51218615295](https://github.com/HelaFaye/SixEra/actions/runs/51218615295). PR #15, #18 and #23 also have successful exact-head runs #51049059840, #51047426678 and #51167001480.
+- The current pre-reconciliation branch tip `c4f42d013fecbfad20481ab10ea2b577c095ebb4` has no workflow run or combined status recorded. The green runs above qualify their exact tested commits only, not the full branch tip or every historical commit.
 
 ## Remaining runtime gates and non-claims
 
-- The bounded `SubmissionScheduler` is still a separately tested primitive and is not wired into this synchronous native queue adapter; do not claim parallel queue preparation.
-- Account for retained descriptor snapshots and their resource references against an explicit bounded-memory budget.
-- The tracker does not populate arbitrary opaque desktop descriptor bytes for raw title writes; write-watch is page-granular detection/invalidation, not CPU write protection or an atomic barrier.
-- Root-signature `DATA_*` resource-data lifetime/volatility promises remain incomplete.
-- Direct heap indexing and unsupported/unparsed descriptor semantics remain fail-closed.
-- Real Windows D3D12 tests are still needed for `MEM_WRITE_WATCH`, raw-write races, actual queue/fence completion, signal failure, device removal and teardown.
-- No live GTA VI title, real GPU, Orange Pi/MI50, renderer correctness or performance result is claimed.
+- The descriptor/queue lifetime path is integrated, but the bounded `SubmissionScheduler` is not wired into the synchronous native queue adapter; do not claim parallel queue preparation.
+- Native opaque descriptor-byte mirror population/versioning remains incomplete; root-signature `DATA_*` resource-data lifetime promises are not fully enforced. Account retained descriptor snapshot storage against an explicit bounded-memory budget.
+- Windows D3D12 device tests are still needed for actual write-watch allocations/races, real queue/fence completion, signal failure, device removal, and teardown. Host/synthetic CI does not establish those hardware properties.
+- Texture streaming/residency, broader GPU memory coherence, many HLE/API families, complete shader parity, ray tracing, replay, FSR and GTA VI-specific behavior remain incomplete or unqualified. Use public algorithms/API/ISA semantics and independent synthetic tests; do not copy undocumented reverse-engineering observations or title-derived BVH/layout/mapping data from VIctory/Belobug.
+- No GTA VI boot, rendering, visual correctness, frame-rate, real-GPU, or Orange Pi 5 Plus / MI50 qualification is claimed.
+- Belobug's `bcpack-tables.bin` remains excluded absent separately verified permission or a lawful replacement. FSR/runtime SDK DLLs remain external unless redistribution rights are verified.
 
-## OpenEra boundary
+## Open work not included in this integration
 
-OpenEra [PR #30](https://github.com/HelaFaye/OpenEra/pull/30) remains a separate, generic frame-time reporting improvement. SixEra must not duplicate its implementation. Only consume it through a later ordinary OpenEra-base sync after it is merged and independently verified under OpenEra's original `CONTRIBUTING.md`. No SixEra backport is included in PR #11.
-
-## Next PengVIn-informed SixEra milestone — gated streamed-texture lifetime work
-
-The user-selected next substantial PengVIn-informed effort is a SixEra-native streamed-texture lifetime/residency state machine, but implementation remains gated on integrating and stabilizing PR #11's descriptor/queue ownership path. Do not begin a competing resource-lifetime mechanism while this integration is unresolved.
-
-Reference snapshot: `HelaFaye/PengVin` commit `2aba0df3a036603e61fdfbdd8408781f5c2bd4c9` (GPL-3.0-or-later). Relevant research-only paths include:
-
-- `crates/pengvin-gpu/src/d3d12x/streamed_textures.rs` and its `buffers.rs`, `handles.rs`, `kept.rs`, and `spare.rs` modules;
-- `crates/pengvin-gpu/src/d3d12x/streamed.rs`;
-- `crates/pengvin-vk/src/residency.rs`.
-
-Use these as design references, not as a drop-in implementation. SixEra must independently define/test its own C++ ownership, fence and API contracts, retain file-level provenance for any later source reuse, and measure all memory thresholds on the actual target rather than importing RDNA4 assumptions.
-
-The future state machine must at minimum distinguish read/fill completion, upload/copy submission, GPU completion, publishable/resident content, cancellation/failure, retirement, and safe reuse. It must prevent partial mip/slice uploads from being published; track generation-safe handles and per-range byte coverage; retain staging buffers/resources until every relevant completion point passes; quarantine uncertain post-submit failures; and evict/reuse only after descriptor/queue references are retired. Separate device-resident memory from host-retained/spilled copies, use measured budgets, and expose counters for pending, resident, retained, evicted, failed and reused content.
+- [PR #12](https://github.com/HelaFaye/SixEra/pull/12) (PresentX plane ABI/resource retirement) remains separate and must not be imported until its evidence/source-policy review is resolved; its source package includes a Microsoft GDK sample and a reverse-engineering parity harness.
+- [PR #13](https://github.com/HelaFaye/SixEra/pull/13) (DirectStorage access telemetry), [PR #17](https://github.com/HelaFaye/SixEra/pull/17) (streamed-texture lifetime design), and [PR #20](https://github.com/HelaFaye/SixEra/pull/20) (queue-capture memory budget/completion tokens) remain independent open drafts. They are not included by merging PR #1.
 
 ## Immediate sequence
 
-1. Integrate PR #11 into the SixEra integration line after exact-head CI and review.
-2. Keep PR #12 separate until PresentX provenance is independently policy-cleared; its green host CI does not resolve that question.
-3. Reconcile the remaining descriptor/runtime caveats above and update the handoff.
-4. Only then begin the streamed-texture lifetime state machine on the stabilized integration base.
+1. Complete the history-preserving merge of current `main` into the integration branch, retaining the source-admissibility protections and updating the docs/handoff.
+2. Merge PR #1 with a merge commit only after confirming GitHub reports it mergeable and the expected integration head is unchanged.
+3. Run the new `main` CI workflow on the merged head; report each job separately and do not treat queued/skipped jobs as passes.
+4. Keep PR #12 blocked pending source-policy review. Review #13, #17 and #20 independently; do not fold their work into this integration.
+5. Stabilize the descriptor/queue ownership path, add missing bounded-memory accounting and Windows D3D12 tests, then revisit streamed-texture state-machine implementation.
+6. Keep the parity matrix and actual-title claims evidence-driven; no title compatibility claim without a reproducible user-owned title run.
+
+## Historical checkpoints
+
+The dated checkpoints below are retained as an audit trail. Their PR states, source pins and CI statuses describe the revisions at the time each entry was written; the current state is summarized above.
 
 ## Historical checkpoints
 

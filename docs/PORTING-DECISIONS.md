@@ -7,12 +7,16 @@ Last updated: 2026-12-22
 | Source | Exact revision | Role in SixEra | Boundary |
 |---|---|---|---|
 | HelaFaye/OpenEra | `4512c123b1c4330e91daa361ebd2cc5c04b63573` | Native C++20 base and primary product architecture | OpenEra's original CONTRIBUTING applies to OpenEra only and remains unchanged. |
-| HelaFaye/Belobug-HUD-Audit-Handoff | `7048b758c18635fecec685ab2fcfcc0c5d68fd41` | Full VIctory feature reference, pinned as submodule `vendor/VIctory` | Private repository; access required. Workspace declares GPL-3.0-or-later. Preserve all source notices. |
+| HelaFaye/Belobug-VIctory | `7048b758c18635fecec685ab2fcfcc0c5d68fd41` | Full VIctory feature reference, pinned as submodule `vendor/VIctory` | Private repository; access required. Workspace declares GPL-3.0-or-later. Preserve all source notices. |
 | Marvisak/VIctory, fxceless, DexNom and other credited contributors | Exact source commits are recorded in the pinned repository history and per-feature records | Upstream code provenance | Preserve upstream credits, commit attribution and licence for each file/port. |
 
 ## Core decision
 
 SixEra is not a conservative general-purpose subset and is not a second engine launcher. Its target is the VIctory feature set implemented on OpenEra's C++ foundation. All general platform features and GTA VI-specific optimizations are in scope for parity. VIctory is kept as an immutable source reference while the native C++ modules are ported and tested.
+
+## Current source-admissibility rule
+
+The full-parity objective and the private source repository's asset policy do not override SixEra's main-branch clean-room rules. Do not copy or translate undocumented reverse-engineered GUIDs, interface/vtable layouts, calling conventions, game-specific memory structures, shader identifiers, runtime mappings, hook offsets, title build identities, signatures, title-derived BVH layouts, builder metadata, or traversal assumptions from VIctory/Belobug or another reverse-engineering project. Generic algorithms and public API/ISA semantics may be implemented independently from public references with synthetic tests. Establish undocumented title behavior only through public sources or controlled observation of a title the user owns. Keep source facts, observations, inference, and unknowns distinct. The BCPack table exclusion remains in force; no source-project policy exception transfers to SixEra.
 
 ## Feature disposition
 
@@ -26,7 +30,7 @@ SixEra is not a conservative general-purpose subset and is not a second engine l
 | Shader IR/SSA, flow structuring, EXEC/wave semantics, descriptor-resource tracing, DXIL emitter, shader/pipeline cache and warm-up | Full parity; preserve shader correctness tests and add independent synthetic fixtures. |
 | GTA build profiles, Series S/X options, output sizing, renderer patch switches, frame interval, ambient settling, texture streaming | Port all licensed feature behaviour into isolated profile/config controls. Never use source defaults without measurement. |
 | GTA keyboard/mouse and controller mapping | Port, then validate against GTA VI specifically; the source documents a GTA V-style preset, which must not be assumed correct for VI. |
-| Ray tracing/BVH/indirect lighting and visual workarounds | Port licensed source implementation with attribution, optional switch and known limitations; do not claim correctness until actual-title tests. |
+| Ray tracing/BVH/indirect lighting and visual workarounds | Independently implement generic algorithms from public specifications and synthetic fixtures. Do not copy title-derived BVH layouts, builder metadata, traversal assumptions or shader identifiers from VIctory/Belobug. Actual-title validation is a separate gate. |
 | FSR/FidelityFX integration | Port bridge and capability logic; SDK binaries remain external unless redistribution rights are verified. |
 | Frame capture/replay, pass timing, shader variants, diagnostics and HUD | Full parity; synthetic CI only, real title traces outside Git. |
 | Asset-policy guard, runtime path guard, hooks and CLI workflows | Adapt into SixEra's native repository and C++/PowerShell conventions. |
@@ -100,14 +104,14 @@ Root-signature descriptor flags are retained and static descriptor generations a
 
 ## Port record: `v_cvt_rpi_i32_f32` exact half-up rounding — 2026-12-22
 
-- **Source:** HelaFaye/Belobug-HUD-Audit-Handoff (now Belobug-VIctory) commit `5e57c766895964aaf3b3d3fac1d7107e2c3b8a6b`, `crates/victory-shader/src/emit/lower.rs` (the `v_cvt_rpi_i32_f32` arm), merged to that repository's `main` by PR #5 (`de8b4eff0`). That commit ports larpcity/larp `d09d7bbb` (#2095). Licence: GPL-3.0-or-later (workspace `Cargo.toml`). In the pinned `vendor/VIctory` revision since `7048b75` (2026-12-22).
+- **Source:** HelaFaye/Belobug-VIctory (now Belobug-VIctory) commit `5e57c766895964aaf3b3d3fac1d7107e2c3b8a6b`, `crates/victory-shader/src/emit/lower.rs` (the `v_cvt_rpi_i32_f32` arm), merged to that repository's `main` by PR #5 (`de8b4eff0`). That commit ports larpcity/larp `d09d7bbb` (#2095). Licence: GPL-3.0-or-later (workspace `Cargo.toml`). In the pinned `vendor/VIctory` revision since `7048b75` (2026-12-22).
 - **What was taken:** the fact only. `v_cvt_rpi_i32_f32` is `floor(src + 0.5)` on the exact value (AMD RDNA2 ISA); adding 0.5 in f32 first rounds `0.49999997` to 1 and moves odd integers in [2^23, 2^24) up by one. No Rust code was translated: the HLSL helper `RoundHalfUp` is written fresh, the same change as OpenEra PR #28, so it is eligible for OpenEra on its own terms.
 - **Destination:** `src/Graphics/Rdna2Translator.cpp` (preamble helper and the opcode's expression). No threading, ownership, synchronization, error or persistence change.
 - **Tests:** `v_cvt_rpi_i32_f32 rounds the exact value half up` in `tests/NativeShaderRenderTests.cpp` (WARP). CI ran on Windows and passed both new tests on WARP (MSVC + Core Check and Clang-CL, run 51049059840 on PR #15's final head `adafebf`, 378 of 378; PR #18's run 51047426678 passed too). (This record first said CI was blocked by billing; that was never checked, and only the private Belobug repository is blocked.) WARP is not a Radeon driver. On Linux: the translator built with MinGW and run under Wine translates the test program fully; the old and new formulas evaluated in f32 give 1/8388610 and 0/8388609 on the two discriminating inputs; clang-format 22.1.8 is clean.
 
 ## Port record: `v_mov_b32` abs/neg as sign-bit operations — 2026-12-22
 
-- **Source:** HelaFaye/Belobug-HUD-Audit-Handoff (now Belobug-VIctory) commit `5e57c766895964aaf3b3d3fac1d7107e2c3b8a6b`, `crates/victory-shader/src/emit/lower.rs` (`modified_src_bits`, `src_unmodified`), merged to that repository's `main` by PR #5 (`de8b4eff0`). That commit ports larpcity/larp `d09d7bbb` (#2095). Licence: GPL-3.0-or-later (workspace `Cargo.toml`). In the pinned `vendor/VIctory` revision since `7048b75` (2026-12-22).
+- **Source:** HelaFaye/Belobug-VIctory (now Belobug-VIctory) commit `5e57c766895964aaf3b3d3fac1d7107e2c3b8a6b`, `crates/victory-shader/src/emit/lower.rs` (`modified_src_bits`, `src_unmodified`), merged to that repository's `main` by PR #5 (`de8b4eff0`). That commit ports larpcity/larp `d09d7bbb` (#2095). Licence: GPL-3.0-or-later (workspace `Cargo.toml`). In the pinned `vendor/VIctory` revision since `7048b75` (2026-12-22).
 - **What was taken:** the behaviour only: VOP3 `v_mov_b32`'s `abs` clears bit 31 and `neg` flips it, on the raw bits. The translation had dropped both modifiers. No Rust code was translated; the HLSL (a `b` source type in `TypedSource`) is written fresh, the same change as OpenEra PR #31.
 - **Evidence and limits:** the hardware behaviour is larp's reading; it has not been checked on an RDNA card. On the owner's Vega iGPU, Belobug's earlier float-based lowering flushed `-|0x00000001|` to `0x80000000`, which is why this uses bit operations.
 - **Destination:** `src/Graphics/Rdna2Translator.cpp`. No threading, ownership, synchronization, error or persistence change.
@@ -137,3 +141,12 @@ Root-signature descriptor flags are retained and static descriptor generations a
   - With both, Belobug and bcpack-rs agree on all six formats over bcpack-rs's synthetic streams (Belobug's `docs/upstream-review.md`, 2026-12-23).
 - **Tables.** Belobug's built-in table stays excluded (no licence). bcpack-rs ships its own tables (`data/*.json`) under MIT OR Apache-2.0, but its findings say some were filled "from the format's tables as carried by a reference decoder": check that provenance before taking them.
 - **Not verified:** how either fix looks in the title.
+
+
+## Port record: descriptor dirty-slot and generation-record primitives — 2026-12-26
+
+- **Source:** HelaFaye/Belobug-VIctory (formerly HelaFaye/Belobug-HUD-Audit-Handoff), commit `8f27949d74de1da2caf8aa597fdcd328b85ea906`, `crates/victory-gpu/src/descriptor/host.rs`; workspace licence GPL-3.0-or-later.
+- **What was ported:** the reusable atomic dirty-slot bitmap / masked scans / partitioning / drain semantics and generation-keyed slot-record / striped-lock data structures. These are generic host-side synchronization primitives. The port does not copy title-specific descriptor layouts, undocumented console interface mappings, or proprietary descriptor bytes.
+- **Destination:** `src/Graphics/DescriptorDirtySet.cpp/.h`, `src/Graphics/DescriptorRecordTable.cpp/.h`, with synthetic tests in `tests/DescriptorDirtySetTests.cpp` and `tests/DescriptorRecordTableTests.cpp`.
+- **Integration:** the primitives are incorporated into the native descriptor tracking and queue-retirement work. Combined descriptor/queue integration passed exact-head run [#51038716094](https://github.com/HelaFaye/SixEra/actions/runs/51038716094) across MSVC + Core Check, Clang-CL, clang-format/clang-tidy and compatibility docs. That is host/synthetic evidence, not real D3D12 device or GTA VI qualification.
+- **Boundary:** preserve source notices and provenance. The OpenEra contribution policy remains stricter and independently governs any proposed OpenEra backport.
