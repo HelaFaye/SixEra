@@ -666,7 +666,7 @@ int main(int argc, char** argv)
     }
     catch (const std::exception& error)
     {
-        std::fprintf(stderr, "DescriptorDirtySetBench: %s\\n", error.what());
+        std::fprintf(stderr, "DescriptorDirtySetBench: %s\n", error.what());
         return 2;
     }
 }
