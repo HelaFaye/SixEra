@@ -82,7 +82,8 @@ if(OPENERA_BUILD_BENCHMARKS)
     target_include_directories(DescriptorDirtySetBench PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/tests)
     target_link_libraries(DescriptorDirtySetBench PRIVATE
         OpenEra::Graphics
-        OpenEra::CompileOptions)
+        OpenEra::CompileOptions
+        OpenEra::CoreCheck)
 endif()
 
 if(OPENERA_BUILD_TESTS)
