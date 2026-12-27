@@ -242,10 +242,8 @@ std::vector<uint32_t> SelectExpectedPart(const std::set<uint32_t>& expected, uin
     return result;
 }
 
-uint32_t VerifySequential(
-    std::string_view candidate,
-    const Options& options,
-    const std::vector<Operation>& operations)
+uint32_t VerifySequential(std::string_view candidate, const Options& options,
+                          const std::vector<Operation>& operations)
 {
     auto actual = CreateDirtySetAdapter(candidate, options.slots);
     std::set<uint32_t> expected;
