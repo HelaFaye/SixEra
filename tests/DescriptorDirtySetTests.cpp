@@ -201,12 +201,14 @@ TEST_CASE("Concurrent dirty-set drains neither lose nor duplicate unique marks",
                 while (activeWorkers.load(std::memory_order_acquire) != 0)
                 {
                     const auto batch = actual.Take();
-                    std::lock_guard lock(drainedMutex);
-                    for (const uint32_t slot : batch)
                     {
-                        if (!drained.insert(slot).second)
+                        std::lock_guard lock(drainedMutex);
+                        for (const uint32_t slot : batch)
                         {
-                            duplicateDrain.store(true, std::memory_order_relaxed);
+                            if (!drained.insert(slot).second)
+                            {
+                                duplicateDrain.store(true, std::memory_order_relaxed);
+                            }
                         }
                     }
                     std::this_thread::yield();
@@ -226,7 +228,7 @@ TEST_CASE("Concurrent dirty-set drains neither lose nor duplicate unique marks",
                         invalidSlot.store(true, std::memory_order_relaxed);
                     }
                 }
-                activeWorkers.fetch_sub(1, std::memory_order_release);
+                activeWorkers.fetch_sub(1, std::memory_order_acq_rel);
             });
     }
 
