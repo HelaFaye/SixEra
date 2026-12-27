@@ -23,6 +23,8 @@ SCHEMA_VERSION = "1.0.0"
 BASELINE_COMMIT = "bc09bca77583ccc173b1d23dbddab2538ff29b"
 CANDIDATES = ("atomic", "mutex")
 WORKLOADS = ("sparse", "dense", "repeated-mark", "remove-heavy", "multi-writer-drainer")
+CONTROLLED_DRAIN_WORKLOAD = "controlled-half-full-take"
+BENCHMARK_WORKLOADS = WORKLOADS + (CONTROLLED_DRAIN_WORKLOAD,)
 METRICS = {
     "operations_per_second": ("ops/s", "higher_is_better"),
     "take_latency_ns": ("ns", "lower_is_better"),
@@ -87,7 +89,7 @@ def build_command(
 ) -> list[str]:
     if candidate not in CANDIDATES:
         raise RunnerError(f"unsupported candidate: {candidate}")
-    if workload not in WORKLOADS:
+    if workload not in BENCHMARK_WORKLOADS:
         raise RunnerError(f"unsupported workload: {workload}")
     return [
         str(executable),
@@ -128,7 +130,7 @@ def parse_benchmark_output(stdout: str, stderr: str = "") -> dict[str, Any]:
     missing = [key for key in required if key not in result]
     if missing:
         raise RunnerError(f"benchmark JSON is missing fields: {', '.join(missing)}")
-    if result["candidate"] not in CANDIDATES or result["workload"] not in WORKLOADS:
+    if result["candidate"] not in CANDIDATES or result["workload"] not in BENCHMARK_WORKLOADS:
         raise RunnerError("benchmark reported an unknown candidate or workload")
     if not isinstance(result["correct"], bool):
         raise RunnerError("benchmark correct field must be boolean")
@@ -136,8 +138,13 @@ def parse_benchmark_output(stdout: str, stderr: str = "") -> dict[str, Any]:
         value = result[key]
         if isinstance(value, bool) or not isinstance(value, int) or value < 0:
             raise RunnerError(f"benchmark {key} must be a non-negative integer")
-    if result["operation_count"] <= 0 or result["elapsed_ns"] <= 0 or result["take_latency_ns"] <= 0:
-        raise RunnerError("benchmark operation count and timing measurements must be positive")
+    if result["operation_count"] <= 0 or result["elapsed_ns"] <= 0:
+        raise RunnerError("benchmark operation count and elapsed time must be positive")
+    if result["workload"] == CONTROLLED_DRAIN_WORKLOAD:
+        if result["take_latency_ns"] <= 0 or result["operation_count"] != 1:
+            raise RunnerError("controlled drain workload must report one timed Take with positive latency")
+    elif result["take_latency_ns"] != 0:
+        raise RunnerError("non-drain workloads must not report a secondary Take-latency measurement")
     throughput = result["operations_per_second"]
     if isinstance(throughput, bool) or not isinstance(throughput, (int, float)):
         raise RunnerError("benchmark operations_per_second must be numeric")
@@ -198,6 +205,10 @@ def make_record(
 ) -> dict[str, Any]:
     if metric_name not in METRICS:
         raise RunnerError(f"unsupported primary metric: {metric_name}")
+    if metric_name == "take_latency_ns" and workload != CONTROLLED_DRAIN_WORKLOAD:
+        raise RunnerError("Take latency records require the dedicated controlled drain workload")
+    if metric_name == "operations_per_second" and workload == CONTROLLED_DRAIN_WORKLOAD:
+        raise RunnerError("controlled drain workload must be recorded as Take latency only")
     unit, direction = METRICS[metric_name]
     candidate_commits = {
         "atomic": baseline_commit,
@@ -207,6 +218,8 @@ def make_record(
     for pair_id, results_by_candidate in pairs:
         for candidate in CANDIDATES:
             result = results_by_candidate[candidate]
+            if result.get("workload") != workload or result.get("candidate") != candidate:
+                raise RunnerError("paired result identity does not match its experiment record")
             correct = result["correct"]
             failed_cases = result["failed_cases"]
             measurement = result[metric_name]
@@ -402,14 +415,37 @@ def main(argv: list[str] | None = None) -> int:
         destination.write_text(json.dumps(record, indent=2, sort_keys=True) + "\\n", encoding="utf-8")
         print(destination)
 
-    # Every invocation also measures the same controlled half-full Take operation.
-    # Store it once as its own experiment rather than repeating identical drain data
-    # under each unrelated operation-stream workload identity.
-    drain_source_workload = args.workloads[0]
+    # The controlled drain is invoked independently; its preflight and timed run
+    # cannot inherit a correctness result from any operation-stream workload.
+    for candidate in CANDIDATES:
+        for _ in range(args.warmup_runs):
+            warmup = invoke(
+                executable, candidate, CONTROLLED_DRAIN_WORKLOAD, args.seed,
+                args.slots, args.operations, args.timeout_seconds
+            )
+            if not warmup["correct"]:
+                raise RunnerError(
+                    f"controlled drain warm-up failed for {candidate}: {warmup['failed_cases']} failed cases"
+                )
+
+    drain_pairs: list[tuple[str, dict[str, dict[str, Any]]]] = []
+    for pair_index in range(args.pairs):
+        order, suffix = pair_order(pair_index)
+        pair_id = f"pair-{pair_index + 1:03d}-{suffix}"
+        results_by_candidate: dict[str, dict[str, Any]] = {}
+        for candidate in order:
+            result = invoke(
+                executable, candidate, CONTROLLED_DRAIN_WORKLOAD, args.seed,
+                args.slots, args.operations, args.timeout_seconds
+            )
+            results_by_candidate[candidate] = result
+            if not result["correct"]:
+                any_correctness_failure = True
+        drain_pairs.append((pair_id, results_by_candidate))
     drain_experiment_id = f"descriptor-dirty-set-controlled-half-full-take-latency-{run_stamp}"
     drain_record = make_record(
         experiment_id=drain_experiment_id,
-        workload="controlled-half-full-take",
+        workload=CONTROLLED_DRAIN_WORKLOAD,
         seed=args.seed,
         slots=args.slots,
         operations=args.operations,
@@ -419,7 +455,7 @@ def main(argv: list[str] | None = None) -> int:
         baseline_commit=args.baseline_commit,
         candidate_commit=args.candidate_commit,
         metric_name="take_latency_ns",
-        pairs=paired_results_by_workload[drain_source_workload],
+        pairs=drain_pairs,
     )
     drain_destination = output_dir / f"{drain_experiment_id}.json"
     if drain_destination.exists():
