@@ -6,6 +6,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "benchmarks"))
 from run_descriptor_dirty_set import (  # noqa: E402
+    BASELINE_COMMIT,
     CONTROLLED_DRAIN_WORKLOAD,
     METRICS,
     RunnerError,
@@ -35,6 +36,10 @@ class DescriptorDirtySetRunnerTests(unittest.TestCase):
             "operations_per_second": 750000.0,
             "take_latency_ns": 0,
         }
+
+    def test_default_baseline_is_a_full_exact_commit_sha(self) -> None:
+        self.assertEqual(BASELINE_COMMIT, "bc09bca77583ccc173b1b1d23dbddab2538ff29b")
+        self.assertEqual(len(BASELINE_COMMIT), 40)
 
     def test_pair_order_is_counterbalanced_abba(self) -> None:
         self.assertEqual([pair_order(index)[1] for index in range(8)],
