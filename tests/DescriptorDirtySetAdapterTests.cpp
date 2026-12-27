@@ -131,10 +131,10 @@ TEST_CASE("Atomic and mutex candidates retain unique marks under concurrent drai
     for (const std::string_view candidate : {"atomic", "mutex"})
     {
         auto actual = CreateDirtySetAdapter(candidate, kSlots);
-        auto seen = std::make_unique<std::atomic_bool[]>(kSlots);
+        std::array<std::atomic_bool, kSlots> seen{};
         for (uint32_t slot = 0; slot < kSlots; ++slot)
         {
-            seen[slot].store(false, std::memory_order_relaxed);
+            seen.at(slot).store(false, std::memory_order_relaxed);
         }
 
         std::atomic<uint32_t> activeWorkers{kWorkers};
@@ -156,7 +156,7 @@ TEST_CASE("Atomic and mutex candidates retain unique marks under concurrent drai
                 {
                     invalidSlot.store(true, std::memory_order_relaxed);
                 }
-                else if (seen[slot].exchange(true, std::memory_order_acq_rel))
+                else if (seen.at(slot).exchange(true, std::memory_order_acq_rel))
                 {
                     duplicateDrain.store(true, std::memory_order_relaxed);
                 }
@@ -214,7 +214,7 @@ TEST_CASE("Atomic and mutex candidates retain unique marks under concurrent drai
         CHECK(drainedCount.load(std::memory_order_relaxed) == kSlots);
         for (uint32_t slot = 0; slot < kSlots; ++slot)
         {
-            CHECK(seen[slot].load(std::memory_order_relaxed));
+            CHECK(seen.at(slot).load(std::memory_order_relaxed));
         }
         CHECK(actual->Take().empty());
     }
