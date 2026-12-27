@@ -435,7 +435,7 @@ The default-branch status is now summarized in [REPOSITORY-STATUS.md](REPOSITORY
 
 - Comparative protocol PR #26 is open; exact-head CI run #52072933060 passed.
 - Versioned experiment schema/offline comparator PR #27 is open and stacked on #26; exact-head CI run #52073881293 passed.
-- DescriptorDirtySet independent-oracle PR #28 is open and stacked on descriptor PR #5. Its first exact-head run #52080560580 failed only clang-format; the test declaration was corrected. The replacement exact-head run #52081561383 was queued at the last status check, so the oracle is not yet CI-qualified.
+- DescriptorDirtySet independent-oracle PR #28 is open and stacked on descriptor PR #5. Its first exact-head run #52080560580 failed only clang-format; the test declaration was corrected. The replacement exact-head run #52081561383 was in progress at the last status check, so the oracle is not yet CI-qualified.
 - These PRs do not mean the comparative benchmark pipeline is complete. No candidate adapter, deterministic benchmark driver, local performance dataset, or actual-title A/B qualification exists yet.
 - The descriptor oracle is test-only and uses synthetic slot IDs. It does not change production synchronization and does not introduce title-derived data into CI.
 
