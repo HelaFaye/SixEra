@@ -20,7 +20,7 @@ from pathlib import Path
 from typing import Any
 
 SCHEMA_VERSION = "1.0.0"
-BASELINE_COMMIT = "bc09bca77583ccc173b1d23dbddab2538ff29b"
+BASELINE_COMMIT = "bc09bca77583ccc173b1b1d23dbddab2538ff29b"
 CANDIDATES = ("atomic", "mutex")
 WORKLOADS = ("sparse", "dense", "repeated-mark", "remove-heavy", "multi-writer-drainer")
 CONTROLLED_DRAIN_WORKLOAD = "controlled-half-full-take"
