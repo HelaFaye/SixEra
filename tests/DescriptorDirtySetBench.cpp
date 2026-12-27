@@ -8,6 +8,7 @@
 #include <cstdio>
 #include <exception>
 #include <set>
+#include <span>
 #include <string>
 #include <string_view>
 #include <thread>
@@ -550,21 +551,37 @@ void PrintUsage() noexcept
 
 } // namespace
 
+#ifdef _MSC_VER
+#pragma warning(suppress : 26461) // The standard C++ entry-point signature requires char**.
+#endif
 int main(int argc, char** argv)
 {
+    if (argc < 0 || argv == nullptr)
+    {
+        PrintUsage();
+        return 2;
+    }
+
+    const std::span<char*> arguments{argv, static_cast<std::size_t>(argc)};
     try
     {
         Options options;
-        for (int index = 1; index < argc; ++index)
+        for (std::size_t index = 1; index < arguments.size(); ++index)
         {
-            const std::string_view argument(argv[index]);
-            if (index + 1 >= argc)
+            if (arguments[index] == nullptr)
             {
                 PrintUsage();
                 return 2;
             }
 
-            const std::string_view value(argv[++index]);
+            const std::string_view argument(arguments[index]);
+            if (index + 1 >= arguments.size() || arguments[index + 1] == nullptr)
+            {
+                PrintUsage();
+                return 2;
+            }
+
+            const std::string_view value(arguments[++index]);
             if (argument == "--candidate")
             {
                 options.Candidate = value;
