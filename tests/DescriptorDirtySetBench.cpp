@@ -516,7 +516,6 @@ Measurement MeasureConcurrent(const Options& options)
 
     run(true, result.FailedCases, result.ElapsedNs, result.DrainedItems);
     result.FailedCases += preflightFailures;
-    result.TakeLatencyNs = MeasureDrainLatency(options.Candidate, options.Slots, result.FailedCases);
     result.Correct = result.FailedCases == 0;
     return result;
 }
