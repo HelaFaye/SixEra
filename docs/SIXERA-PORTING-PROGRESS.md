@@ -12,8 +12,9 @@ The goal of the OpenEra/SixEra testing work is to measure competing approaches a
 
 The decision contract is documented in [COMPARATIVE-EVALUATION-PROTOCOL.md](COMPARATIVE-EVALUATION-PROTOCOL.md). The first executable layer is now present:
 - [Versioned experiment record v1](COMPARATIVE-EVALUATION-RECORD-V1.md) and [JSON Schema](schemas/comparative-experiment-v1.schema.json) define sanitized experiment, candidate, provenance, paired-run, oracle, correctness and metric fields.
-- [Offline comparator](../tools/compare_experiments.py) validates records, requires complete correctness-test accounting and source admissibility, pairs valid runs, and reports median speedup, IQR and a deterministic 95% percentile-bootstrap interval.
-- Synthetic unit tests cover a correct faster candidate, a fast-but-incorrect candidate, insufficient pairs, invalidated runs, source inadmissibility, malformed pairing and baseline failure. The tests run in the lightweight CI lint job.
+- [Offline comparator](../tools/compare_experiments.py) validates records, requires complete correctness-test accounting and source admissibility, pairs valid runs, and reports median speedup, IQR and a deterministic 95% percentile-bootstrap interval. A candidate marked admissible must carry a provenance repository, port-record reference, and full commit SHA matching its implementation commit.
+- Synthetic unit tests cover a correct faster candidate, a fast-but-incorrect candidate, insufficient pairs, invalidated runs, missing/mismatched/empty source provenance, source inadmissibility, malformed pairing and baseline failure. The tests run in the lightweight CI lint job.
+- The provenance validator checks record structure and SHA consistency only. It does not authenticate the referenced human review; the reviewer must verify the source/licence evidence before the flag is set true.
 
 This is **not a completed benchmark system**. The comparator consumes recorded measurements; it does not capture telemetry, execute workloads, implement replay, establish independent subsystem oracles, measure statistical power, or qualify hardware/title behavior. Its bootstrap interval is an initial offline decision aid, not a substitute for the protocol's full qualification review. Actual-title inputs and outputs remain local/private; no game content or title-derived capture is added to GitHub CI.
 
