@@ -97,8 +97,15 @@ def validate_record(record: Any) -> dict[str, Any]:
             value = correctness.get(field)
             _require(isinstance(value, int) and not isinstance(value, bool) and value >= 0,
                      f"run {key} correctness.{field} must be a non-negative integer")
-        _require(correctness["passed_tests"] + correctness["failed_tests"] <= correctness["required_tests"],
-                 f"run {key} correctness counts exceed required_tests")
+        _require(correctness["passed_tests"] + correctness["failed_tests"] == correctness["required_tests"],
+                 f"run {key} correctness counts must account for every required test")
+        if correctness["status"] == "pass":
+            _require(correctness["passed_tests"] == correctness["required_tests"] and correctness["failed_tests"] == 0,
+                     f"run {key} cannot pass with incomplete or failed correctness tests")
+        elif correctness["status"] == "fail":
+            _require(correctness["failed_tests"] > 0, f"run {key} fail status requires at least one failed test")
+        else:
+            _require(correctness["required_tests"] == 0, f"run {key} not_run status cannot claim required tests")
         _require(isinstance(correctness.get("oracle_id"), str) and correctness["oracle_id"].strip(),
                  f"run {key} requires oracle_id")
         measurements = run.get("measurements")
