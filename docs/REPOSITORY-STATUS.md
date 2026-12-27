@@ -18,7 +18,7 @@ The default branch contains the imported native foundation and the merged work r
 |---|---|---|---|
 | [#26](https://github.com/HelaFaye/SixEra/pull/26) | Comparative correctness/performance protocol | [#52072933060](https://github.com/HelaFaye/SixEra/actions/runs/52072933060) passed | Open draft; targets main |
 | [#27](https://github.com/HelaFaye/SixEra/pull/27) | Versioned experiment-result schema and offline comparator | [#52073881293](https://github.com/HelaFaye/SixEra/actions/runs/52073881293) passed | Open draft; stacked on #26 |
-| [#28](https://github.com/HelaFaye/SixEra/pull/28) | Independent DescriptorDirtySet oracle and concurrent-drain test | [#52081561383](https://github.com/HelaFaye/SixEra/actions/runs/52081561383) queued at last check | Open draft; stacked on descriptor PR #5 |
+| [#28](https://github.com/HelaFaye/SixEra/pull/28) | Independent DescriptorDirtySet oracle and concurrent-drain test | [#52081561383](https://github.com/HelaFaye/SixEra/actions/runs/52081561383) in progress at last check | Open draft; stacked on descriptor PR #5 |
 
 PR #28's previous exact-head run [#52080560580](https://github.com/HelaFaye/SixEra/actions/runs/52080560580) failed only the clang-format job; MSVC + Core Check, Clang-CL build/CTest and compatibility-doc checks passed. The formatting issue was corrected on the newer head. The newer run is authoritative and must pass before the oracle is considered CI-verified.
 
