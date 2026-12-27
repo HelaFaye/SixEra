@@ -52,3 +52,14 @@ The descriptor lease now records the admitted generation in each private slot pi
 New `DescriptorHeapTrackerTests.cpp` coverage checks validation success, pinned write-watch invalidation/poisoning, heap closure, multi-heap lease validation and merged duplicate pins. The helper still relies on the existing write-watch allocation observability and its limitations: page-granular invalidation is not CPU write protection and cannot stop an unsynchronized raw write after the poll.
 
 This completes the descriptor-specific validation API only. The queue retirement PR still does not hold the real `DescriptorSubmissionLease`; combined queue-batch ownership, actual same-queue fence retention/quarantine for this lease, scheduler wiring and a single combined exact-head CI run remain open. No live D3D12, GPU, title, GTA VI or Orange Pi/MI50 qualification is claimed.
+
+## Comparative evaluation — first subsystem oracle added (2026-12-27)
+
+A focused test-only oracle now exercises the existing DescriptorDirtySet implementation on branch test/descriptor-dirty-set-oracle-20261227, based on the current descriptor integration PR #5 head. The change is deliberately isolated from runtime behavior.
+
+- A deterministic 20,000-operation sequence compares Mark, Remove, All(mask), Part, and Take against an independent std::set<uint32_t> reference model.
+- A concurrent writer/two-drainer test verifies that unique marks are neither lost nor returned by more than one drain across concurrent Take() calls.
+- The oracle uses fixed seeds and synthetic slot IDs only. It does not read title data, capture traces, or add a benchmark/performance claim.
+- Exact-head CI has not yet been verified; this entry records implementation scope, not a passing result.
+
+This is the first subsystem-specific correctness oracle, not yet a comparison between competing implementations. Next: introduce independently selectable implementations behind a narrow test/benchmark adapter, define deterministic sparse/dense and contention workloads, and collect local measurements into comparative experiment v1. Keep the existing atomic bitset as the baseline. Benchmarking must not change the runtime implementation or synchronization contract; correctness and concurrency tests remain hard gates.
