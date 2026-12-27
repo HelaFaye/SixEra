@@ -1,6 +1,6 @@
 # SixEra porting progress
 
-Last updated: 2026-12-26 (integration review and main-branch policy reconciliation)
+Last updated: 2026-12-27 (comparative harness and wave32 test progress)
 
 ## Mission and architecture
 
@@ -13,6 +13,20 @@ SixEra is the GTA VI-focused native C++ implementation of the VIctory feature se
 - Integration branch before this reconciliation: `integration/victory-full-port-20261219` at `c4f42d013fecbfad20481ab10ea2b577c095ebb4`; it was 609 commits ahead and 6 behind `main` at `79bae5ad9fed48d3afb89787962cce0b2d071bb4`, with merge base `a83810f9ef736629687f7ec74dcf0fa93549808d`.
 - The six intervening `main` commits update repository guidance and add/remove a one-time import workflow; the only lasting tree change is `AGENTS.md`. The stricter current `main` source-admissibility rules are retained and incorporated into the integration documentation in this reconciliation.
 - The private submodule requires separately authorized read access. No source pin update is made here.
+
+## Comparative evaluation and shader-regression checkpoint — 2026-12-27
+
+The open comparative sequence now covers the protocol, record schema/comparator, independent descriptor oracle and a first selectable benchmark harness:
+
+- [PR #26](https://github.com/HelaFaye/SixEra/pull/26): protocol; exact-head run [#52072933060](https://github.com/HelaFaye/SixEra/actions/runs/52072933060) passed.
+- [PR #27](https://github.com/HelaFaye/SixEra/pull/27): schema v1.0.0 and offline comparator; exact-head run [#52073881293](https://github.com/HelaFaye/SixEra/actions/runs/52073881293) passed. Correctness and source admissibility are hard eligibility gates; the comparator refuses to rank fast-but-incorrect or unadmissible candidates.
+- [PR #28](https://github.com/HelaFaye/SixEra/pull/28): independent ordered-set oracle plus concurrent exact-once drain test; exact-head run [#52084817335](https://github.com/HelaFaye/SixEra/actions/runs/52084817335) passed all four jobs. It remains stacked on descriptor PR #5.
+- [PR #29](https://github.com/HelaFaye/SixEra/pull/29): test-only atomic-bitset and mutex-bitmap candidates, deterministic workloads, oracle verification and a local paired runner. Current head `5233bef7a0730cf8bb90a104db992bb16219f6ba`; exact-head run [#52168813214](https://github.com/HelaFaye/SixEra/actions/runs/52168813214) is pending/in progress. Hosted CI compiles and tests the runner but does not collect performance data.
+- [PR #30](https://github.com/HelaFaye/SixEra/pull/30): test-only synthetic pixel-shader wave32 regression for first-lane, explicit lane-read and lane-count semantics; exact-head run [#52168033964](https://github.com/HelaFaye/SixEra/actions/runs/52168033964) passed all four gates. No translator implementation is changed and no GPU/DXIL hardware result is claimed.
+
+OpenEra's independent C++ counterpart is [PR #14](https://github.com/HelaFaye/OpenEra/pull/14), exact-head run [#52168022294](https://github.com/HelaFaye/OpenEra/actions/runs/52168022294) passed all four CI gates. It follows OpenEra's original contribution rules and contains no VIctory code copy.
+
+There is still no local benchmark dataset, no selected candidate, and no subsystem performance claim. The current benchmark compares only an atomic baseline and mutex bitmap; extend candidate variety after reviewing the first controlled dataset. Keep all timings local and sanitized records free of title-derived data.
 
 ## Current integration state
 
