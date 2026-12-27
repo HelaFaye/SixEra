@@ -1,0 +1,55 @@
+# Local DescriptorDirtySet comparison
+
+**Status:** Executable test/benchmark scaffolding is implemented on draft PR #29. It has not yet passed exact-head CI or been executed on a Windows host. No result is currently available and no candidate is selected.
+
+## Candidate implementations
+
+The comparison is deliberately limited to two test-only adapters:
+
+- `atomic-bitset` wraps the existing `DescriptorDirtySet` implementation from the descriptor integration base.
+- `mutex-bitmap` is an independently implemented mutex-protected 64-bit bitmap.
+
+Both expose the same Mark, Remove, All(mask), Part, Take and Size operations. The production descriptor implementation and synchronization path are unchanged. A separate ordered-set model checks each sequential workload; the concurrent writer/drainer workload checks that every uniquely marked slot is returned exactly once.
+
+## Build
+
+Use a local Windows x64 developer environment with the same MSVC or Clang-CL toolchain as the native project. The benchmark is opt-in and does not build as part of the default configuration or hosted CI:
+
+```powershell
+cmake -B build-bench -G Ninja -DCMAKE_BUILD_TYPE=Release -DOPENERA_BUILD_TESTS=OFF -DOPENERA_BUILD_BENCHMARKS=ON
+cmake --build build-bench --target DescriptorDirtySetBench
+```
+
+With the Ninja single-configuration build shown above, the executable is `build-bench/DescriptorDirtySetBench.exe`.
+
+## Run paired local trials
+
+The runner validates each executable response, performs warm-up runs (two per candidate by default), and executes at least ten paired measured repetitions in an ABBA/BAAB counterbalanced cycle. Each candidate receives identical seed, slot-count, operation-count and workload inputs within a pair.
+
+```powershell
+python tools/benchmarks/run_descriptor_dirty_set.py `
+  --benchmark build-bench/DescriptorDirtySetBench.exe `
+  --output-dir D:\SixEra-Benchmark-Results `
+  --candidate-commit <40-character-candidate-commit> `
+  --environment-fingerprint <sanitized-environment-id> `
+  --practical-threshold-percent <predeclared-threshold>
+```
+
+The default baseline commit is the exact descriptor PR #5 feature head used when this adapter branch was created: `bc09bca77583ccc173b1d23dbddab2538ff29b`. Override `--baseline-commit` when the baseline changes; do not silently compare against a different production revision.
+
+Available workloads are `sparse`, `dense`, `repeated-mark`, `remove-heavy`, and `multi-writer-drainer`. The default run exercises all five with a fixed seed, 8,192 slots, and 50,000 operation attempts. Change these only before the run and preserve the exact values for repetition.
+
+The runner writes two distinct experiment records per workload:
+- `operations_per_second` (higher is better), for the full workload execution;
+- `take_latency_ns` (lower is better), for a separately controlled drain of a half-populated bitmap.
+
+These are independent experiments; do not combine them into one score. The concurrent workload's throughput includes thread startup and the writer/drainer execution, and counts successful unique-slot marks. The separate drain-latency measurement is not the same as total concurrent-drain completion time.
+
+The JSON records use the v1.0.0 schema introduced by PR #27 and can be passed to `tools/compare_experiments.py` once that schema/comparator branch is integrated. Preserve raw records. Do not manually discard slow or failed runs. If a candidate fails an oracle, its run records carry a correctness failure and it is ineligible regardless of timing.
+
+## Evidence boundaries
+
+- All committed fixtures, slots, and workloads are synthetic. The executable reads no title files, screenshots, game captures, traces, memory dumps or caches.
+- The benchmark is local-only. `OPENERA_BUILD_BENCHMARKS` defaults to OFF; hosted CI builds/tests the oracle and runner utilities but does not run the performance benchmark.
+- These microbenchmarks compare the adapters and workload shapes only. They do not establish D3D12 descriptor-mirror correctness, GPU behavior, queue/fence lifetime correctness, actual-title compatibility, RK3588/MI50 performance, or GTA VI performance.
+- A winning result requires all required correctness tests to pass, at least ten paired runs, the predeclared threshold and uncertainty analysis, and no unacceptable regression. The known-good atomic baseline remains the default until that evidence is reviewed.
