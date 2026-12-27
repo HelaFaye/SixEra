@@ -1,0 +1,115 @@
+from __future__ import annotations
+
+import sys
+import unittest
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "benchmarks"))
+from run_descriptor_dirty_set import (  # noqa: E402
+    METRICS,
+    build_command,
+    make_record,
+    pair_order,
+    parse_benchmark_output,
+    workload_identity,
+)
+
+
+class DescriptorDirtySetRunnerTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.atomic = {
+            "candidate": "atomic",
+            "workload": "sparse",
+            "correct": True,
+            "failed_cases": 0,
+            "operation_count": 1000,
+            "elapsed_ns": 1000000,
+            "operations_per_second": 1000000.0,
+            "take_latency_ns": 2000,
+        }
+        self.mutex = {
+            **self.atomic,
+            "candidate": "mutex",
+            "operations_per_second": 750000.0,
+            "take_latency_ns": 3000,
+        }
+
+    def test_pair_order_is_counterbalanced_abba(self) -> None:
+        self.assertEqual([pair_order(index)[1] for index in range(8)],
+                         ["AB", "BA", "BA", "AB", "AB", "BA", "BA", "AB"])
+
+    def test_workload_identity_is_stable_and_sensitive_to_inputs(self) -> None:
+        first = workload_identity("sparse", 123, 8192, 50000)
+        self.assertEqual(first, workload_identity("sparse", 123, 8192, 50000))
+        self.assertNotEqual(first, workload_identity("dense", 123, 8192, 50000))
+
+    def test_command_uses_exact_candidate_and_workload_inputs(self) -> None:
+        command = build_command(Path("bench.exe"), "mutex", "dense", 7, 2048, 9000)
+        self.assertEqual(command[1:], [
+            "--candidate", "mutex", "--workload", "dense", "--seed", "7",
+            "--slots", "2048", "--operations", "9000",
+        ])
+
+    def test_output_parser_rejects_correctness_disagreement(self) -> None:
+        result = parse_benchmark_output('{"candidate":"atomic","workload":"sparse","correct":true,'
+                                        '"failed_cases":0,"operation_count":10,"elapsed_ns":20,'
+                                        '"operations_per_second":500.0,"take_latency_ns":4}')
+        self.assertTrue(result["correct"])
+        with self.assertRaises(ValueError):
+            parse_benchmark_output('{"candidate":"atomic","workload":"sparse","correct":true,'
+                                   '"failed_cases":1,"operation_count":10,"elapsed_ns":20,'
+                                   '"operations_per_second":500.0,"take_latency_ns":4}')
+
+    def test_v1_records_separate_throughput_and_drain_latency(self) -> None:
+        pairs = [
+            ("pair-001-AB", {"atomic": self.atomic, "mutex": self.mutex}),
+            ("pair-002-BA", {"atomic": self.atomic, "mutex": self.mutex}),
+        ]
+        common = {
+            "experiment_id": "synthetic-experiment",
+            "workload": "sparse",
+            "seed": 123,
+            "slots": 8192,
+            "operations": 1000,
+            "environment_fingerprint": "windows-x64-msvc-local",
+            "practical_threshold_percent": 2.0,
+            "minimum_pairs": 2,
+            "baseline_commit": "a" * 40,
+            "candidate_commit": "b" * 40,
+            "pairs": pairs,
+        }
+        throughput = make_record(**common, metric_name="operations_per_second")
+        drain = make_record(**common, metric_name="take_latency_ns")
+        self.assertEqual(throughput["schema_version"], "1.0.0")
+        self.assertEqual(throughput["experiment"]["primary_metric"]["direction"], "higher_is_better")
+        self.assertEqual(drain["experiment"]["primary_metric"]["direction"], "lower_is_better")
+        self.assertEqual(throughput["runs"][0]["measurements"]["primary"], 1000000.0)
+        self.assertEqual(drain["runs"][0]["measurements"]["primary"], 2000.0)
+        self.assertEqual(len(throughput["runs"]), 4)
+        self.assertEqual(throughput["runs"][0]["correctness"]["status"], "pass")
+        self.assertEqual(set(METRICS), {"operations_per_second", "take_latency_ns"})
+
+    def test_failed_oracle_remains_a_failed_run_not_a_performance_win(self) -> None:
+        bad = {**self.mutex, "correct": False, "failed_cases": 3}
+        record = make_record(
+            experiment_id="synthetic-failure",
+            workload="sparse",
+            seed=123,
+            slots=8192,
+            operations=1000,
+            environment_fingerprint="windows-x64-msvc-local",
+            practical_threshold_percent=2.0,
+            minimum_pairs=2,
+            baseline_commit="a" * 40,
+            candidate_commit="b" * 40,
+            metric_name="operations_per_second",
+            pairs=[("pair-001-AB", {"atomic": self.atomic, "mutex": bad})],
+        )
+        candidate_run = next(run for run in record["runs"] if run["candidate_id"] == "mutex-bitmap")
+        self.assertTrue(candidate_run["valid"])
+        self.assertEqual(candidate_run["correctness"]["status"], "fail")
+        self.assertEqual(candidate_run["correctness"]["failed_tests"], 1)
+
+
+if __name__ == "__main__":
+    unittest.main()
