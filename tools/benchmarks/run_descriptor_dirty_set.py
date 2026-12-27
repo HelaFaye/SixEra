@@ -59,7 +59,8 @@ def workload_identity(workload: str, seed: int, slots: int, operations: int) -> 
         sort_keys=True,
         separators=(",", ":"),
     ).encode("utf-8")
-    return "synthetic:descriptor-dirty-set:sha256:" + hashlib.sha256(payload).hexdigest()
+    return (f"synthetic:descriptor-dirty-set:{workload}:seed={seed}:slots={slots}:"
+            f"operations={operations}:sha256:{hashlib.sha256(payload).hexdigest()}")
 
 
 def build_command(
@@ -218,18 +219,10 @@ def make_record(
                         ),
                     },
                     "measurements": {"primary": measurement},
-                    "measured_samples": result["operation_count"],
+                    "measured_samples": result["operation_count"] if metric_name == "operations_per_second" else 1,
                 }
             )
 
-    settings = {
-        "workload": workload,
-        "seed": seed,
-        "slots": slots,
-        "operations": operations,
-        "warmup_policy": "two per candidate, excluded from measurements",
-        "pair_order": "ABBA counterbalanced in four-pair cycles; AB/BA encoded in pair_id",
-    }
     return {
         "schema_version": SCHEMA_VERSION,
         "experiment": {
@@ -328,12 +321,12 @@ def main(argv: list[str] | None = None) -> int:
     executable = args.benchmark.resolve()
     output_dir = args.output_dir.resolve()
     output_dir.mkdir(parents=True, exist_ok=True)
-    run_stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+    run_stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S%fZ")
     any_correctness_failure = False
 
     for workload in args.workloads:
         for candidate in CANDIDATES:
-            for warmup_index in range(args.warmup_runs):
+            for _ in range(args.warmup_runs):
                 warmup = invoke(
                     executable, candidate, workload, args.seed, args.slots,
                     args.operations, args.timeout_seconds
