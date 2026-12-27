@@ -188,6 +188,28 @@ def invoke(
     return result
 
 
+def _candidate_record(
+    candidate_id: str,
+    implementation_commit: str,
+    source_review: str | None,
+) -> dict[str, Any]:
+    record: dict[str, Any] = {
+        "id": candidate_id,
+        "implementation_commit": implementation_commit,
+        "source_admissible": bool(source_review and source_review.strip()),
+    }
+    if source_review is not None:
+        reference = source_review.strip()
+        if not reference:
+            raise RunnerError(f"{candidate_id} source-review reference cannot be empty")
+        record["source_provenance"] = {
+            "repository": "HelaFaye/SixEra",
+            "commit": implementation_commit,
+            "port_record": reference,
+        }
+    return record
+
+
 def make_record(
     *,
     experiment_id: str,
@@ -201,6 +223,8 @@ def make_record(
     baseline_commit: str,
     candidate_commit: str,
     metric_name: str,
+    baseline_source_review: str | None = None,
+    candidate_source_review: str | None = None,
     pairs: list[tuple[str, dict[str, dict[str, Any]]]],
 ) -> dict[str, Any]:
     if metric_name not in METRICS:
@@ -214,6 +238,13 @@ def make_record(
         "atomic": baseline_commit,
         "mutex": candidate_commit,
     }
+    source_reviews = {
+        "atomic": baseline_source_review,
+        "mutex": candidate_source_review,
+    }
+    for candidate, reference in source_reviews.items():
+        if reference is not None and not reference.strip():
+            raise RunnerError(f"{candidate} source-review reference cannot be empty")
     runs: list[dict[str, Any]] = []
     for pair_id, results_by_candidate in pairs:
         for candidate in CANDIDATES:
@@ -271,16 +302,12 @@ def make_record(
             "minimum_pairs": minimum_pairs,
         },
         "candidates": [
-            {
-                "id": "atomic-bitset",
-                "implementation_commit": candidate_commits["atomic"],
-                "source_admissible": True,
-            },
-            {
-                "id": "mutex-bitmap",
-                "implementation_commit": candidate_commits["mutex"],
-                "source_admissible": True,
-            },
+            _candidate_record(
+                "atomic-bitset", candidate_commits["atomic"], source_reviews["atomic"]
+            ),
+            _candidate_record(
+                "mutex-bitmap", candidate_commits["mutex"], source_reviews["mutex"]
+            ),
         ],
         "runs": runs,
     }
@@ -312,6 +339,14 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument("--output-dir", required=True, type=Path, help="Local directory for sanitized JSON records")
     parser.add_argument("--candidate-commit", required=True, type=lambda x: validate_commit(x, "candidate commit"))
     parser.add_argument("--baseline-commit", default=BASELINE_COMMIT, type=lambda x: validate_commit(x, "baseline commit"))
+    parser.add_argument(
+        "--baseline-source-review",
+        help="sanitized reference to a completed baseline provenance review; omitted means ineligible",
+    )
+    parser.add_argument(
+        "--candidate-source-review",
+        help="sanitized reference to a completed candidate provenance review; omitted means ineligible",
+    )
     parser.add_argument("--environment-fingerprint", required=True, help="Sanitized, non-personal environment identifier")
     parser.add_argument("--practical-threshold-percent", required=True, type=positive_float)
     parser.add_argument("--pairs", type=int, default=10, help="Measured paired repetitions (minimum 10)")
@@ -337,6 +372,10 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         parser.error("--timeout-seconds must be positive")
     if not args.environment_fingerprint.strip():
         parser.error("--environment-fingerprint cannot be empty")
+    for name in ("baseline_source_review", "candidate_source_review"):
+        reference = getattr(args, name)
+        if reference is not None and not reference.strip():
+            parser.error(f"--{name.replace('_', '-')} cannot be empty")
     args.environment_fingerprint = args.environment_fingerprint.strip()
     workload_tokens = [item.strip() for item in args.workloads.split(",")]
     workloads = tuple(workload_tokens)
@@ -404,6 +443,8 @@ def main(argv: list[str] | None = None) -> int:
             baseline_commit=args.baseline_commit,
             candidate_commit=args.candidate_commit,
             metric_name="operations_per_second",
+            baseline_source_review=args.baseline_source_review,
+            candidate_source_review=args.candidate_source_review,
             pairs=paired_results,
         )
         destination = output_dir / f"{experiment_id}.json"
@@ -452,6 +493,8 @@ def main(argv: list[str] | None = None) -> int:
         baseline_commit=args.baseline_commit,
         candidate_commit=args.candidate_commit,
         metric_name="take_latency_ns",
+        baseline_source_review=args.baseline_source_review,
+        candidate_source_review=args.candidate_source_review,
         pairs=drain_pairs,
     )
     drain_destination = output_dir / f"{drain_experiment_id}.json"

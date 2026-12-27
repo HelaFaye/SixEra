@@ -1,6 +1,6 @@
 # Local DescriptorDirtySet comparison
 
-**Status:** Executable test/benchmark scaffolding is implemented on draft PR #29. It has not yet passed exact-head CI or been executed on a Windows host. No result is currently available and no candidate is selected.
+**Status:** Executable test/benchmark scaffolding passed all four exact-head CI jobs on PR #29 head `9881082a441b298f8b0817ca0f3aa1aec6121885`. The benchmark has not been executed on a Windows host. No timing result is available and no candidate is selected.
 
 ## Candidate implementations
 
@@ -29,13 +29,17 @@ The runner validates each executable response, performs warm-up runs (two per ca
 ```powershell
 python tools/benchmarks/run_descriptor_dirty_set.py `
   --benchmark build-bench/DescriptorDirtySetBench.exe `
-  --output-dir D:\SixEra-Benchmark-Results `
+  --output-dir D:\\SixEra-Benchmark-Results `
   --candidate-commit <40-character-candidate-commit> `
   --environment-fingerprint <sanitized-environment-id> `
-  --practical-threshold-percent <predeclared-threshold>
+  --practical-threshold-percent <predeclared-threshold> `
+  --baseline-source-review <completed-baseline-review-reference> `
+  --candidate-source-review <completed-candidate-review-reference>
 ```
 
 The default baseline commit is the exact descriptor PR #5 feature head used when this adapter branch was created: `bc09bca77583ccc173b1b1d23dbddab2538ff29b`. Override `--baseline-commit` when the baseline changes; do not silently compare against a different production revision.
+
+The runner does not assume source eligibility. When either review reference is omitted, that candidate's `source_admissible` field is `false`, and the comparator will not select it for performance ranking. Supply a reference only after the specific implementation commit has passed a separate source/provenance review. The record stores the reference in `source_provenance.port_record` with the exact implementation commit. Use a sanitized repository document or PR reference, never a workstation path or title-derived identifier.
 
 Available workloads are `sparse`, `dense`, `repeated-mark`, `remove-heavy`, and `multi-writer-drainer`. The default run exercises all five with a fixed seed and 8,192 slots. Sequential workloads make 50,000 operation attempts; the concurrent workload makes one unique mark per slot and drains while writers are active. Change workload inputs only before the run and preserve the exact values for repetition.
 

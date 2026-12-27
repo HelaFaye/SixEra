@@ -131,6 +131,8 @@ class DescriptorDirtySetRunnerTests(unittest.TestCase):
         }
         drain = make_record(**drain_common, metric_name="take_latency_ns")
         self.assertEqual(throughput["schema_version"], "1.0.0")
+        self.assertFalse(throughput["candidates"][0]["source_admissible"])
+        self.assertFalse(throughput["candidates"][1]["source_admissible"])
         self.assertEqual(throughput["experiment"]["primary_metric"]["direction"], "higher_is_better")
         self.assertEqual(drain["experiment"]["primary_metric"]["direction"], "lower_is_better")
         self.assertEqual(throughput["runs"][0]["measurements"]["primary"], 1000000.0)
@@ -141,6 +143,52 @@ class DescriptorDirtySetRunnerTests(unittest.TestCase):
         self.assertEqual(len(throughput["runs"]), 4)
         self.assertEqual(throughput["runs"][0]["correctness"]["status"], "pass")
         self.assertEqual(set(METRICS), {"operations_per_second", "take_latency_ns"})
+
+    def test_source_admissibility_requires_separate_review_references(self) -> None:
+        pairs = [("pair-001-AB", {"atomic": self.atomic, "mutex": self.mutex})]
+        record = make_record(
+            experiment_id="synthetic-source-review",
+            workload="sparse",
+            seed=123,
+            slots=8192,
+            operations=1000,
+            environment_fingerprint="windows-x64-msvc-local",
+            practical_threshold_percent=2.0,
+            minimum_pairs=2,
+            baseline_commit="a" * 40,
+            candidate_commit="b" * 40,
+            metric_name="operations_per_second",
+            baseline_source_review="docs/PORTING-DECISIONS.md#baseline",
+            candidate_source_review="PR#29-candidate-provenance-review",
+            pairs=pairs,
+        )
+        baseline, candidate = record["candidates"]
+        self.assertTrue(baseline["source_admissible"])
+        self.assertTrue(candidate["source_admissible"])
+        self.assertEqual(baseline["source_provenance"]["commit"], "a" * 40)
+        self.assertEqual(candidate["source_provenance"]["commit"], "b" * 40)
+        self.assertEqual(
+            candidate["source_provenance"]["port_record"],
+            "PR#29-candidate-provenance-review",
+        )
+
+    def test_source_review_reference_cannot_be_blank(self) -> None:
+        with self.assertRaises(RunnerError):
+            make_record(
+                experiment_id="synthetic-blank-source-review",
+                workload="sparse",
+                seed=123,
+                slots=8192,
+                operations=1000,
+                environment_fingerprint="windows-x64-msvc-local",
+                practical_threshold_percent=2.0,
+                minimum_pairs=2,
+                baseline_commit="a" * 40,
+                candidate_commit="b" * 40,
+                metric_name="operations_per_second",
+                baseline_source_review=" ",
+                pairs=[("pair-001-AB", {"atomic": self.atomic, "mutex": self.mutex})],
+            )
 
     def test_failed_oracle_remains_a_failed_run_not_a_performance_win(self) -> None:
         bad = {**self.mutex, "correct": False, "failed_cases": 3}
