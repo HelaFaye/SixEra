@@ -1,7 +1,9 @@
 from __future__ import annotations
 
+import io
 import sys
 import unittest
+from contextlib import redirect_stderr
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "benchmarks"))
@@ -43,15 +45,16 @@ class DescriptorDirtySetRunnerTests(unittest.TestCase):
         self.assertEqual(len(BASELINE_COMMIT), 40)
 
     def test_runner_requires_even_slots_for_controlled_drain(self) -> None:
-        with self.assertRaises(SystemExit):
-            parse_args([
-                "--benchmark", "bench.exe",
-                "--output-dir", "results",
-                "--candidate-commit", "b" * 40,
-                "--environment-fingerprint", "synthetic-test",
-                "--practical-threshold-percent", "2.0",
-                "--slots", "8193",
-            ])
+        with redirect_stderr(io.StringIO()):
+            with self.assertRaises(SystemExit):
+                parse_args([
+                    "--benchmark", "bench.exe",
+                    "--output-dir", "results",
+                    "--candidate-commit", "b" * 40,
+                    "--environment-fingerprint", "synthetic-test",
+                    "--practical-threshold-percent", "2.0",
+                    "--slots", "8193",
+                ])
 
     def test_pair_order_is_counterbalanced_abba(self) -> None:
         self.assertEqual([pair_order(index)[1] for index in range(8)],
