@@ -63,3 +63,15 @@ A focused test-only oracle now exercises the existing DescriptorDirtySet impleme
 - Exact-head CI has not yet been verified; this entry records implementation scope, not a passing result.
 
 This is the first subsystem-specific correctness oracle, not yet a comparison between competing implementations. Next: introduce independently selectable implementations behind a narrow test/benchmark adapter, define deterministic sparse/dense and contention workloads, and collect local measurements into comparative experiment v1. Keep the existing atomic bitset as the baseline. Benchmarking must not change the runtime implementation or synchronization contract; correctness and concurrency tests remain hard gates.
+
+
+## Descriptor dirty-set oracle CI remediation — 2026-12-27
+
+Exact-head run #52081692243 completed with MSVC + Core Check, Clang-CL and compatibility docs passing; the combined clang-format/clang-tidy job failed on the new test file. The clang-tidy findings were limited to:
+- C-style array declaration and non-constant C-array indexing for the partition-count choices;
+- deterministic fixed-seed PRNG construction (required for reproducible differential-test failures);
+- two lock guards that could be const-qualified.
+
+The test was corrected to use `std::array` with bounds-checked `at()`, const lock guards, and a narrowly scoped `NOLINTNEXTLINE(bugprone-random-generator-seed)` whose rationale is deterministic replay. The suppression does not disable unrelated checks. Fix commit: `e630ddce25e94df7dea37c6f82bc0966337e9d13`.
+
+The correction has not yet been CI-qualified. Recheck the exact branch head after all documentation updates; do not treat the previous three passing jobs as an all-green result.
