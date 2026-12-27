@@ -628,13 +628,13 @@ int main(int argc, char** argv)
               << R"(,"operations_per_second":)" << operationsPerSecond
               << R"(,"elapsed_ns_per_operation":)" << elapsedNsPerOperation
               << R"(,"take_latency_ns":)" << result.TakeLatencyNs
-              << R"(,"drained_items":)" << result.DrainedItems << '}' << '\\n';
+              << R"(,"drained_items":)" << result.DrainedItems << '}' << '\n';
 
     return 0;
     }
     catch (const std::exception& error)
     {
-        std::cerr << "DescriptorDirtySetBench: " << error.what() << '\\n';
+        std::cerr << "DescriptorDirtySetBench: " << error.what() << '\n';
         return 2;
     }
 }
