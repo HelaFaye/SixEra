@@ -92,8 +92,9 @@ TEST_CASE("Atomic and mutex dirty-set candidates agree with the independent orde
             }
             case 3:
             {
-                const uint64_t mask = (static_cast<uint64_t>(NextDeterministic(randomState)) << 32) |
-                                      NextDeterministic(randomState);
+                const uint64_t high = static_cast<uint64_t>(NextDeterministic(randomState)) << 32;
+                const uint64_t low = NextDeterministic(randomState);
+                const uint64_t mask = high | low;
                 CHECK(actual->All(mask) == SelectExpected(expected, mask));
                 break;
             }
