@@ -13,7 +13,7 @@ Both expose the same Mark, Remove, All(mask), Part, Take and Size operations. Th
 
 ## Build
 
-Use a local Windows x64 developer environment with the same MSVC or Clang-CL toolchain as the native project. The benchmark is opt-in and does not build as part of the default configuration or hosted CI:
+Use a local Windows x64 developer environment with the same MSVC or Clang-CL toolchain as the native project. The benchmark is opt-in and does not build as part of the default local configuration. Hosted CI explicitly enables the target to compile it under MSVC and Clang-CL, but never executes it:
 
 ```powershell
 cmake -B build-bench -G Ninja -DCMAKE_BUILD_TYPE=Release -DOPENERA_BUILD_TESTS=OFF -DOPENERA_BUILD_BENCHMARKS=ON
@@ -48,6 +48,6 @@ The JSON records use the v1.0.0 schema introduced by PR #27 and can be passed to
 ## Evidence boundaries
 
 - All committed fixtures, slots, and workloads are synthetic. The executable reads no title files, screenshots, game captures, traces, memory dumps or caches.
-- The benchmark is local-only. `OPENERA_BUILD_BENCHMARKS` defaults to OFF; hosted CI builds/tests the oracle and runner utilities but does not run the performance benchmark.
+- The performance benchmark is local-only. `OPENERA_BUILD_BENCHMARKS` defaults to OFF; hosted CI enables the option only to compile-check the executable and run correctness/runner tests. It does not execute the benchmark.
 - These microbenchmarks compare the adapters and workload shapes only. They do not establish D3D12 descriptor-mirror correctness, GPU behavior, queue/fence lifetime correctness, actual-title compatibility, RK3588/MI50 performance, or GTA VI performance.
 - A winning result requires all required correctness tests to pass, at least ten paired runs, the predeclared threshold and uncertainty analysis, and no unacceptable regression. The known-good atomic baseline remains the default until that evidence is reviewed.
