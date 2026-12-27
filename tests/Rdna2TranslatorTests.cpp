@@ -151,8 +151,7 @@ TEST_CASE("Wave64 code is told from wave32", "[graphics][shaders][rdna2]")
     CHECK(Translate(Ended(program), ShaderStage::Compute).Wave64);
 }
 
-TEST_CASE("Wave32 logical lanes stay isolated",
-           "[graphics][shaders][rdna2]")
+TEST_CASE("Wave32 subwaves", "[graphics][shaders][rdna2]")
 {
     Program program;
     program.Vop1("v_readfirstlane_b32", 4, V(0))
