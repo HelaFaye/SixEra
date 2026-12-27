@@ -37,7 +37,7 @@ python tools/benchmarks/run_descriptor_dirty_set.py `
 
 The default baseline commit is the exact descriptor PR #5 feature head used when this adapter branch was created: `bc09bca77583ccc173b1d23dbddab2538ff29b`. Override `--baseline-commit` when the baseline changes; do not silently compare against a different production revision.
 
-Available workloads are `sparse`, `dense`, `repeated-mark`, `remove-heavy`, and `multi-writer-drainer`. The default run exercises all five with a fixed seed, 8,192 slots, and 50,000 operation attempts. Change these only before the run and preserve the exact values for repetition.
+Available workloads are `sparse`, `dense`, `repeated-mark`, `remove-heavy`, and `multi-writer-drainer`. The default run exercises all five with a fixed seed and 8,192 slots. Sequential workloads make 50,000 operation attempts; the concurrent workload makes one unique mark per slot and drains while writers are active. Change workload inputs only before the run and preserve the exact values for repetition.
 
 The runner writes two distinct experiment records per workload:
 - `operations_per_second` (higher is better), for the full workload execution;
