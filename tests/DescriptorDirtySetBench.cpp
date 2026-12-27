@@ -72,8 +72,11 @@ bool ParseInteger(std::string_view value, T& result)
 
 bool IsSupportedWorkload(std::string_view workload)
 {
-    return workload == "sparse" || workload == "dense" || workload == "repeated-mark" ||
-           workload == "remove-heavy" || workload == "multi-writer-drainer";
+    if (workload == "sparse" || workload == "dense" || workload == "repeated-mark")
+    {
+        return true;
+    }
+    return workload == "remove-heavy" || workload == "multi-writer-drainer";
 }
 
 std::vector<Operation> BuildOperations(const Options& options)
@@ -102,41 +105,99 @@ std::vector<Operation> BuildOperations(const Options& options)
 
         if (options.workload == "sparse")
         {
-            operation.kind = choice < 55 ? OperationKind::Mark
-                             : choice < 65 ? OperationKind::Remove
-                             : choice < 85 ? OperationKind::All
-                             : choice < 95 ? OperationKind::Part
-                                           : OperationKind::Take;
+            if (choice < 55)
+            {
+                operation.kind = OperationKind::Mark;
+            }
+            else if (choice < 65)
+            {
+                operation.kind = OperationKind::Remove;
+            }
+            else if (choice < 85)
+            {
+                operation.kind = OperationKind::All;
+            }
+            else if (choice < 95)
+            {
+                operation.kind = OperationKind::Part;
+            }
+            else
+            {
+                operation.kind = OperationKind::Take;
+            }
         }
         else if (options.workload == "dense")
         {
-            operation.kind = choice < 55 ? OperationKind::Mark
-                             : choice < 68 ? OperationKind::Remove
-                             : choice < 85 ? OperationKind::All
-                             : choice < 95 ? OperationKind::Part
-                                           : OperationKind::Take;
+            if (choice < 55)
+            {
+                operation.kind = OperationKind::Mark;
+            }
+            else if (choice < 68)
+            {
+                operation.kind = OperationKind::Remove;
+            }
+            else if (choice < 85)
+            {
+                operation.kind = OperationKind::All;
+            }
+            else if (choice < 95)
+            {
+                operation.kind = OperationKind::Part;
+            }
+            else
+            {
+                operation.kind = OperationKind::Take;
+            }
         }
         else if (options.workload == "repeated-mark")
         {
-            operation.kind = choice < 70 ? OperationKind::Mark
-                             : choice < 76 ? OperationKind::Remove
-                             : choice < 91 ? OperationKind::All
-                             : choice < 96 ? OperationKind::Part
-                                           : OperationKind::Take;
+            if (choice < 70)
+            {
+                operation.kind = OperationKind::Mark;
+            }
+            else if (choice < 76)
+            {
+                operation.kind = OperationKind::Remove;
+            }
+            else if (choice < 91)
+            {
+                operation.kind = OperationKind::All;
+            }
+            else if (choice < 96)
+            {
+                operation.kind = OperationKind::Part;
+            }
+            else
+            {
+                operation.kind = OperationKind::Take;
+            }
+        }
+        else if (choice < 20)
+        {
+            operation.kind = OperationKind::Mark;
+        }
+        else if (choice < 75)
+        {
+            operation.kind = OperationKind::Remove;
+        }
+        else if (choice < 90)
+        {
+            operation.kind = OperationKind::All;
+        }
+        else if (choice < 95)
+        {
+            operation.kind = OperationKind::Part;
         }
         else
         {
-            operation.kind = choice < 20 ? OperationKind::Mark
-                             : choice < 75 ? OperationKind::Remove
-                             : choice < 90 ? OperationKind::All
-                             : choice < 95 ? OperationKind::Part
-                                           : OperationKind::Take;
+            operation.kind = OperationKind::Take;
         }
 
         if (operation.kind == OperationKind::All)
         {
-            operation.mask = (static_cast<uint64_t>(NextDeterministic(state)) << 32) |
-                             NextDeterministic(state);
+            const uint64_t high = static_cast<uint64_t>(NextDeterministic(state)) << 32;
+            const uint64_t low = NextDeterministic(state);
+            operation.mask = high | low;
         }
         else if (operation.kind == OperationKind::Part)
         {
@@ -181,8 +242,10 @@ std::vector<uint32_t> SelectExpectedPart(const std::set<uint32_t>& expected, uin
     return result;
 }
 
-uint32_t VerifySequential(std::string_view candidate, const Options& options,
-                          const std::vector<Operation>& operations)
+uint32_t VerifySequential(
+    std::string_view candidate,
+    const Options& options,
+    const std::vector<Operation>& operations)
 {
     auto actual = CreateDirtySetAdapter(candidate, options.slots);
     std::set<uint32_t> expected;
@@ -394,8 +457,8 @@ Measurement MeasureConcurrent(const Options& options)
 
         if (measured)
         {
-            elapsedNs = std::max<uint64_t>(1, static_cast<uint64_t>(
-                std::chrono::duration_cast<std::chrono::nanoseconds>(end - begin).count()));
+            const auto durationNs = std::chrono::duration_cast<std::chrono::nanoseconds>(end - begin).count();
+            elapsedNs = std::max<uint64_t>(1, static_cast<uint64_t>(durationNs));
         }
         if (invalidMark.load(std::memory_order_relaxed))
         {
@@ -504,9 +567,17 @@ int main(int argc, char** argv)
         }
     }
 
-    if ((options.candidate != "atomic" && options.candidate != "mutex") ||
-        !IsSupportedWorkload(options.workload) || options.slots < 256 ||
-        (options.workload != "multi-writer-drainer" && options.operations == 0))
+    if (options.candidate != "atomic" && options.candidate != "mutex")
+    {
+        PrintUsage();
+        return 2;
+    }
+    if (!IsSupportedWorkload(options.workload) || options.slots < 256)
+    {
+        PrintUsage();
+        return 2;
+    }
+    if (options.workload != "multi-writer-drainer" && options.operations == 0)
     {
         PrintUsage();
         return 2;
@@ -523,13 +594,9 @@ int main(int argc, char** argv)
     }
 
     const double seconds = static_cast<double>(result.elapsedNs) / 1'000'000'000.0;
-    const double operationsPerSecond = seconds > 0.0
-                                           ? static_cast<double>(result.operationCount) / seconds
-                                           : 0.0;
-    const double elapsedNsPerOperation = result.operationCount > 0
-                                             ? static_cast<double>(result.elapsedNs) /
-                                                   static_cast<double>(result.operationCount)
-                                             : 0.0;
+    const double operationsPerSecond = static_cast<double>(result.operationCount) / seconds;
+    const double elapsedNsPerOperation =
+        static_cast<double>(result.elapsedNs) / static_cast<double>(result.operationCount);
 
     std::cout << "{\"candidate\":\"" << options.candidate << "\","
               << "\"workload\":\"" << options.workload << "\","
