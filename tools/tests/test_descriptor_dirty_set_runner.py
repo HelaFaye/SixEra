@@ -63,12 +63,12 @@ class DescriptorDirtySetRunnerTests(unittest.TestCase):
     def test_output_parser_rejects_correctness_disagreement(self) -> None:
         result = parse_benchmark_output('{"candidate":"atomic","workload":"sparse","correct":true,'
                                         '"failed_cases":0,"operation_count":10,"elapsed_ns":20,'
-                                        '"operations_per_second":500.0,"take_latency_ns":4}')
+                                        '"operations_per_second":500.0,"take_latency_ns":0}')
         self.assertTrue(result["correct"])
         with self.assertRaises(RunnerError):
             parse_benchmark_output('{"candidate":"atomic","workload":"sparse","correct":true,'
                                    '"failed_cases":1,"operation_count":10,"elapsed_ns":20,'
-                                   '"operations_per_second":500.0,"take_latency_ns":4}')
+                                   '"operations_per_second":500.0,"take_latency_ns":0}')
 
     def test_v1_records_separate_throughput_and_drain_latency(self) -> None:
         pairs = [
