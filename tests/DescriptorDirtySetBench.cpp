@@ -7,7 +7,6 @@
 #include <cstdint>
 #include <cstdio>
 #include <exception>
-#include <iterator>
 #include <set>
 #include <span>
 #include <string>
@@ -94,7 +93,7 @@ bool AppendJsonNumber(std::string& output, T value)
         return false;
     }
 
-    output.append(first, static_cast<std::size_t>(std::distance(first, end)));
+    output.append(first, end);
     return true;
 }
 
