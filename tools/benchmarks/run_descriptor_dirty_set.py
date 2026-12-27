@@ -331,8 +331,8 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         parser.error("--pairs must be at least 10 to establish a comparison")
     if args.warmup_runs < 1:
         parser.error("--warmup-runs must be at least 1")
-    if args.slots < 256:
-        parser.error("--slots must be at least 256")
+    if args.slots < 256 or args.slots % 2 != 0:
+        parser.error("--slots must be at least 256 and even for the controlled half-full Take experiment")
     if args.timeout_seconds <= 0:
         parser.error("--timeout-seconds must be positive")
     if not args.environment_fingerprint.strip():
