@@ -33,7 +33,7 @@ class DescriptorDirtySetRunnerTests(unittest.TestCase):
             **self.atomic,
             "candidate": "mutex",
             "operations_per_second": 750000.0,
-            "take_latency_ns": 3000,
+            "take_latency_ns": 0,
         }
 
     def test_pair_order_is_counterbalanced_abba(self) -> None:
