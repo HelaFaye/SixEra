@@ -523,7 +523,7 @@ Measurement MeasureConcurrent(const Options& options)
 void PrintUsage()
 {
     std::cerr << "Usage: DescriptorDirtySetBench --candidate atomic|mutex --workload "
-                 "sparse|dense|repeated-mark|remove-heavy|multi-writer-drainer "
+                 "sparse|dense|repeated-mark|remove-heavy|multi-writer-drainer|controlled-half-full-take "
                  "[--seed N] [--slots N] [--operations N]\n";
 }
 
