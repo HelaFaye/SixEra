@@ -436,7 +436,7 @@ Measurement MeasureConcurrent(const Options& options)
         std::array<std::vector<uint32_t>, kDrainers> drained;
         for (auto& batch : drained)
         {
-            batch.reserve((options.Slots / kDrainers) + 64U);
+            batch.reserve(static_cast<std::size_t>(options.Slots / kDrainers) + 64U);
         }
 
         std::vector<std::thread> workers;
