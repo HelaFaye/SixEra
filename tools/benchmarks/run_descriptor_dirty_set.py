@@ -409,7 +409,7 @@ def main(argv: list[str] | None = None) -> int:
         destination = output_dir / f"{experiment_id}.json"
         if destination.exists():
             raise RunnerError(f"refusing to overwrite an existing result record: {destination}")
-        destination.write_text(json.dumps(record, indent=2, sort_keys=True) + "\\n", encoding="utf-8")
+        destination.write_text(json.dumps(record, indent=2, sort_keys=True) + "\n", encoding="utf-8")
         print(destination)
 
     # The controlled drain is invoked independently; its preflight and timed run
@@ -457,7 +457,7 @@ def main(argv: list[str] | None = None) -> int:
     drain_destination = output_dir / f"{drain_experiment_id}.json"
     if drain_destination.exists():
         raise RunnerError(f"refusing to overwrite an existing result record: {drain_destination}")
-    drain_destination.write_text(json.dumps(drain_record, indent=2, sort_keys=True) + "\\n", encoding="utf-8")
+    drain_destination.write_text(json.dumps(drain_record, indent=2, sort_keys=True) + "\n", encoding="utf-8")
     print(drain_destination)
 
     return 1 if any_correctness_failure else 0
