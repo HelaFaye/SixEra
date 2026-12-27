@@ -39,6 +39,7 @@ struct Operation
 };
 
 using OperationList = std::vector<Operation>;
+using JsonBuffer = std::array<char, 1024>;
 
 struct Options
 {
@@ -75,11 +76,7 @@ bool ParseInteger(std::string_view value, T& result)
 }
 
 template <typename... Args>
-bool AppendJson(
-    std::array<char, 1024>& output,
-    std::size_t& used,
-    const char* format,
-    Args... args) noexcept
+bool AppendJson(JsonBuffer& output, std::size_t& used, const char* format, Args... args) noexcept
 {
     if (used >= output.size())
     {
@@ -652,33 +649,29 @@ int main(int argc, char** argv)
         const double elapsedNsPerOperation =
             static_cast<double>(result.ElapsedNs) / static_cast<double>(result.OperationCount);
 
-        std::array<char, 1024> output{};
+        JsonBuffer output{};
         std::size_t outputLength = 0;
         const int candidateLength = static_cast<int>(options.Candidate.size());
         const int workloadLength = static_cast<int>(options.Workload.size());
-        bool complete = AppendJson(output, outputLength, R"({"candidate":"%.*s",)", candidateLength,
-                                   options.Candidate.data());
-        complete = complete && AppendJson(output, outputLength, R"("workload":"%.*s",)", workloadLength,
-                                          options.Workload.data());
-        complete = complete && AppendJson(output, outputLength, R"("correct":%s,)",
-                                          result.Correct ? "true" : "false");
-        complete = complete && AppendJson(output, outputLength, R"("failed_cases":%u,)", result.FailedCases);
-        complete = complete && AppendJson(
-            output, outputLength, R"("operation_count":%llu,)",
-            static_cast<unsigned long long>(result.OperationCount));
-        complete = complete && AppendJson(
-            output, outputLength, R"("elapsed_ns":%llu,)",
-            static_cast<unsigned long long>(result.ElapsedNs));
-        complete = complete && AppendJson(
-            output, outputLength, R"("operations_per_second":%.17g,)", operationsPerSecond);
-        complete = complete && AppendJson(
-            output, outputLength, R"("elapsed_ns_per_operation":%.17g,)", elapsedNsPerOperation);
-        complete = complete && AppendJson(
-            output, outputLength, R"("take_latency_ns":%llu,)",
-            static_cast<unsigned long long>(result.TakeLatencyNs));
-        complete = complete && AppendJson(
-            output, outputLength, R"("drained_items":%llu})",
-            static_cast<unsigned long long>(result.DrainedItems));
+        const auto appendJson = [&output, &outputLength](const char* format, auto... args)
+        {
+            return AppendJson(output, outputLength, format, args...);
+        };
+
+        bool complete = appendJson(R"({"candidate":"%.*s",)", candidateLength, options.Candidate.data());
+        complete = complete && appendJson(R"("workload":"%.*s",)", workloadLength, options.Workload.data());
+        complete = complete && appendJson(R"("correct":%s,)", result.Correct ? "true" : "false");
+        complete = complete && appendJson(R"("failed_cases":%u,)", result.FailedCases);
+        complete = complete && appendJson(
+            R"("operation_count":%llu,)", static_cast<unsigned long long>(result.OperationCount));
+        complete = complete && appendJson(
+            R"("elapsed_ns":%llu,)", static_cast<unsigned long long>(result.ElapsedNs));
+        complete = complete && appendJson(R"("operations_per_second":%.17g,)", operationsPerSecond);
+        complete = complete && appendJson(R"("elapsed_ns_per_operation":%.17g,)", elapsedNsPerOperation);
+        complete = complete && appendJson(
+            R"("take_latency_ns":%llu,)", static_cast<unsigned long long>(result.TakeLatencyNs));
+        complete = complete && appendJson(
+            R"("drained_items":%llu})", static_cast<unsigned long long>(result.DrainedItems));
         if (!complete)
         {
             return 2;
