@@ -71,23 +71,23 @@ uint32_t NextDeterministic(uint32_t& state) noexcept
 }
 
 template <typename T>
-bool ParseInteger(std::string_view value, T& result)
+bool ParseInteger(std::string_view value, T& result) noexcept
 {
-    const auto [end, error] = std::from_chars(value.data(), value.data() + value.size(), result);
-    return error == std::errc{} && end == value.data() + value.size();
+    const auto [end, error] = std::from_chars(value.begin(), value.end(), result);
+    return error == std::errc{} && end == value.end();
 }
 
 template <typename T>
 bool AppendJsonNumber(std::string& output, T value)
 {
     std::array<char, 64> buffer{};
-    const auto [end, error] = std::to_chars(buffer.data(), buffer.data() + buffer.size(), value);
+    const auto [end, error] = std::to_chars(buffer.begin(), buffer.end(), value);
     if (error != std::errc{})
     {
         return false;
     }
 
-    output.append(buffer.data(), static_cast<std::size_t>(end - buffer.data()));
+    output.append(buffer.begin(), end);
     return true;
 }
 
