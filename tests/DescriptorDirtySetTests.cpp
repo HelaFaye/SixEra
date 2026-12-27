@@ -1,4 +1,5 @@
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <cstdint>
 #include <mutex>
@@ -98,10 +99,11 @@ TEST_CASE("Descriptor dirty set agrees with an independent ordered-set oracle", 
     constexpr uint32_t kSlots = 257;
     constexpr uint32_t kOperations = 20000;
     constexpr uint32_t kSeed = 0x51A7E123;
-    constexpr uint32_t kParts[] = {1, 2, 4, 8, 16, 32, 64};
+    constexpr std::array<uint32_t, 7> kParts = {1, 2, 4, 8, 16, 32, 64};
 
     DescriptorDirtySet actual(kSlots);
     std::set<uint32_t> expected;
+    // NOLINTNEXTLINE(bugprone-random-generator-seed): fixed-seed replay makes the oracle failure reproducible.
     std::mt19937 random(kSeed);
 
     const auto expectedAll = [&expected](uint64_t mask)
@@ -147,7 +149,7 @@ TEST_CASE("Descriptor dirty set agrees with an independent ordered-set oracle", 
         }
         case 4:
         {
-            const uint32_t parts = kParts[random() % (sizeof(kParts) / sizeof(kParts[0]))];
+            const uint32_t parts = kParts.at(random() % kParts.size());
             const uint32_t part = random() % parts;
             std::vector<uint32_t> reference;
             for (const uint32_t marked : expected)
@@ -202,7 +204,7 @@ TEST_CASE("Concurrent dirty-set drains neither lose nor duplicate unique marks",
                 {
                     const auto batch = actual.Take();
                     {
-                        std::lock_guard lock(drainedMutex);
+                        const std::lock_guard lock(drainedMutex);
                         for (const uint32_t slot : batch)
                         {
                             if (!drained.insert(slot).second)
@@ -243,7 +245,7 @@ TEST_CASE("Concurrent dirty-set drains neither lose nor duplicate unique marks",
 
     const auto finalBatch = actual.Take();
     {
-        std::lock_guard lock(drainedMutex);
+        const std::lock_guard lock(drainedMutex);
         for (const uint32_t slot : finalBatch)
         {
             if (!drained.insert(slot).second)
