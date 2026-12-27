@@ -53,7 +53,7 @@ def workload_identity(workload: str, seed: int, slots: int, operations: int) -> 
             "workload": workload,
             "seed": seed,
             "slots": slots,
-            "operations": operations,
+            "operations": None if workload == "multi-writer-drainer" else operations,
             "generator": "xorshift32-v1",
         },
         sort_keys=True,
@@ -306,8 +306,15 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         parser.error("--timeout-seconds must be positive")
     if not args.environment_fingerprint.strip():
         parser.error("--environment-fingerprint cannot be empty")
-    workloads = tuple(item.strip() for item in args.workloads.split(",") if item.strip())
-    if not workloads or len(set(workloads)) != len(workloads) or any(item not in WORKLOADS for item in workloads):
+    args.environment_fingerprint = args.environment_fingerprint.strip()
+    workload_tokens = [item.strip() for item in args.workloads.split(",")]
+    workloads = tuple(workload_tokens)
+    if (
+        not workloads
+        or any(not item for item in workloads)
+        or len(set(workloads)) != len(workloads)
+        or any(item not in WORKLOADS for item in workloads)
+    ):
         parser.error("--workloads contains an empty, duplicate, or unsupported workload")
     args.workloads = workloads
 
