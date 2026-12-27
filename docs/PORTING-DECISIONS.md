@@ -1,6 +1,6 @@
 # SixEra porting decisions and provenance
 
-Last updated: 2026-12-22
+Last updated: 2026-12-26
 
 ## Source roles
 
@@ -17,6 +17,10 @@ SixEra is not a conservative general-purpose subset and is not a second engine l
 ## Current source-admissibility rule
 
 The full-parity objective and the private source repository's asset policy do not override SixEra's main-branch clean-room rules. Do not copy or translate undocumented reverse-engineered GUIDs, interface/vtable layouts, calling conventions, game-specific memory structures, shader identifiers, runtime mappings, hook offsets, title build identities, signatures, title-derived BVH layouts, builder metadata, or traversal assumptions from VIctory/Belobug or another reverse-engineering project. Generic algorithms and public API/ISA semantics may be implemented independently from public references with synthetic tests. Establish undocumented title behavior only through public sources or controlled observation of a title the user owns. Keep source facts, observations, inference, and unknowns distinct. The BCPack table exclusion remains in force; no source-project policy exception transfers to SixEra.
+
+## Comparative implementation selection
+
+When more than one admissible implementation or algorithm exists, keep the current native implementation as the baseline and treat each alternative as a separate candidate. Compare them with the same independent correctness oracle, input/workload, build settings and target platform. Correctness, required D3D12 lifetime/order invariants, source admissibility and data policy are hard gates; speed cannot compensate for a failure in any of them. Select only from candidates that pass, using repeatable paired measurements and reported spread/confidence intervals. Keep results platform/workload-specific and show Pareto trade-offs instead of inventing a single weighted score. The full method and result-record requirements are in [COMPARATIVE-EVALUATION-PROTOCOL.md](COMPARATIVE-EVALUATION-PROTOCOL.md).
 
 ## Feature disposition
 

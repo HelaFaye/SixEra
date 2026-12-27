@@ -9,6 +9,8 @@ The target is the Orange Pi 5 Plus (RK3588, 16 GiB system RAM) with an AMD Insti
 
 All title-specific work remains SixEra-only unless a separate review proves it independently satisfies OpenEra's original `CONTRIBUTING.md`. Preserve every source commit, path, author notice and licence. Never use a DMCA-blocked re-upload as a substitute for an unavailable upstream source.
 
+PortWatch scores are candidate-discovery signals, not an implementation selection rule. When multiple donors offer an approach to the same subsystem, record each admissible approach as a separately identified candidate and compare it against SixEra's known-good baseline on the same oracle, workload, target device/backend, and configuration. Correctness is a hard gate; only repeatable A/B performance evidence can establish a winner. Follow [the comparative evaluation protocol](COMPARATIVE-EVALUATION-PROTOCOL.md). Never compare raw timings across different hardware/backend stacks as if they were directly interchangeable.
+
 ## PortWatch snapshot quality
 
 The checked-in PortWatch VI `data/community.json` and `data/tracker.json` snapshots were last updated on 2026-12-11 (UTC), so their scores are historical signals, not a live 2026-12-21 ranking. The community snapshot's leading entries were VODKA 92.1, LarpCity/CNF 90.4, MiniXS 90.3, larp-amd 88.1, larp-xmem 86.9, victory-bogdy 84.8, ReVictory-RDNA3 83.0, ReVIctory 80.8, JustCity 80.8, VIctory-xmem 80.5, Kestrel-Next 75.0 and victory-rx580 72.0.

@@ -17,6 +17,7 @@ OpenEra remains a separate general GameCore project governed by its original [CO
 
 - [Porting plan](docs/SIXERA-PORTING-PLAN.md)
 - [Progress](docs/SIXERA-PORTING-PROGRESS.md)
+- [Comparative evaluation protocol](docs/COMPARATIVE-EVALUATION-PROTOCOL.md)
 - [Engine integration crosswalk](docs/ENGINE-INTEGRATION.md)
 - [VIctory feature-by-feature parity matrix](docs/VICTORY-FEATURE-PARITY.md)
 - [Porting decisions and provenance](docs/PORTING-DECISIONS.md)

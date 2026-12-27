@@ -1,10 +1,20 @@
 # SixEra porting progress
 
-Last updated: 2026-12-26 (integration review and main-branch policy reconciliation)
+Last updated: 2026-12-26 (comparative evaluation protocol added)
 
 ## Mission and architecture
 
 SixEra is the GTA VI-focused native C++ implementation of the VIctory feature set on the OpenEra C++20 / Windows x64 / D3D12 foundation. The target is one native C++ runtime; the private Rust submodule is a pinned source reference, not a second runtime. Full parity remains an engineering objective subject to the source-admissibility requirements in `AGENTS.md`, `docs/PORTING-DECISIONS.md` and `docs/ASSET-POLICY.md`.
+
+## Comparative evaluation direction — protocol defined, harness not yet implemented (2026-12-26)
+
+The goal of the OpenEra/SixEra testing work is to measure competing approaches against one another and select the fastest approach that remains within the required correctness/accuracy envelope. SixEra owns the broader candidate and optimization comparisons; OpenEra remains a separate general GameCore target, and every proposed backport must independently satisfy OpenEra's original contribution rules.
+
+A proposed decision contract is now documented in [COMPARATIVE-EVALUATION-PROTOCOL.md](COMPARATIVE-EVALUATION-PROTOCOL.md). It requires an independent correctness oracle and hard correctness gate before performance ranking, fixed workloads and target environments, paired repeated A/B runs, per-platform results, uncertainty/spread reporting, and a Pareto view when metrics trade off. PortWatch VI rankings are discovery signals only; exact source revisions and provenance remain mandatory.
+
+This is a **design/documentation milestone, not an implemented benchmark system**. Deterministic replay, a versioned experiment/result schema, candidate selection, per-run measurement capture, offline comparison/statistics and an end-to-end A/B qualification remain future work. Existing synthetic CI does not qualify title behavior or target-device performance. Under current SixEra policy, game content and title-derived captures remain outside GitHub CI; real-title comparisons must run locally.
+
+OpenEra PR [#30](https://github.com/HelaFaye/OpenEra/pull/30) adds frame-time P50/P95/P99 and maximum reporting and is still open as of 2026-12-26. It is not yet part of OpenEra main or SixEra; consume it only through a reviewed OpenEra-base sync after merge.
 
 ## Source and repository state
 
