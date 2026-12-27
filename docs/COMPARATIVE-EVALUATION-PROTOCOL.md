@@ -37,7 +37,7 @@ Every experiment must name:
 - **Workload:** an immutable or content-identified input set, scenario/replay, configuration, seed, and duration/operation count.
 - **Target:** the exact platform/backend/hardware and software stack on which the result is intended to apply.
 
-A candidate is not admitted to benchmarking until source-admissibility, licence, provenance, and data-policy checks pass. Do not benchmark or import restricted material as a workaround for missing source access. Keep public API/specification facts, compatible source code, independently observed title behavior, inference, and unknowns distinct.
+A candidate is not admitted to benchmarking until source-admissibility, licence, provenance, and data-policy checks pass. In a v1 result record, `source_admissible: true` additionally requires `source_provenance` with non-empty `repository`, full `commit`, and `port_record` fields; `source_provenance.commit` must exactly match the candidate's `implementation_commit`. A false flag may omit that object. The schema and comparator enforce this structural contract, but do not fetch, authenticate, or prove the truth of the referenced review. A human reviewer must independently verify the cited source, licence boundary, restrictions, and exact implementation SHA before setting the flag to true. A non-empty reference string is an attestation, not proof of approval. Do not benchmark or import restricted material as a workaround for missing source access. Keep public API/specification facts, compatible source code, independently observed title behavior, inference, and unknowns distinct.
 
 Use a stable experiment ID and candidate IDs such as `baseline`, `candidate-a`, and `candidate-b`. Keep implementation SHA and donor SHA as separate fields. Preserve the baseline commit and build configuration so a later run can reproduce the comparison.
 
@@ -192,13 +192,13 @@ The SixEra parity inventory includes capture/replay, pass timing, shader-variant
 
 ## Implementation sequence
 
-1. Add the versioned experiment/result schema and a documentation example using only synthetic metadata.
+1. **Implemented:** versioned experiment/result schema v1, a synthetic metadata example, and an offline paired comparator. See [COMPARATIVE-EVALUATION-RECORD-V1.md](COMPARATIVE-EVALUATION-RECORD-V1.md). The comparator currently reports a single primary metric; multi-metric Pareto analysis remains future work.
 2. Define subsystem-specific correctness oracles and fixtures for the first comparison target.
 3. Ensure the current baseline and candidate variants can be selected independently without changing unrelated runtime behavior.
 4. Add deterministic replay or an equivalent repeatable workload driver for that subsystem.
 5. Add per-run metric capture with environment/configuration metadata; keep raw data private.
-6. Add an offline comparator that calculates paired differences, spread, confidence intervals and Pareto summaries from recorded runs.
-7. Validate the method with synthetic candidate variants whose expected correctness and performance ordering are deliberately known.
+6. Extend analysis to secondary metrics, resource budgets and Pareto summaries after the first subsystem data contract is stable.
+7. **Initial synthetic comparator tests implemented:** exercise a known correct speedup and ensure an incorrect fast candidate is ineligible. Full end-to-end A/B execution is not yet implemented.
 8. Qualify the first real hardware workload locally, then add other platform/backend strata as their paths become available.
 
 Do not claim that the comparative system is implemented until the schema, replay/workload control, measurement capture, analysis, and at least one end-to-end A/B qualification have all been exercised. Do not claim a candidate is fastest or most accurate without the corresponding evidence.
