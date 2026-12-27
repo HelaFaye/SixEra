@@ -147,7 +147,7 @@ TEST_CASE("Atomic and mutex candidates retain unique marks under concurrent drai
         workers.reserve(kWorkers);
         drainers.reserve(kDrainers);
 
-        const auto recordBatch = [&actual, &seen, &drainedCount, &invalidSlot, &duplicateDrain, kSlots]
+        const auto recordBatch = [&actual, &seen, &drainedCount, &invalidSlot, &duplicateDrain]
         {
             const auto batch = actual->Take();
             for (const uint32_t slot : batch)
