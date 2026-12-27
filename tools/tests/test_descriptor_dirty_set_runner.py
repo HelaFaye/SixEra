@@ -13,6 +13,7 @@ from run_descriptor_dirty_set import (  # noqa: E402
     build_command,
     make_record,
     pair_order,
+    parse_args,
     parse_benchmark_output,
     workload_identity,
 )
@@ -40,6 +41,17 @@ class DescriptorDirtySetRunnerTests(unittest.TestCase):
     def test_default_baseline_is_a_full_exact_commit_sha(self) -> None:
         self.assertEqual(BASELINE_COMMIT, "bc09bca77583ccc173b1b1d23dbddab2538ff29b")
         self.assertEqual(len(BASELINE_COMMIT), 40)
+
+    def test_runner_requires_even_slots_for_controlled_drain(self) -> None:
+        with self.assertRaises(SystemExit):
+            parse_args([
+                "--benchmark", "bench.exe",
+                "--output-dir", "results",
+                "--candidate-commit", "b" * 40,
+                "--environment-fingerprint", "synthetic-test",
+                "--practical-threshold-percent", "2.0",
+                "--slots", "8193",
+            ])
 
     def test_pair_order_is_counterbalanced_abba(self) -> None:
         self.assertEqual([pair_order(index)[1] for index in range(8)],
