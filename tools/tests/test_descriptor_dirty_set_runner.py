@@ -45,7 +45,7 @@ class DescriptorDirtySetRunnerTests(unittest.TestCase):
         self.assertNotEqual(first, workload_identity("dense", 123, 8192, 50000))
         self.assertEqual(
             workload_identity("multi-writer-drainer", 123, 8192, 10),
-            workload_identity("multi-writer-drainer", 123, 8192, 90000),
+            workload_identity("multi-writer-drainer", 999, 8192, 90000),
         )
         self.assertEqual(
             workload_identity("controlled-half-full-take", 123, 8192, 10),
