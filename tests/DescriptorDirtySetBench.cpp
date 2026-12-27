@@ -1,11 +1,11 @@
 #include <algorithm>
+#include <atomic>
 #include <array>
 #include <charconv>
 #include <chrono>
 #include <cstdint>
 #include <iostream>
 #include <memory>
-#include <numeric>
 #include <set>
 #include <string_view>
 #include <thread>
@@ -280,7 +280,7 @@ uint64_t MeasureDrainLatency(std::string_view candidate, uint32_t slots, uint32_
         }
     }
 
-    return static_cast<uint64_t>(std::chrono::duration_cast<std::chrono::nanoseconds>(end - begin).count());
+    return std::max<uint64_t>(1, static_cast<uint64_t>(std::chrono::duration_cast<std::chrono::nanoseconds>(end - begin).count()));
 }
 
 Measurement MeasureSequential(const Options& options, const std::vector<Operation>& operations)
@@ -314,7 +314,7 @@ Measurement MeasureSequential(const Options& options, const std::vector<Operatio
         }
     }
     const auto end = Clock::now();
-    result.elapsedNs = static_cast<uint64_t>(std::chrono::duration_cast<std::chrono::nanoseconds>(end - begin).count());
+    result.elapsedNs = std::max<uint64_t>(1, static_cast<uint64_t>(std::chrono::duration_cast<std::chrono::nanoseconds>(end - begin).count()));
     result.drainedItems = drainedItems;
 
     result.takeLatencyNs = MeasureDrainLatency(options.candidate, options.slots, result.failedCases);
@@ -393,8 +393,8 @@ Measurement MeasureConcurrent(const Options& options)
 
         if (measured)
         {
-            elapsedNs = static_cast<uint64_t>(
-                std::chrono::duration_cast<std::chrono::nanoseconds>(end - begin).count());
+            elapsedNs = std::max<uint64_t>(1, static_cast<uint64_t>(
+                std::chrono::duration_cast<std::chrono::nanoseconds>(end - begin).count()));
         }
         if (invalidMark.load(std::memory_order_relaxed))
         {
