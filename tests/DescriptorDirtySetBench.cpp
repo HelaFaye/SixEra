@@ -552,7 +552,7 @@ void PrintUsage() noexcept
 } // namespace
 
 #ifdef _MSC_VER
-#pragma warning(suppress : 26461) // The standard C++ entry-point signature requires char**.
+#  pragma warning(suppress : 26461) // The standard C++ entry-point signature requires char**.
 #endif
 int main(int argc, char** argv)
 {
