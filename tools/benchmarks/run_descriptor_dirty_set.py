@@ -362,8 +362,6 @@ def main(argv: list[str] | None = None) -> int:
     run_stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S%fZ")
     any_correctness_failure = False
 
-    paired_results_by_workload: dict[str, list[tuple[str, dict[str, dict[str, Any]]]]] = {}
-
     for workload in args.workloads:
         for candidate in CANDIDATES:
             for _ in range(args.warmup_runs):
@@ -392,7 +390,6 @@ def main(argv: list[str] | None = None) -> int:
                     any_correctness_failure = True
             paired_results.append((pair_id, results_by_candidate))
 
-        paired_results_by_workload[workload] = paired_results
         workload_short = workload.replace("-", "_")
         experiment_id = f"descriptor-dirty-set-{workload_short}-operations_per_second-{run_stamp}"
         record = make_record(
