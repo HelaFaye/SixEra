@@ -1,6 +1,6 @@
 # SixEra porting progress
 
-Last updated: 2026-12-26 (integration review and main-branch policy reconciliation)
+Last updated: 2026-12-27 (comparative harness and wave32 test progress)
 
 ## Mission and architecture
 
@@ -13,6 +13,22 @@ SixEra is the GTA VI-focused native C++ implementation of the VIctory feature se
 - Integration branch before this reconciliation: `integration/victory-full-port-20261219` at `c4f42d013fecbfad20481ab10ea2b577c095ebb4`; it was 609 commits ahead and 6 behind `main` at `79bae5ad9fed48d3afb89787962cce0b2d071bb4`, with merge base `a83810f9ef736629687f7ec74dcf0fa93549808d`.
 - The six intervening `main` commits update repository guidance and add/remove a one-time import workflow; the only lasting tree change is `AGENTS.md`. The stricter current `main` source-admissibility rules are retained and incorporated into the integration documentation in this reconciliation.
 - The private submodule requires separately authorized read access. No source pin update is made here.
+
+## Comparative evaluation and shader-regression checkpoint — 2026-12-27
+
+The open comparative sequence now covers the protocol, record schema/comparator, independent descriptor oracle and a first selectable benchmark harness:
+
+- [PR #26](https://github.com/HelaFaye/SixEra/pull/26): protocol; exact-head run [#52072933060](https://github.com/HelaFaye/SixEra/actions/runs/52072933060) passed.
+- [PR #27](https://github.com/HelaFaye/SixEra/pull/27): schema v1.0.0 and offline comparator; original exact-head run [#52073881293](https://github.com/HelaFaye/SixEra/actions/runs/52073881293) passed. Follow-up code head `99cb5e31aabdde1489838b6de353eae884bf0a3c` requires provenance objects for eligible candidates and checks the provenance commit matches the implementation SHA; docs head `024b1f0384b171473afe090fe6569efdd696989c` records the contract. Current exact-head run [#52173940186](https://github.com/HelaFaye/SixEra/actions/runs/52173940186) is in progress. Human verification of the referenced provenance review remains necessary.
+- [PR #28](https://github.com/HelaFaye/SixEra/pull/28): independent ordered-set oracle plus concurrent exact-once drain test; exact-head run [#52084817335](https://github.com/HelaFaye/SixEra/actions/runs/52084817335) passed all four jobs. It remains stacked on descriptor PR #5.
+- [PR #29](https://github.com/HelaFaye/SixEra/pull/29): test-only atomic-bitset and mutex-bitmap candidates, deterministic workloads, oracle verification and local paired runner. Code/provenance-gate head `f665093cf1f31a09f505a9353fa1496483af8822` passed all four gates in [#52172209658](https://github.com/HelaFaye/SixEra/actions/runs/52172209658). Latest docs-only head `7ce9597eb3c3d2e0f357ad2ec64e96f969d66bc1` adds the specific upstream GPL source record and independent mutex implementation review target; its exact-head CI [#52173518430](https://github.com/HelaFaye/SixEra/actions/runs/52173518430) is still in progress. The references remain human attestations, not authenticated reviews. Hosted CI does not execute performance timing.
+- [PR #30](https://github.com/HelaFaye/SixEra/pull/30): test-only synthetic pixel-shader wave32 regression for first-lane, explicit lane-read and lane-count semantics; exact-head run [#52168033964](https://github.com/HelaFaye/SixEra/actions/runs/52168033964) passed all four gates. No translator implementation is changed and no GPU/DXIL hardware result is claimed.
+
+OpenEra's independent C++ counterpart is [PR #14](https://github.com/HelaFaye/OpenEra/pull/14), exact-head run [#52168022294](https://github.com/HelaFaye/OpenEra/actions/runs/52168022294) passed all four CI gates. It follows OpenEra's original contribution rules and contains no VIctory code copy.
+
+VIctory/Belobug PR [#11](https://github.com/HelaFaye/Belobug-VIctory/pull/11) contains a candidate per-half `v_readfirstlane_b32` correction and synthetic pixel-stage test; code change `ff4b07b` is on current branch tip `9b7a14fb3aed15b1e239702e50204f86ddc3bfb2`. Exact-tip validation remains outstanding because the private workflow is manually dispatched. This is independent Rust/DXIL work, not a code backport into SixEra. OpenEra and SixEra tests remain test-only generated-HLSL regressions.
+
+There is still no local benchmark dataset, no selected candidate, and no subsystem performance claim. The current benchmark compares only an atomic baseline and mutex bitmap; extend candidate variety after reviewing the first controlled dataset. Keep all timings local and sanitized records free of title-derived data.
 
 ## Current integration state
 
@@ -441,3 +457,10 @@ The default-branch status is now summarized in [REPOSITORY-STATUS.md](REPOSITORY
 
 Other active PR chains (DirectStorage telemetry, queue capture, streamed-texture lifetime, submission scheduling and descriptor integration) remain independent. Check each PR's base and exact-head CI before integrating; do not infer that an open branch is part of main.
 
+
+
+## Comparative benchmark follow-up — 2026-12-27
+
+- PR #29's provenance follow-up `f665093cf1f31a09f505a9353fa1496483af8822` passed all four exact-head CI jobs in [run #52172209658](https://github.com/HelaFaye/SixEra/actions/runs/52172209658). The runner defaults both candidates to `source_admissible: false` unless an operator supplies candidate-specific source-review references. Those references are not cryptographically authenticated: they are human attestations, and the comparator trusts the resulting boolean. Verify each referenced review and exact implementation SHA independently.
+- No local Windows measurements exist. Next: complete source/provenance review, then execute the paired local harness with at least ten repetitions and feed every sanitized record to the v1 comparator. Do not name a winner before correctness, provenance, sample-count and uncertainty gates pass.
+- VIctory PR #11's current branch tip is `9b7a14fb3aed15b1e239702e50204f86ddc3bfb2`, containing code change `ff4b07b` and follow-on documentation. Its private Windows validation still requires manual dispatch; no exact-tip test, DXIL inspection or Radeon validation is recorded.
