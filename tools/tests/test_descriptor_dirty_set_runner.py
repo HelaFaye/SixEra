@@ -6,6 +6,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "benchmarks"))
 from run_descriptor_dirty_set import (  # noqa: E402
+    CONTROLLED_DRAIN_WORKLOAD,
     METRICS,
     RunnerError,
     build_command,
@@ -26,7 +27,7 @@ class DescriptorDirtySetRunnerTests(unittest.TestCase):
             "operation_count": 1000,
             "elapsed_ns": 1000000,
             "operations_per_second": 1000000.0,
-            "take_latency_ns": 2000,
+            "take_latency_ns": 0,
         }
         self.mutex = {
             **self.atomic,
@@ -88,7 +89,27 @@ class DescriptorDirtySetRunnerTests(unittest.TestCase):
             "pairs": pairs,
         }
         throughput = make_record(**common, metric_name="operations_per_second")
-        drain = make_record(**common, metric_name="take_latency_ns")
+        drain_atomic = {
+            **self.atomic,
+            "workload": CONTROLLED_DRAIN_WORKLOAD,
+            "operation_count": 1,
+            "take_latency_ns": 2000,
+        }
+        drain_mutex = {
+            **self.mutex,
+            "workload": CONTROLLED_DRAIN_WORKLOAD,
+            "operation_count": 1,
+            "take_latency_ns": 3000,
+        }
+        drain_common = {
+            **common,
+            "workload": CONTROLLED_DRAIN_WORKLOAD,
+            "pairs": [
+                ("pair-001-AB", {"atomic": drain_atomic, "mutex": drain_mutex}),
+                ("pair-002-BA", {"atomic": drain_atomic, "mutex": drain_mutex}),
+            ],
+        }
+        drain = make_record(**drain_common, metric_name="take_latency_ns")
         self.assertEqual(throughput["schema_version"], "1.0.0")
         self.assertEqual(throughput["experiment"]["primary_metric"]["direction"], "higher_is_better")
         self.assertEqual(drain["experiment"]["primary_metric"]["direction"], "lower_is_better")
@@ -96,6 +117,7 @@ class DescriptorDirtySetRunnerTests(unittest.TestCase):
         self.assertEqual(drain["runs"][0]["measurements"]["primary"], 2000.0)
         self.assertEqual(throughput["runs"][0]["measured_samples"], 1000)
         self.assertEqual(drain["runs"][0]["measured_samples"], 1)
+        self.assertEqual(drain["experiment"]["workload_id"].split(":")[2], CONTROLLED_DRAIN_WORKLOAD)
         self.assertEqual(len(throughput["runs"]), 4)
         self.assertEqual(throughput["runs"][0]["correctness"]["status"], "pass")
         self.assertEqual(set(METRICS), {"operations_per_second", "take_latency_ns"})
@@ -120,6 +142,35 @@ class DescriptorDirtySetRunnerTests(unittest.TestCase):
         self.assertTrue(candidate_run["valid"])
         self.assertEqual(candidate_run["correctness"]["status"], "fail")
         self.assertEqual(candidate_run["correctness"]["failed_tests"], 1)
+ 
+    def test_controlled_drain_command_is_a_distinct_workload(self) -> None:
+        command = build_command(
+            Path("bench.exe"), "atomic", CONTROLLED_DRAIN_WORKLOAD, 0x1234, 4096, 50000
+        )
+        self.assertIn(CONTROLLED_DRAIN_WORKLOAD, command)
+        result = parse_benchmark_output(
+            '{"candidate":"atomic","workload":"controlled-half-full-take","correct":true,'
+            '"failed_cases":0,"operation_count":1,"elapsed_ns":20,'
+            '"operations_per_second":50000.0,"take_latency_ns":20}'
+        )
+        self.assertTrue(result["correct"])
+
+    def test_take_latency_record_rejects_operation_stream_workload(self) -> None:
+        with self.assertRaises(RunnerError):
+            make_record(
+                experiment_id="wrong-metric-workload",
+                workload="sparse",
+                seed=123,
+                slots=8192,
+                operations=1000,
+                environment_fingerprint="windows-x64-msvc-local",
+                practical_threshold_percent=2.0,
+                minimum_pairs=2,
+                baseline_commit="a" * 40,
+                candidate_commit="b" * 40,
+                metric_name="take_latency_ns",
+                pairs=[],
+            )
 
 
 if __name__ == "__main__":
