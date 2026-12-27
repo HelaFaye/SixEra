@@ -151,7 +151,7 @@ TEST_CASE("Wave64 code is told from wave32", "[graphics][shaders][rdna2]")
     CHECK(Translate(Ended(program), ShaderStage::Compute).Wave64);
 }
 
-TEST_CASE("Wave32 shader semantics are partitioned across a wider host wave",
+TEST_CASE("Wave32 logical lanes stay isolated",
            "[graphics][shaders][rdna2]")
 {
     Program program;
