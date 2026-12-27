@@ -51,15 +51,23 @@ def workload_identity(workload: str, seed: int, slots: int, operations: int) -> 
     payload = json.dumps(
         {
             "workload": workload,
-            "seed": None if workload == "controlled-half-full-take" else seed,
+            "seed": None if workload in ("multi-writer-drainer", "controlled-half-full-take") else seed,
             "slots": slots,
             "operations": None if workload in ("multi-writer-drainer", "controlled-half-full-take") else operations,
-            "generator": "xorshift32-v1",
+            "generator": (
+                "direct-half-full-fill-v1"
+                if workload == "controlled-half-full-take"
+                else (
+                    "direct-unique-slot-stride-v1"
+                    if workload == "multi-writer-drainer"
+                    else "xorshift32-v1"
+                )
+            ),
         },
         sort_keys=True,
         separators=(",", ":"),
     ).encode("utf-8")
-    seed_label = "not-applicable" if workload == "controlled-half-full-take" else str(seed)
+    seed_label = "not-applicable" if workload in ("multi-writer-drainer", "controlled-half-full-take") else str(seed)
     operations_label = "not-applicable" if workload in (
         "multi-writer-drainer", "controlled-half-full-take"
     ) else str(operations)
