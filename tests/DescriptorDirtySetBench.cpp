@@ -4,10 +4,9 @@
 #include <charconv>
 #include <chrono>
 #include <cstdint>
+#include <cstdio>
 #include <exception>
-#include <iostream>
 #include <set>
-#include <sstream>
 #include <string_view>
 #include <thread>
 #include <vector>
@@ -20,16 +19,6 @@ namespace
 {
 using Clock = std::chrono::steady_clock;
 
-constexpr std::string_view kCandidateJsonPrefix = R"({"candidate":")";
-constexpr std::string_view kWorkloadJsonPrefix = R"(","workload":")";
-constexpr std::string_view kCorrectJsonPrefix = R"(,"correct":)";
-constexpr std::string_view kFailedCasesJsonPrefix = R"(,"failed_cases":)";
-constexpr std::string_view kOperationCountJsonPrefix = R"(,"operation_count":)";
-constexpr std::string_view kElapsedNsJsonPrefix = R"(,"elapsed_ns":)";
-constexpr std::string_view kOperationsPerSecondJsonPrefix = R"(,"operations_per_second":)";
-constexpr std::string_view kElapsedNsPerOperationJsonPrefix = R"(,"elapsed_ns_per_operation":)";
-constexpr std::string_view kTakeLatencyNsJsonPrefix = R"(,"take_latency_ns":)";
-constexpr std::string_view kDrainedItemsJsonPrefix = R"(,"drained_items":)";
 
 enum class OperationKind : uint8_t
 {
@@ -537,9 +526,11 @@ Measurement MeasureConcurrent(const Options& options)
 
 void PrintUsage()
 {
-    std::cerr << "Usage: DescriptorDirtySetBench --candidate atomic|mutex --workload "
-                 "sparse|dense|repeated-mark|remove-heavy|multi-writer-drainer|controlled-half-full-take "
-                 "[--seed N] [--slots N] [--operations N]\n";
+    std::fputs(
+        "Usage: DescriptorDirtySetBench --candidate atomic|mutex --workload "
+        "sparse|dense|repeated-mark|remove-heavy|multi-writer-drainer|controlled-half-full-take "
+        "[--seed N] [--slots N] [--operations N]\n",
+        stderr);
 }
 
 } // namespace
@@ -639,29 +630,36 @@ int main(int argc, char** argv)
         const double elapsedNsPerOperation =
             static_cast<double>(result.ElapsedNs) / static_cast<double>(result.OperationCount);
 
-        std::ostringstream json;
-        json << kCandidateJsonPrefix;
-        json << options.Candidate;
-        json << kWorkloadJsonPrefix;
-        json << options.Workload;
-        json << kCorrectJsonPrefix;
-        json << (result.Correct ? "true" : "false");
-        json << kFailedCasesJsonPrefix;
-        json << result.FailedCases;
-        json << kOperationCountJsonPrefix;
-        json << result.OperationCount;
-        json << kElapsedNsJsonPrefix;
-        json << result.ElapsedNs;
-        json << kOperationsPerSecondJsonPrefix;
-        json << operationsPerSecond;
-        json << kElapsedNsPerOperationJsonPrefix;
-        json << elapsedNsPerOperation;
-        json << kTakeLatencyNsJsonPrefix;
-        json << result.TakeLatencyNs;
-        json << kDrainedItemsJsonPrefix;
-        json << result.DrainedItems;
-        json << '}';
-        std::cout << json.str() << '\n';
+        std::array<char, 1024> output{};
+        const int written = std::snprintf(
+            output.data(),
+            output.size(),
+            "{\"candidate\":\"%.*s\",\"workload\":\"%.*s\",\"correct\":%s,"
+            "\"failed_cases\":%u,\"operation_count\":%llu,\"elapsed_ns\":%llu,"
+            "\"operations_per_second\":%.17g,\"elapsed_ns_per_operation\":%.17g,"
+            "\"take_latency_ns\":%llu,\"drained_items\":%llu}",
+            static_cast<int>(options.Candidate.size()),
+            options.Candidate.data(),
+            static_cast<int>(options.Workload.size()),
+            options.Workload.data(),
+            result.Correct ? "true" : "false",
+            result.FailedCases,
+            static_cast<unsigned long long>(result.OperationCount),
+            static_cast<unsigned long long>(result.ElapsedNs),
+            operationsPerSecond,
+            elapsedNsPerOperation,
+            static_cast<unsigned long long>(result.TakeLatencyNs),
+            static_cast<unsigned long long>(result.DrainedItems));
+        if (written < 0 || static_cast<std::size_t>(written) >= output.size())
+        {
+            return 2;
+        }
+        if (std::fwrite(output.data(), 1, static_cast<std::size_t>(written), stdout) !=
+                static_cast<std::size_t>(written) ||
+            std::fputc('\n', stdout) == EOF)
+        {
+            return 2;
+        }
 
         return 0;
     }
