@@ -11,6 +11,7 @@
 #include <string>
 #include <string_view>
 #include <thread>
+#include <tuple>
 #include <vector>
 
 #include "DescriptorDirtySetAdapters.h"
@@ -395,10 +396,10 @@ Measurement MeasureSequential(const Options& options, const std::vector<Operatio
         switch (operation.Kind)
         {
         case OperationKind::Mark:
-            (void)actual->Mark(operation.Slot);
+            std::ignore = actual->Mark(operation.Slot);
             break;
         case OperationKind::Remove:
-            (void)actual->Remove(operation.Slot);
+            std::ignore = actual->Remove(operation.Slot);
             break;
         case OperationKind::All:
             (void)actual->All(operation.Mask);
