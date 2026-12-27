@@ -74,7 +74,7 @@ Exact-head run #52081692243 completed with MSVC + Core Check, Clang-CL and compa
 
 The test was corrected to use `std::array` with bounds-checked `at()`, const lock guards, and a narrowly scoped `NOLINTNEXTLINE(bugprone-random-generator-seed)` whose rationale is deterministic replay. The suppression does not disable unrelated checks. Fix commit: `e630ddce25e94df7dea37c6f82bc0966337e9d13`.
 
-The correction has not yet been CI-qualified. Recheck the exact branch head after all documentation updates; do not treat the previous three passing jobs as an all-green result.
+The correction was CI-qualified on final PR #28 head `c67d24747b225f543f60ced003ccc4d3b3ead22f` by run #52084817335: Compatibility docs, MSVC + Core Check, Clang-CL, and clang-format + clang-tidy all passed.
 
 
 ## Comparative candidate benchmark — DescriptorDirtySet (2026-12-27)
@@ -89,4 +89,4 @@ A local-only `DescriptorDirtySetBench` executable supports sparse, dense, repeat
 
 Build is opt-in via `OPENERA_BUILD_BENCHMARKS=ON` (default OFF). Exact local run instructions and metric definitions are in [COMPARATIVE-DIRTY-SET-LOCAL-USE.md](COMPARATIVE-DIRTY-SET-LOCAL-USE.md).
 
-**Current validation boundary:** adapter/oracle tests, runner tests, CMake target wiring and the optional benchmark source have been committed to the draft successor branch. The branch still needs exact-head Windows CI. No local Windows benchmark, performance dataset, winning candidate, GPU/device behavior, title compatibility, or GTA VI result is claimed. PR #28's previous exact-head run failed only clang-tidy; the narrow deterministic-seed suppression and related fixes are committed, but that repaired head also has no observed Actions run yet. Keep both CI gates explicit before treating the oracle or benchmark harness as qualified.
+**Current validation boundary:** PR #28's repaired oracle is CI-qualified by exact-head run #52084817335 (all four jobs passed). Candidate adapters, oracle tests, runner tests, CMake target wiring and the opt-in benchmark are in draft PR #29. Its exact head `185817a4789d9f561d2ec2d682678abb0ec65b58` has workflow #52086398246 pending; do not treat the successor as green until all jobs pass. No local Windows benchmark, performance dataset, winning candidate, GPU/device behavior, title compatibility, or GTA VI result is claimed.
