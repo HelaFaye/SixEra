@@ -89,7 +89,6 @@ bool AppendJsonNumber(std::string& output, T value)
     return true;
 }
 
-
 bool IsSupportedWorkload(std::string_view workload)
 {
     if (workload == "sparse" || workload == "dense" || workload == "repeated-mark")
@@ -697,7 +696,9 @@ int main(int argc, char** argv)
     }
     catch (const std::exception& error)
     {
-        std::fprintf(stderr, "DescriptorDirtySetBench: %s\n", error.what());
+        std::fputs("DescriptorDirtySetBench: ", stderr);
+        std::fputs(error.what(), stderr);
+        std::fputc('\n', stderr);
         return 2;
     }
 }
