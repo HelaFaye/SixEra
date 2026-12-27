@@ -649,34 +649,31 @@ int main(int argc, char** argv)
         const double elapsedNsPerOperation =
             static_cast<double>(result.ElapsedNs) / static_cast<double>(result.OperationCount);
 
-        JsonBuffer output{};
-        std::size_t outputLength = 0;
+        JsonBuffer out{};
+        std::size_t len = 0;
         const int candidateLength = static_cast<int>(options.Candidate.size());
         const int workloadLength = static_cast<int>(options.Workload.size());
-        const auto appendJson = [&output, &outputLength](const char* format, auto... args)
-        {
-            return AppendJson(output, outputLength, format, args...);
-        };
+        const auto operationCount = static_cast<unsigned long long>(result.OperationCount);
+        const auto elapsedNs = static_cast<unsigned long long>(result.ElapsedNs);
+        const auto takeLatencyNs = static_cast<unsigned long long>(result.TakeLatencyNs);
+        const auto drainedItems = static_cast<unsigned long long>(result.DrainedItems);
+        auto add = [&out, &len](const char* fmt, auto... args) noexcept { return AppendJson(out, len, fmt, args...); };
 
-        bool complete = appendJson(R"({"candidate":"%.*s",)", candidateLength, options.Candidate.data());
-        complete = complete && appendJson(R"("workload":"%.*s",)", workloadLength, options.Workload.data());
-        complete = complete && appendJson(R"("correct":%s,)", result.Correct ? "true" : "false");
-        complete = complete && appendJson(R"("failed_cases":%u,)", result.FailedCases);
-        complete = complete && appendJson(
-            R"("operation_count":%llu,)", static_cast<unsigned long long>(result.OperationCount));
-        complete = complete && appendJson(
-            R"("elapsed_ns":%llu,)", static_cast<unsigned long long>(result.ElapsedNs));
-        complete = complete && appendJson(R"("operations_per_second":%.17g,)", operationsPerSecond);
-        complete = complete && appendJson(R"("elapsed_ns_per_operation":%.17g,)", elapsedNsPerOperation);
-        complete = complete && appendJson(
-            R"("take_latency_ns":%llu,)", static_cast<unsigned long long>(result.TakeLatencyNs));
-        complete = complete && appendJson(
-            R"("drained_items":%llu})", static_cast<unsigned long long>(result.DrainedItems));
+        bool complete = add(R"({"candidate":"%.*s",)", candidateLength, options.Candidate.data());
+        complete = complete && add(R"("workload":"%.*s",)", workloadLength, options.Workload.data());
+        complete = complete && add(R"("correct":%s,)", result.Correct ? "true" : "false");
+        complete = complete && add(R"("failed_cases":%u,)", result.FailedCases);
+        complete = complete && add(R"("operation_count":%llu,)", operationCount);
+        complete = complete && add(R"("elapsed_ns":%llu,)", elapsedNs);
+        complete = complete && add(R"("operations_per_second":%.17g,)", operationsPerSecond);
+        complete = complete && add(R"("elapsed_ns_per_operation":%.17g,)", elapsedNsPerOperation);
+        complete = complete && add(R"("take_latency_ns":%llu,)", takeLatencyNs);
+        complete = complete && add(R"("drained_items":%llu})", drainedItems);
         if (!complete)
         {
             return 2;
         }
-        if (std::fwrite(output.data(), 1, outputLength, stdout) != outputLength || std::fputc('\n', stdout) == EOF)
+        if (std::fwrite(out.data(), 1, len, stdout) != len || std::fputc('\n', stdout) == EOF)
         {
             return 2;
         }
