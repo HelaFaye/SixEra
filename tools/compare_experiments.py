@@ -70,6 +70,25 @@ def validate_record(record: Any) -> dict[str, Any]:
                  f"{candidate_id}: implementation_commit must be a full 40- or 64-character SHA")
         _require(isinstance(candidate.get("source_admissible"), bool),
                  f"{candidate_id}: source_admissible must be explicitly true or false")
+        provenance = candidate.get("source_provenance")
+        if candidate["source_admissible"]:
+            _require(isinstance(provenance, dict),
+                     f"{candidate_id}: source_admissible requires source_provenance")
+        if provenance is not None:
+            _require(isinstance(provenance, dict),
+                     f"{candidate_id}: source_provenance must be an object")
+            for field in ("repository", "port_record"):
+                _require(isinstance(provenance.get(field), str) and provenance[field].strip(),
+                         f"{candidate_id}: source_provenance.{field} is required")
+            provenance_commit = provenance.get("commit")
+            _require(isinstance(provenance_commit, str) and SHA_PATTERN.fullmatch(provenance_commit) is not None,
+                     f"{candidate_id}: source_provenance.commit must be a full 40- or 64-character SHA")
+            _require(provenance_commit == commit,
+                     f"{candidate_id}: source_provenance.commit must match implementation_commit")
+            for field in ("path", "license"):
+                if field in provenance:
+                    _require(isinstance(provenance[field], str) and provenance[field].strip(),
+                             f"{candidate_id}: source_provenance.{field} cannot be empty")
         candidate_map[candidate_id] = candidate
     _require(baseline_id in candidate_map, "baseline_candidate_id does not name a candidate")
 

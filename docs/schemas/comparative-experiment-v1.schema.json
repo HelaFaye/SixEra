@@ -4,31 +4,85 @@
   "title": "SixEra comparative experiment record",
   "type": "object",
   "additionalProperties": false,
-  "required": ["schema_version", "experiment", "candidates", "runs"],
+  "required": [
+    "schema_version",
+    "experiment",
+    "candidates",
+    "runs"
+  ],
   "properties": {
-    "schema_version": { "const": "1.0.0" },
+    "schema_version": {
+      "const": "1.0.0"
+    },
     "experiment": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["id", "subsystem", "workload_id", "environment_fingerprint", "primary_metric", "baseline_candidate_id", "practical_threshold_percent", "minimum_pairs"],
+      "required": [
+        "id",
+        "subsystem",
+        "workload_id",
+        "environment_fingerprint",
+        "primary_metric",
+        "baseline_candidate_id",
+        "practical_threshold_percent",
+        "minimum_pairs"
+      ],
       "properties": {
-        "id": { "type": "string", "minLength": 1 },
-        "subsystem": { "type": "string", "minLength": 1 },
-        "workload_id": { "type": "string", "minLength": 1, "description": "Opaque, sanitized workload identity; never a title path or asset identifier." },
-        "environment_fingerprint": { "type": "string", "minLength": 1, "description": "Sanitized environment identity; raw machine/user paths are prohibited." },
+        "id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "subsystem": {
+          "type": "string",
+          "minLength": 1
+        },
+        "workload_id": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Opaque, sanitized workload identity; never a title path or asset identifier."
+        },
+        "environment_fingerprint": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Sanitized environment identity; raw machine/user paths are prohibited."
+        },
         "primary_metric": {
           "type": "object",
           "additionalProperties": false,
-          "required": ["name", "unit", "direction"],
+          "required": [
+            "name",
+            "unit",
+            "direction"
+          ],
           "properties": {
-            "name": { "type": "string", "minLength": 1 },
-            "unit": { "type": "string", "minLength": 1 },
-            "direction": { "enum": ["lower_is_better", "higher_is_better"] }
+            "name": {
+              "type": "string",
+              "minLength": 1
+            },
+            "unit": {
+              "type": "string",
+              "minLength": 1
+            },
+            "direction": {
+              "enum": [
+                "lower_is_better",
+                "higher_is_better"
+              ]
+            }
           }
         },
-        "baseline_candidate_id": { "type": "string", "minLength": 1 },
-        "practical_threshold_percent": { "type": "number", "minimum": 0 },
-        "minimum_pairs": { "type": "integer", "minimum": 2 }
+        "baseline_candidate_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "practical_threshold_percent": {
+          "type": "number",
+          "minimum": 0
+        },
+        "minimum_pairs": {
+          "type": "integer",
+          "minimum": 2
+        }
       }
     },
     "candidates": {
@@ -37,23 +91,72 @@
       "items": {
         "type": "object",
         "additionalProperties": false,
-        "required": ["id", "implementation_commit", "source_admissible"],
+        "required": [
+          "id",
+          "implementation_commit",
+          "source_admissible"
+        ],
         "properties": {
-          "id": { "type": "string", "minLength": 1 },
-          "implementation_commit": { "type": "string", "pattern": "^(?:[0-9a-f]{40}|[0-9a-f]{64})$" },
-          "source_admissible": { "type": "boolean" },
+          "id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "implementation_commit": {
+            "type": "string",
+            "pattern": "^(?:[0-9a-f]{40}|[0-9a-f]{64})$"
+          },
+          "source_admissible": {
+            "type": "boolean"
+          },
           "source_provenance": {
             "type": "object",
             "additionalProperties": false,
             "properties": {
-              "repository": { "type": "string" },
-              "commit": { "type": "string", "pattern": "^(?:[0-9a-f]{40}|[0-9a-f]{64})$" },
-              "path": { "type": "string" },
-              "license": { "type": "string" },
-              "port_record": { "type": "string" }
+              "repository": {
+                "type": "string",
+                "minLength": 1
+              },
+              "commit": {
+                "type": "string",
+                "pattern": "^(?:[0-9a-f]{40}|[0-9a-f]{64})$"
+              },
+              "path": {
+                "type": "string"
+              },
+              "license": {
+                "type": "string"
+              },
+              "port_record": {
+                "type": "string",
+                "minLength": 1
+              }
+            },
+            "required": [
+              "repository",
+              "commit",
+              "port_record"
+            ]
+          }
+        },
+        "allOf": [
+          {
+            "if": {
+              "properties": {
+                "source_admissible": {
+                  "const": true
+                }
+              },
+              "required": [
+                "source_admissible"
+              ]
+            },
+            "then": {
+              "required": [
+                "source_provenance"
+              ]
             }
           }
-        }
+        ]
       }
     },
     "runs": {
@@ -62,33 +165,82 @@
       "items": {
         "type": "object",
         "additionalProperties": false,
-        "required": ["pair_id", "candidate_id", "valid", "correctness", "measurements", "measured_samples"],
+        "required": [
+          "pair_id",
+          "candidate_id",
+          "valid",
+          "correctness",
+          "measurements",
+          "measured_samples"
+        ],
         "properties": {
-          "pair_id": { "type": "string", "minLength": 1 },
-          "candidate_id": { "type": "string", "minLength": 1 },
-          "valid": { "type": "boolean" },
-          "invalidation_reason": { "type": "string" },
+          "pair_id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "candidate_id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "valid": {
+            "type": "boolean"
+          },
+          "invalidation_reason": {
+            "type": "string"
+          },
           "correctness": {
             "type": "object",
             "additionalProperties": false,
-            "required": ["status", "required_tests", "passed_tests", "failed_tests", "oracle_id"],
+            "required": [
+              "status",
+              "required_tests",
+              "passed_tests",
+              "failed_tests",
+              "oracle_id"
+            ],
             "properties": {
-              "status": { "enum": ["pass", "fail", "not_run"] },
-              "required_tests": { "type": "integer", "minimum": 0 },
-              "passed_tests": { "type": "integer", "minimum": 0 },
-              "failed_tests": { "type": "integer", "minimum": 0 },
-              "oracle_id": { "type": "string", "minLength": 1 }
+              "status": {
+                "enum": [
+                  "pass",
+                  "fail",
+                  "not_run"
+                ]
+              },
+              "required_tests": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "passed_tests": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "failed_tests": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "oracle_id": {
+                "type": "string",
+                "minLength": 1
+              }
             }
           },
           "measurements": {
             "type": "object",
             "additionalProperties": false,
-            "required": ["primary"],
+            "required": [
+              "primary"
+            ],
             "properties": {
-              "primary": { "type": "number", "exclusiveMinimum": 0 }
+              "primary": {
+                "type": "number",
+                "exclusiveMinimum": 0
+              }
             }
           },
-          "measured_samples": { "type": "integer", "minimum": 1 }
+          "measured_samples": {
+            "type": "integer",
+            "minimum": 1
+          }
         }
       }
     }

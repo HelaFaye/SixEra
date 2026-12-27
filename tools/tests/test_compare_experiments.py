@@ -65,8 +65,26 @@ def make_record(candidate_value: float = 8.0, *, candidate_status: str = "pass",
             "minimum_pairs": 10,
         },
         "candidates": [
-            {"id": "baseline", "implementation_commit": BASE_SHA, "source_admissible": True},
-            {"id": "candidate-a", "implementation_commit": CANDIDATE_SHA, "source_admissible": True},
+            {
+                "id": "baseline",
+                "implementation_commit": BASE_SHA,
+                "source_admissible": True,
+                "source_provenance": {
+                    "repository": "HelaFaye/SixEra",
+                    "commit": BASE_SHA,
+                    "port_record": "docs/PORTING-DECISIONS.md#baseline",
+                },
+            },
+            {
+                "id": "candidate-a",
+                "implementation_commit": CANDIDATE_SHA,
+                "source_admissible": True,
+                "source_provenance": {
+                    "repository": "HelaFaye/SixEra",
+                    "commit": CANDIDATE_SHA,
+                    "port_record": "PR#27-synthetic-candidate-review",
+                },
+            },
         ],
         "runs": runs,
     }
@@ -104,6 +122,32 @@ class CompareExperimentsTests(unittest.TestCase):
         result = compare(record)
         self.assertEqual(result["candidates"][0]["paired_runs"], 9)
         self.assertEqual(result["candidates"][0]["invalidated_pairs"], ["pair-00"])
+
+    def test_admissible_candidate_requires_source_provenance(self) -> None:
+        record = make_record()
+        del record["candidates"][1]["source_provenance"]
+        with self.assertRaisesRegex(InputError, "source_admissible requires source_provenance"):
+            compare(record)
+
+    def test_source_provenance_commit_must_match_implementation_commit(self) -> None:
+        record = make_record()
+        record["candidates"][1]["source_provenance"]["commit"] = "3" * 40
+        with self.assertRaisesRegex(InputError, "must match implementation_commit"):
+            compare(record)
+
+    def test_source_provenance_requires_nonempty_reference(self) -> None:
+        record = make_record()
+        record["candidates"][1]["source_provenance"]["port_record"] = " "
+        with self.assertRaisesRegex(InputError, "source_provenance.port_record is required"):
+            compare(record)
+
+    def test_unadmissible_candidate_can_omit_source_provenance(self) -> None:
+        record = make_record()
+        record["candidates"][1]["source_admissible"] = False
+        del record["candidates"][1]["source_provenance"]
+        result = compare(record)
+        self.assertEqual(result["decision"], "no_eligible_candidate")
+        self.assertFalse(result["candidates"][0]["source_admissible"])
 
     def test_unadmissible_source_blocks_performance_selection(self) -> None:
         record = make_record()
