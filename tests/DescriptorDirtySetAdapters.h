@@ -35,8 +35,8 @@ public:
     {
     }
 
-    [[nodiscard]] bool Mark(uint32_t slot) override { return m_set.Mark(slot); }
-    [[nodiscard]] bool Remove(uint32_t slot) override { return m_set.Remove(slot); }
+    [[nodiscard]] bool Mark(uint32_t slot) noexcept override { return m_set.Mark(slot); }
+    [[nodiscard]] bool Remove(uint32_t slot) noexcept override { return m_set.Remove(slot); }
     [[nodiscard]] std::vector<uint32_t> All(uint64_t mask = ~uint64_t{0}) const override { return m_set.All(mask); }
     [[nodiscard]] std::vector<uint32_t> Part(uint32_t parts, uint32_t part) const override
     {
@@ -132,7 +132,7 @@ private:
             uint64_t bits = m_words.at(wordIndex) & mask;
             while (bits != 0)
             {
-                const uint32_t bit = static_cast<uint32_t>(std::countr_zero(bits));
+                const auto bit = std::countr_zero(bits);
                 result.push_back(static_cast<uint32_t>((wordIndex * 64) + bit));
                 bits &= bits - 1;
             }
