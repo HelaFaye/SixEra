@@ -35,7 +35,7 @@ jobs:
           . .github/scripts/Enter-VsDevShell.ps1
           $compiler = if ('${{ matrix.compiler }}' -eq 'clang-cl') { $VsClangCl } else { 'cl' }
           & $compiler --version 2>&1 | Select-Object -First 1
-          $output = cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=Debug "-DCMAKE_CXX_COMPILER=$compiler" 2>&1
+          $output = cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=Debug -DOPENERA_BUILD_BENCHMARKS=ON "-DCMAKE_CXX_COMPILER=$compiler" 2>&1
           $output
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           if ('${{ matrix.compiler }}' -eq 'cl' -and -not ($output -match 'C\+\+ Core Check: enabled'))
