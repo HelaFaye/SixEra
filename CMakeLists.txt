@@ -15,6 +15,7 @@ set(CMAKE_CXX_EXTENSIONS OFF)
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 
 option(OPENERA_BUILD_TESTS "Build the OpenEra unit tests" ON)
+option(OPENERA_BUILD_BENCHMARKS "Build opt-in local microbenchmark executables" OFF)
 # What openera --version reports. Release builds pass the released version.
 set(OPENERA_VERSION "${PROJECT_VERSION}-dev" CACHE STRING "Version string openera reports")
 option(OPENERA_ENABLE_CORE_CHECK "Run C++ Core Check (/analyze) on project sources (MSVC only)" ON)
@@ -75,6 +76,15 @@ endif()
 # Sources and tests
 # ---------------------------------------------------------------------------
 add_subdirectory(src)
+
+if(OPENERA_BUILD_BENCHMARKS)
+    add_executable(DescriptorDirtySetBench tests/DescriptorDirtySetBench.cpp)
+    target_include_directories(DescriptorDirtySetBench PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/tests)
+    target_link_libraries(DescriptorDirtySetBench PRIVATE
+        OpenEra::Graphics
+        OpenEra::CompileOptions
+        OpenEra::CoreCheck)
+endif()
 
 if(OPENERA_BUILD_TESTS)
     enable_testing()

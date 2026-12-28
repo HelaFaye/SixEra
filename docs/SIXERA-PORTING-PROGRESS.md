@@ -74,4 +74,30 @@ Exact-head run #52081692243 completed with MSVC + Core Check, Clang-CL and compa
 
 The test was corrected to use `std::array` with bounds-checked `at()`, const lock guards, and a narrowly scoped `NOLINTNEXTLINE(bugprone-random-generator-seed)` whose rationale is deterministic replay. The suppression does not disable unrelated checks. Fix commit: `e630ddce25e94df7dea37c6f82bc0966337e9d13`.
 
-The correction has not yet been CI-qualified. Recheck the exact branch head after all documentation updates; do not treat the previous three passing jobs as an all-green result.
+The correction was CI-qualified on final PR #28 head `c67d24747b225f543f60ced003ccc4d3b3ead22f` by run #52084817335: Compatibility docs, MSVC + Core Check, Clang-CL, and clang-format + clang-tidy all passed.
+
+
+## Comparative candidate benchmark — DescriptorDirtySet (2026-12-27)
+
+A separate successor branch, `feat/descriptor-dirty-set-candidate-bench-20261227`, now adds test-only implementations for the first controlled comparison target:
+- `atomic-bitset`: adapter over the existing production `DescriptorDirtySet`.
+- `mutex-bitmap`: independently implemented mutex-protected bitmap candidate.
+
+Both candidates implement the same interface and are checked against an independent ordered-set model for deterministic Mark, Remove, All(mask), Part, and Take sequences. A concurrent four-writer/two-drainer test verifies that unique marks are returned exactly once. No production synchronization or runtime behavior is changed.
+
+A local-only `DescriptorDirtySetBench` executable supports sparse, dense, repeated-mark, remove-heavy, and concurrent writer/drainer workloads. Its C++ preflight checks correctness before reporting timings. The Python runner adds warm-up, counterbalanced paired trials (minimum 10 pairs), and writes one PR #27 schema-v1 throughput record per operation workload plus one dedicated controlled half-full Take-latency record (not duplicated across workloads). Result output is local and sanitized; hosted CI runs the runner's pure-Python tests and correctness/build gates, and compile-checks the benchmark under both MSVC and Clang-CL without executing it.
+
+Build is opt-in via `OPENERA_BUILD_BENCHMARKS=ON` (default OFF). Exact local run instructions and metric definitions are in [COMPARATIVE-DIRTY-SET-LOCAL-USE.md](COMPARATIVE-DIRTY-SET-LOCAL-USE.md).
+
+**Current validation boundary (last checked 2026-12-27):** PR #28's repaired oracle is CI-qualified by exact-head run #52084817335 (all four jobs passed). PR #29's run #52086793092 on head `96123511a4d5acb2da8e2195bdc3d06d1bd10f3f` passed compatibility docs and all six Python runner tests, but clang-format failed only on the `VerifySequential` function-signature layout; clang-tidy was skipped. Both compiler jobs configured successfully, but their build steps were cancelled before compilation completed after a branch update. The signature was corrected in commit `991487512c252e8e78001b806b4b57d525b51e20`. This latest head has no observed exact-head Actions run yet. Trigger CI on `feat/descriptor-dirty-set-candidate-bench-20261227` before treating PR #29 as green. No local Windows benchmark, performance dataset, winning candidate, GPU/device behavior, title compatibility, or GTA VI result is claimed.
+
+
+## Portable DescriptorDirtySet benchmark execution — 2026-12-28
+
+The owner has no local Windows machine; the available local execution paths are Proton or FEX. The main SixEra product remains Windows x64-only. The isolated CPU microbenchmark has no D3D12/Win32 dependency, so PR #29 now adds a separate portable CMake entrypoint under `tools/benchmarks/standalone` that compiles the same benchmark source, adapter header and production `DescriptorDirtySet.cpp`.
+
+The new public Linux x86-64 workflow builds a guest ELF, exercises both candidates through all six correctness smoke workloads, runs the Python paired-runner unit tests, and uploads a 30-day artifact `DescriptorDirtySetBench-linux-x86_64-fex`. A dedicated hosted MSVC Release job also builds and smoke-tests a standalone `.exe` artifact for Proton; it is not the Debug product target.
+
+The Python runner accepts an optional `--launcher` and repeatable `--launcher-arg` prefix. Use `--launcher FEXInterpreter` for the Linux x86-64 guest on ARM64; use `--launcher <path-to-proton> --launcher-arg run` for the Windows executable inside an existing Proton environment. Controlled half-full `Take` invocations use the same launcher prefix. Record distinct environment fingerprints for Proton and FEX: an FEX result is an x86-64 guest measurement under the recorded FEX configuration, not native ARM64 performance.
+
+These smoke jobs are correctness/build evidence only. No paired timing dataset or candidate winner exists. The benchmark is CPU-only and does not exercise MI50 GPU behavior.

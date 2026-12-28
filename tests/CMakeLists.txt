@@ -22,6 +22,7 @@ add_executable(OpenEraTests
     CpuEmulationTests.cpp
     CrashReportingTests.cpp
     DescriptorDirtySetTests.cpp
+    DescriptorDirtySetAdapterTests.cpp
     DescriptorRecordTableTests.cpp
     DescriptorHeapTrackerTests.cpp
     CrtFileTests.cpp
@@ -92,3 +93,5 @@ target_compile_definitions(OpenEraTests PRIVATE
     OPENERA_EXPECTED_VERSION="${OPENERA_VERSION}")
 
 catch_discover_tests(OpenEraTests)
+
+
