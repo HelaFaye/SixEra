@@ -1,6 +1,6 @@
 # SixEra porting progress
 
-Last updated: 2026-12-28 (queue capture budget review checkpoint)
+Last updated: 2026-12-28 (PR #34 exact-head review and CI checkpoint)
 
 ## Mission and architecture
 
@@ -16,9 +16,10 @@ SixEra is the GTA VI-focused native C++ implementation of the VIctory feature se
 
 ## Current integration state
 
-- PR [#34](https://github.com/HelaFaye/SixEra/pull/34) refreshes queue-retained capture accounting and queue-qualified completion tokens on current `main`. Exact head: `3229c987f28dfc157dfc1fc04aa6e7a896620f0b`; base: `1d8d58809c5946de43d99e9c2d374947064f3165`.
-- Exact-head [workflow #52256145534](https://github.com/HelaFaye/SixEra/actions/runs/52256145534) passed all four gates: MSVC + C++ Core Check build/tests, Clang-CL build/tests, clang-format/clang-tidy, and compatibility docs. All four jobs completed successfully on the exact PR head.
-- A source-level self-review of the PR's eight changed files found no blocking defect in the reviewed reservation, batch admission, queue/fence retirement, completion callback, quarantine, or teardown paths. This is not an independent GitHub approval; PR #34 has no submitted review and still requires a separate reviewer where repository policy requires one.
+- PR [#34](https://github.com/HelaFaye/SixEra/pull/34) refreshes queue-retained capture accounting and queue-qualified completion tokens on current `main`. Current exact head: `f2663efabb03b88b8047398853efbd2f8b3184ac`; base: `1d8d58809c5946de43d99e9c2d374947064f3165`.
+- Exact-head [workflow #52266169905](https://github.com/HelaFaye/SixEra/actions/runs/52266169905) completed successfully: MSVC + C++ Core Check build/tests, Clang-CL build/tests, clang-format/clang-tidy, and compatibility docs all passed.
+- Source review covered the implementation/test diff plus `AGENTS.md`, the porting plan/progress, decisions, asset policy, engine integration, parity matrix and queue handoff. No blocking source defect was identified in reservation ownership, batch admission, queue/fence retirement, callbacks, quarantine or teardown. This remains author-side review, not an independent GitHub approval; PR #34 has no submitted review and must remain open pending any required independent review.
+- The 2026-12-28 documentation checkpoint is included in the current PR head; it does not alter runtime behavior.
 - The 64 MiB budget now charges retained recorder references, descriptor-lease container storage, additional capture references, and each queue's preallocated retirement table. This is a logical container-storage estimate, not exact process-memory accounting; referenced resource payloads and externally owned shared-pointer control blocks remain excluded. The 256-entry per-queue limit is defensive, not workload-tuned.
 - PR [#35](https://github.com/HelaFaye/SixEra/pull/35) remains a documentation-only streamed-texture lifetime RFC stacked on #34; do not retarget/rebase it until #34 is merged. Legacy PRs #17 and #20 remain untouched.
 
@@ -45,12 +46,12 @@ SixEra is the GTA VI-focused native C++ implementation of the VIctory feature se
 
 ## Immediate sequence
 
-1. Complete the history-preserving merge of current `main` into the integration branch, retaining the source-admissibility protections and updating the docs/handoff.
-2. Merge PR #1 with a merge commit only after confirming GitHub reports it mergeable and the expected integration head is unchanged.
-3. Run the new `main` CI workflow on the merged head; report each job separately and do not treat queued/skipped jobs as passes.
-4. Keep PR #12 blocked pending source-policy review. Review #13, #17 and #20 independently; do not fold their work into this integration.
-5. Stabilize the descriptor/queue ownership path, add missing bounded-memory accounting and Windows D3D12 tests, then revisit streamed-texture state-machine implementation.
-6. Keep the parity matrix and actual-title claims evidence-driven; no title compatibility claim without a reproducible user-owned title run.
+1. Keep PR #34 open pending independent review; its current exact head `f2663efabb03b88b8047398853efbd2f8b3184ac` passed all four exact-head CI gates in workflow #52266169905. Do not treat the author's source review as independent approval.
+2. After #34 is merged, refresh documentation-only PR #35 against the resulting `main`; only then begin the streamed-texture lifetime implementation.
+3. Continue current-main PR #37 independently, preserving opt-in/default-off structured telemetry and an explicit disable control; inspect exact-head CI and fix any remaining failures.
+4. Keep PR #12 blocked pending source-policy review. Preserve legacy PRs #13, #17 and #20; do not retarget or overwrite their branches.
+5. Add native Windows D3D12 integration tests for real queue/fence completion, marker-signal failure, device removal, teardown and write-watch races. Keep descriptor mirror bytes and root-signature `DATA_*` semantics open.
+6. Keep the VIctory source pin unchanged and actual-title/hardware claims evidence-driven.
 
 ## Historical checkpoints
 
