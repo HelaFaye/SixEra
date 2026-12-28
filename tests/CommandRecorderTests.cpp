@@ -183,7 +183,7 @@ TEST_CASE("Command recorder fails closed after partial replay", "[graphics][reco
 
 TEST_CASE("List recording flush preserves order around synchronous native operations", "[graphics][recording]")
 {
-    auto budget = std::make_shared<CommandRecordingBudget>(4096);
+    auto budget = std::make_shared<CommandRecordingBudget>(size_t{1} << 20);
     CommandListRecording recording(budget);
     std::vector<int> order;
 
@@ -219,7 +219,7 @@ TEST_CASE("List recording exposes captures for queue-owned fence retirement", "[
 
     int destroyed = 0;
     std::weak_ptr<Lifetime> weak;
-    auto budget = std::make_shared<CommandRecordingBudget>(4096);
+    auto budget = std::make_shared<CommandRecordingBudget>(size_t{1} << 20);
     CommandListRecording recording(budget);
     {
         auto owner = std::make_shared<Lifetime>(&destroyed);
@@ -241,7 +241,7 @@ TEST_CASE("List recording exposes captures for queue-owned fence retirement", "[
 
 TEST_CASE("List recording fails closed after a partial replay and can restart after reset", "[graphics][recording]")
 {
-    auto budget = std::make_shared<CommandRecordingBudget>(4096);
+    auto budget = std::make_shared<CommandRecordingBudget>(size_t{1} << 20);
     CommandListRecording recording(budget);
     std::vector<int> order;
 
@@ -296,7 +296,7 @@ TEST_CASE("Queue retirement preserves recorded captures across list reset until 
 
     int destroyed = 0;
     std::weak_ptr<Lifetime> weak;
-    auto budget = std::make_shared<CommandRecordingBudget>(4096);
+    auto budget = std::make_shared<CommandRecordingBudget>(size_t{1} << 20);
     CommandListRecording recording(budget);
     {
         auto owner = std::make_shared<Lifetime>(&destroyed);
@@ -309,7 +309,7 @@ TEST_CASE("Queue retirement preserves recorded captures across list reset until 
     REQUIRE(recording.AppendRetainedSegments(segments));
     REQUIRE(segments.size() == 1);
 
-    CommandRecordingRetirement retirement;
+    CommandRecordingRetirement retirement(budget, 11);
     auto ticket = retirement.Prepare(std::move(segments));
     REQUIRE(ticket);
     ticket->MarkSubmitted();
@@ -350,7 +350,7 @@ TEST_CASE("Queue retirement cancels pre-submit tickets but quarantines possibly 
         int* Destroyed;
     };
 
-    auto budget = std::make_shared<CommandRecordingBudget>(4096);
+    auto budget = std::make_shared<CommandRecordingBudget>(size_t{1} << 20);
     auto makeSegments = [&](std::weak_ptr<Lifetime>& weak, int& destroyed)
     {
         auto recorder = std::make_shared<CommandRecorder>(budget);
@@ -364,7 +364,7 @@ TEST_CASE("Queue retirement cancels pre-submit tickets but quarantines possibly 
         return segments;
     };
 
-    CommandRecordingRetirement retirement;
+    CommandRecordingRetirement retirement(budget, 12);
     {
         int destroyed = 0;
         std::weak_ptr<Lifetime> weak;
@@ -397,14 +397,14 @@ TEST_CASE("Queue retirement cancels pre-submit tickets but quarantines possibly 
 TEST_CASE("Queue retirement quarantines all entries when the D3D12 device is removed",
           "[graphics][recording][retirement]")
 {
-    auto budget = std::make_shared<CommandRecordingBudget>(4096);
+    auto budget = std::make_shared<CommandRecordingBudget>(size_t{1} << 20);
     auto recorder = std::make_shared<CommandRecorder>(budget);
     REQUIRE(recorder->Record([] {}, 0) == CommandRecorder::RecordResult::Recorded);
     REQUIRE(recorder->Seal());
     recorder->Replay();
 
     std::vector<std::shared_ptr<CommandRecorder>> segments{recorder};
-    CommandRecordingRetirement retirement;
+    CommandRecordingRetirement retirement(budget, 13);
     auto ticket = retirement.Prepare(std::move(segments));
     REQUIRE(ticket);
     ticket->MarkSubmitted();
@@ -415,8 +415,10 @@ TEST_CASE("Queue retirement quarantines all entries when the D3D12 device is rem
     CHECK(retirement.InFlightCount() == 0);
     CHECK(retirement.QuarantinedCount() == 1);
     CHECK(retirement.BatchCount() == 1);
+    CHECK_FALSE(retirement.IsComplete({.QueueId = 13, .FenceValue = 9}));
     CHECK(retirement.RetireCompleted(9) == 0);
     CHECK(retirement.QuarantinedCount() == 1);
+    CHECK_FALSE(retirement.IsComplete({.QueueId = 13, .FenceValue = 9}));
 }
 
 TEST_CASE("Pre-submit descriptor invalidation cancels the whole queue batch",
@@ -440,7 +442,8 @@ TEST_CASE("Pre-submit descriptor invalidation cancels the whole queue batch",
 
     auto admittedLease = std::make_shared<DescriptorSubmissionLease>(std::move(*lease));
     std::vector<std::shared_ptr<void>> captures{admittedLease};
-    CommandRecordingRetirement retirement;
+    auto budget = std::make_shared<CommandRecordingBudget>(size_t{1} << 20);
+    CommandRecordingRetirement retirement(budget, 14);
     auto ticket = retirement.Prepare({}, std::move(captures));
     REQUIRE(ticket);
     REQUIRE(admittedLease->ValidateForSubmit());
@@ -534,8 +537,10 @@ TEST_CASE("Queue retirement retains real descriptor leases through independent q
     capturesA.emplace_back(leaseOwnerA);
     capturesB.emplace_back(leaseOwnerB);
 
-    CommandRecordingRetirement queueA;
-    CommandRecordingRetirement queueB;
+    auto budgetA = std::make_shared<CommandRecordingBudget>(size_t{1} << 20);
+    auto budgetB = std::make_shared<CommandRecordingBudget>(size_t{1} << 20);
+    CommandRecordingRetirement queueA(budgetA, 15);
+    CommandRecordingRetirement queueB(budgetB, 16);
     auto ticketA = queueA.Prepare({}, std::move(capturesA));
     auto ticketB = queueB.Prepare({}, std::move(capturesB));
     REQUIRE(ticketA);
@@ -591,7 +596,8 @@ TEST_CASE("Queue retirement releases an admitted descriptor lease on pre-submit 
     std::vector<std::shared_ptr<void>> captures;
     captures.emplace_back(owner);
 
-    CommandRecordingRetirement retirement;
+    auto budget = std::make_shared<CommandRecordingBudget>(size_t{1} << 20);
+    CommandRecordingRetirement retirement(budget, 17);
     auto ticket = retirement.Prepare({}, std::move(captures));
     REQUIRE(ticket);
     ticket.reset(); // Native Execute was never reached; abandoning the ticket cancels admission.
@@ -625,7 +631,8 @@ TEST_CASE("Queue retirement quarantines a real descriptor lease after uncertain 
     std::vector<std::shared_ptr<void>> captures;
     captures.emplace_back(owner);
 
-    CommandRecordingRetirement retirement;
+    auto budget = std::make_shared<CommandRecordingBudget>(size_t{1} << 20);
+    CommandRecordingRetirement retirement(budget, 18);
     auto ticket = retirement.Prepare({}, std::move(captures));
     REQUIRE(ticket);
     ticket->MarkSubmitted();
@@ -635,6 +642,128 @@ TEST_CASE("Queue retirement quarantines a real descriptor lease after uncertain 
     CHECK_FALSE(weak.expired());
     CHECK(retirement.QuarantinedCount() == 1);
     CHECK_FALSE(heap->Write(3));
+}
+
+TEST_CASE("Queue retirement budget reservations release only when their owner is destroyed",
+          "[graphics][recording][retirement][budget]")
+{
+    auto budget = std::make_shared<CommandRecordingBudget>(100);
+    {
+        auto reservation = std::make_shared<CommandRecordingBudgetReservation>(budget, 60);
+        REQUIRE(reservation->IsReserved());
+        CHECK(reservation->Bytes() == 60);
+        CHECK(budget->UsedBytes() == 60);
+
+        auto rejected = std::make_shared<CommandRecordingBudgetReservation>(budget, 50);
+        CHECK_FALSE(rejected->IsReserved());
+        CHECK(budget->UsedBytes() == 60);
+    }
+    CHECK(budget->UsedBytes() == 0);
+}
+
+TEST_CASE("Queue-retained budget charges survive until fence completion and quarantine",
+          "[graphics][recording][retirement][budget]")
+{
+    auto budget = std::make_shared<CommandRecordingBudget>(size_t{1} << 20);
+    CommandRecordingRetirement retirement(budget, 102);
+    const size_t baseline = budget->UsedBytes();
+
+    {
+        auto reservation = std::make_shared<CommandRecordingBudgetReservation>(budget, 128);
+        REQUIRE(reservation->IsReserved());
+        std::vector<std::shared_ptr<void>> captures{reservation};
+        auto ticket = retirement.Prepare({}, std::move(captures));
+        REQUIRE(ticket);
+        ticket->MarkSubmitted();
+        CHECK(ticket->Commit(3).IsValid());
+        reservation.reset();
+
+        CHECK(budget->UsedBytes() == baseline + 128);
+        CHECK(retirement.RetireCompleted(2) == 0);
+        CHECK(budget->UsedBytes() == baseline + 128);
+        CHECK(retirement.RetireCompleted(3) == 1);
+        CHECK(budget->UsedBytes() == baseline);
+    }
+
+    {
+        auto reservation = std::make_shared<CommandRecordingBudgetReservation>(budget, 64);
+        REQUIRE(reservation->IsReserved());
+        std::vector<std::shared_ptr<void>> captures{reservation};
+        auto ticket = retirement.Prepare({}, std::move(captures));
+        REQUIRE(ticket);
+        ticket->MarkSubmitted();
+        ticket->Quarantine();
+        ticket.reset();
+        reservation.reset();
+
+        CHECK(retirement.QuarantinedCount() == 1);
+        CHECK(budget->UsedBytes() == baseline + 64);
+        CHECK(retirement.RetireCompleted(std::numeric_limits<uint64_t>::max()) == 0);
+        CHECK(budget->UsedBytes() == baseline + 64);
+    }
+}
+
+TEST_CASE("Queue completion tokens notify outside the retirement lock and reject wrong queues",
+          "[graphics][recording][retirement][completion]")
+{
+    auto budget = std::make_shared<CommandRecordingBudget>(size_t{1} << 20);
+    CommandRecordingRetirement retirement(budget, 101);
+
+    struct CompletionState
+    {
+        CommandRecordingRetirement* Retirement = nullptr;
+        QueueCompletionToken Token;
+        bool Invoked = false;
+        bool CompleteInsideCallback = false;
+    } state{.Retirement = &retirement, .Token = {}, .Invoked = false, .CompleteInsideCallback = false};
+
+    const auto onCompleted = [](void* context, QueueCompletionToken token) noexcept
+    {
+        auto& completed = *static_cast<CompletionState*>(context);
+        completed.Token = token;
+        completed.Invoked = true;
+        completed.CompleteInsideCallback = completed.Retirement->IsComplete(token);
+    };
+
+    auto ticket = retirement.Prepare({}, {}, onCompleted, &state);
+    REQUIRE(ticket);
+    ticket->MarkSubmitted();
+    const QueueCompletionToken token = ticket->Commit(7);
+    ticket.reset();
+
+    REQUIRE(token.IsValid());
+    CHECK(token.QueueId == 101);
+    CHECK(token.FenceValue == 7);
+    CHECK_FALSE(retirement.IsComplete(token));
+    CHECK_FALSE(retirement.IsComplete({.QueueId = 102, .FenceValue = 7}));
+    CHECK(retirement.RetireCompleted(6) == 0);
+    CHECK_FALSE(state.Invoked);
+    CHECK(retirement.RetireCompleted(7) == 1);
+    CHECK(state.Invoked);
+    CHECK(state.Token.QueueId == 101);
+    CHECK(state.Token.FenceValue == 7);
+    CHECK(state.CompleteInsideCallback);
+    CHECK(retirement.IsComplete(token));
+}
+
+TEST_CASE("Queue retirement rejects batches beyond its fixed in-flight entry limit",
+          "[graphics][recording][retirement][budget]")
+{
+    auto budget = std::make_shared<CommandRecordingBudget>(size_t{1} << 20);
+    CommandRecordingRetirement retirement(budget, 103);
+
+    for (size_t index = 0; index < CommandRecordingRetirement::kMaxInFlightBatches; ++index)
+    {
+        auto ticket = retirement.Prepare({});
+        REQUIRE(ticket);
+        ticket->MarkSubmitted();
+        CHECK(ticket->Commit(index + 1).IsValid());
+    }
+    CHECK(retirement.BatchCount() == CommandRecordingRetirement::kMaxInFlightBatches);
+    CHECK_FALSE(retirement.Prepare({}));
+    CHECK(retirement.RetireCompleted(CommandRecordingRetirement::kMaxInFlightBatches) ==
+          CommandRecordingRetirement::kMaxInFlightBatches);
+    CHECK(retirement.BatchCount() == 0);
 }
 
 TEST_CASE("Independent queue fences retain a shared descriptor snapshot until every queue completes",
@@ -661,9 +790,11 @@ TEST_CASE("Independent queue fences retain a shared descriptor snapshot until ev
     auto snapshot = std::make_shared<DescriptorSnapshot>(&destroyed);
     weak = snapshot;
 
-    auto makeQueueCapture = [&](const std::shared_ptr<DescriptorSnapshot>& leaseOwner)
+    auto budgetA = std::make_shared<CommandRecordingBudget>(size_t{1} << 20);
+    auto budgetB = std::make_shared<CommandRecordingBudget>(size_t{1} << 20);
+    auto makeQueueCapture = [&](const std::shared_ptr<DescriptorSnapshot>& leaseOwner,
+                                const std::shared_ptr<CommandRecordingBudget>& budget)
     {
-        auto budget = std::make_shared<CommandRecordingBudget>(4096);
         auto recorder = std::make_shared<CommandRecorder>(budget);
         REQUIRE(recorder->Record([leaseOwner] { CHECK(leaseOwner != nullptr); }, 0) ==
                 CommandRecorder::RecordResult::Recorded);
@@ -672,13 +803,13 @@ TEST_CASE("Independent queue fences retain a shared descriptor snapshot until ev
         return recorder;
     };
 
-    auto queueARecorder = makeQueueCapture(snapshot);
-    auto queueBRecorder = makeQueueCapture(snapshot);
+    auto queueARecorder = makeQueueCapture(snapshot, budgetA);
+    auto queueBRecorder = makeQueueCapture(snapshot, budgetB);
 
     std::vector<std::shared_ptr<CommandRecorder>> queueASegments{queueARecorder};
     std::vector<std::shared_ptr<CommandRecorder>> queueBSegments{queueBRecorder};
-    CommandRecordingRetirement queueA;
-    CommandRecordingRetirement queueB;
+    CommandRecordingRetirement queueA(budgetA, 19);
+    CommandRecordingRetirement queueB(budgetB, 20);
 
     auto queueATicket = queueA.Prepare(std::move(queueASegments));
     auto queueBTicket = queueB.Prepare(std::move(queueBSegments));

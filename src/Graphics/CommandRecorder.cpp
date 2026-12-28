@@ -4,6 +4,7 @@
 #include <cassert>
 #include <exception>
 #include <limits>
+#include <new>
 #include <stdexcept>
 
 namespace OpenEra::Graphics
@@ -33,6 +34,49 @@ void CommandRecordingBudget::Release(size_t bytes) noexcept
 {
     const size_t previous = m_usedBytes.fetch_sub(bytes, std::memory_order_acq_rel);
     assert(previous >= bytes);
+}
+
+CommandRecordingBudgetReservation::CommandRecordingBudgetReservation(std::shared_ptr<CommandRecordingBudget> budget,
+                                                                     size_t bytes) noexcept
+{
+    if (budget != nullptr && budget->TryReserve(bytes))
+    {
+        m_budget = std::move(budget);
+        m_bytes = bytes;
+    }
+}
+
+CommandRecordingBudgetReservation::CommandRecordingBudgetReservation(CommandRecordingBudgetReservation&& other) noexcept
+    : m_budget(std::move(other.m_budget))
+    , m_bytes(std::exchange(other.m_bytes, 0))
+{
+}
+
+CommandRecordingBudgetReservation& CommandRecordingBudgetReservation::operator=(
+    CommandRecordingBudgetReservation&& other) noexcept
+{
+    if (this != &other)
+    {
+        Reset();
+        m_budget = std::move(other.m_budget);
+        m_bytes = std::exchange(other.m_bytes, 0);
+    }
+    return *this;
+}
+
+CommandRecordingBudgetReservation::~CommandRecordingBudgetReservation() noexcept
+{
+    Reset();
+}
+
+void CommandRecordingBudgetReservation::Reset() noexcept
+{
+    if (m_budget != nullptr)
+    {
+        m_budget->Release(m_bytes);
+        m_budget.reset();
+        m_bytes = 0;
+    }
 }
 
 size_t CommandRecordingBudget::MaxBytes() const noexcept
@@ -271,13 +315,41 @@ bool CommandListRecording::AppendRetainedSegments(
     }
 }
 
+CommandRecordingRetirement::CommandRecordingRetirement(std::shared_ptr<CommandRecordingBudget> budget, uint64_t queueId)
+    : m_queueId(queueId)
+    , m_budget(std::move(budget))
+{
+    if (m_queueId == 0 || m_budget == nullptr)
+    {
+        throw std::bad_alloc();
+    }
+
+    constexpr size_t kEntryStorageBytes = kMaxInFlightBatches * sizeof(Entry);
+    m_entryStorageReservation = CommandRecordingBudgetReservation(m_budget, kEntryStorageBytes);
+    if (!m_entryStorageReservation.IsReserved())
+    {
+        throw std::bad_alloc();
+    }
+    m_entries.reserve(kMaxInFlightBatches);
+    // Account for the allocator's actual capacity, not just the requested minimum.
+    m_entryStorageReservation = {};
+    m_entryStorageReservation = CommandRecordingBudgetReservation(m_budget, m_entries.capacity() * sizeof(Entry));
+    if (!m_entryStorageReservation.IsReserved())
+    {
+        throw std::bad_alloc();
+    }
+}
+
 CommandRecordingRetirement::Ticket::Ticket(CommandRecordingRetirement& owner, std::unique_lock<std::mutex>&& lock,
                                            std::vector<std::shared_ptr<CommandRecorder>>&& segments,
-                                           std::vector<std::shared_ptr<void>>&& additionalCaptures) noexcept
+                                           std::vector<std::shared_ptr<void>>&& additionalCaptures,
+                                           QueueCompletionCallback completionCallback, void* completionContext) noexcept
     : m_owner(&owner)
     , m_lock(std::move(lock))
     , m_segments(std::move(segments))
     , m_additionalCaptures(std::move(additionalCaptures))
+    , m_completionCallback(completionCallback)
+    , m_completionContext(completionContext)
 {
 }
 
@@ -286,6 +358,8 @@ CommandRecordingRetirement::Ticket::Ticket(Ticket&& other) noexcept
     , m_lock(std::move(other.m_lock))
     , m_segments(std::move(other.m_segments))
     , m_additionalCaptures(std::move(other.m_additionalCaptures))
+    , m_completionCallback(std::exchange(other.m_completionCallback, nullptr))
+    , m_completionContext(std::exchange(other.m_completionContext, nullptr))
     , m_submitted(std::exchange(other.m_submitted, false))
 {
 }
@@ -305,14 +379,17 @@ void CommandRecordingRetirement::Ticket::MarkSubmitted() noexcept
     }
 }
 
-void CommandRecordingRetirement::Ticket::Commit(uint64_t fenceValue) noexcept
+QueueCompletionToken CommandRecordingRetirement::Ticket::Commit(uint64_t fenceValue) noexcept
 {
-    if (!m_submitted || fenceValue == 0)
+    if (!m_submitted || fenceValue == 0 || m_owner == nullptr)
     {
         Quarantine();
-        return;
+        return {};
     }
+
+    const QueueCompletionToken token{.QueueId = m_owner->m_queueId, .FenceValue = fenceValue};
     Finish(false, fenceValue);
+    return token;
 }
 
 void CommandRecordingRetirement::Ticket::Quarantine() noexcept
@@ -329,16 +406,23 @@ void CommandRecordingRetirement::Ticket::Finish(bool quarantined, uint64_t fence
 
     if (m_submitted && m_lock.owns_lock())
     {
+        QueueCompletionToken completionToken;
+        if (!quarantined)
+        {
+            completionToken = {.QueueId = m_owner->m_queueId, .FenceValue = fenceValue};
+        }
         Entry entry{
             .FenceValue = fenceValue,
             .Quarantined = quarantined,
+            .CompletionToken = completionToken,
+            .CompletionCallback = quarantined ? nullptr : m_completionCallback,
+            .CompletionContext = quarantined ? nullptr : m_completionContext,
             .Segments = std::move(m_segments),
             .AdditionalCaptures = std::move(m_additionalCaptures),
         };
         static_assert(std::is_nothrow_move_constructible_v<Entry>);
-        // Prepare reserved one entry while holding this same lock. Growth is not expected
-        // after native execution; if the invariant is violated, stop rather than unwind and
-        // release captures that may still be GPU-visible.
+        // Prepare fixed the table capacity before native execution. Growth is not
+        // expected after submission; terminate rather than release GPU-visible owners.
         try
         {
             m_owner->m_entries.push_back(std::move(entry));
@@ -352,6 +436,8 @@ void CommandRecordingRetirement::Ticket::Finish(bool quarantined, uint64_t fence
     m_owner = nullptr;
     m_segments.clear();
     m_additionalCaptures.clear();
+    m_completionCallback = nullptr;
+    m_completionContext = nullptr;
     if (m_lock.owns_lock())
     {
         std::mutex* const mutex = m_lock.release();
@@ -361,18 +447,23 @@ void CommandRecordingRetirement::Ticket::Finish(bool quarantined, uint64_t fence
 }
 
 std::optional<CommandRecordingRetirement::Ticket> CommandRecordingRetirement::Prepare(
-    std::vector<std::shared_ptr<CommandRecorder>> segments,
-    std::vector<std::shared_ptr<void>> additionalCaptures) noexcept
+    std::vector<std::shared_ptr<CommandRecorder>> segments, std::vector<std::shared_ptr<void>> additionalCaptures,
+    QueueCompletionCallback completionCallback, void* completionContext) noexcept
 {
+    if ((completionCallback == nullptr) != (completionContext == nullptr))
+    {
+        return std::nullopt;
+    }
+
     try
     {
         std::unique_lock lock(m_mutex);
-        if (m_entries.size() == m_entries.max_size())
+        if (m_deviceRemoved || m_entries.size() >= kMaxInFlightBatches)
         {
             return std::nullopt;
         }
-        m_entries.reserve(m_entries.size() + 1);
-        Ticket ticket(*this, std::move(lock), std::move(segments), std::move(additionalCaptures));
+        Ticket ticket(*this, std::move(lock), std::move(segments), std::move(additionalCaptures), completionCallback,
+                      completionContext);
         return {std::move(ticket)};
     }
     catch (...)
@@ -383,34 +474,74 @@ std::optional<CommandRecordingRetirement::Ticket> CommandRecordingRetirement::Pr
 
 size_t CommandRecordingRetirement::RetireCompleted(uint64_t completedFenceValue) noexcept
 {
+    static_assert(std::is_nothrow_move_constructible_v<Entry>);
+    static_assert(std::is_nothrow_move_assignable_v<Entry>);
+
+    size_t retiredCount = 0;
+    for (;;)
+    {
+        Entry retiredEntry;
+        bool found = false;
+        try
+        {
+            const std::unique_lock lock(m_mutex);
+            if (completedFenceValue == std::numeric_limits<uint64_t>::max())
+            {
+                m_deviceRemoved = true;
+                for (Entry& entry : m_entries)
+                {
+                    entry.Quarantined = true;
+                    entry.CompletionCallback = nullptr;
+                    entry.CompletionContext = nullptr;
+                }
+                return retiredCount;
+            }
+
+            m_completedFenceValue = std::max(m_completedFenceValue, completedFenceValue);
+            const auto isCompleted = [this](const Entry& entry) noexcept
+            { return !entry.Quarantined && entry.FenceValue != 0 && entry.FenceValue <= m_completedFenceValue; };
+            const auto completed = std::ranges::find_if(m_entries, isCompleted);
+            if (completed != m_entries.end())
+            {
+                retiredEntry = std::move(*completed);
+                m_entries.erase(completed);
+                found = true;
+            }
+        }
+        catch (...)
+        {
+            // Failure to acquire the lock must retain every remaining owner.
+            return retiredCount;
+        }
+
+        if (!found)
+        {
+            return retiredCount;
+        }
+        if (retiredEntry.CompletionCallback != nullptr)
+        {
+            retiredEntry.CompletionCallback(retiredEntry.CompletionContext, retiredEntry.CompletionToken);
+        }
+        // The entry and its budget reservation are destroyed outside m_mutex.
+        ++retiredCount;
+    }
+}
+
+bool CommandRecordingRetirement::IsComplete(QueueCompletionToken token) const noexcept
+{
+    if (!token.IsValid())
+    {
+        return false;
+    }
+
     try
     {
         const std::scoped_lock lock(m_mutex);
-        if (completedFenceValue == std::numeric_limits<uint64_t>::max())
-        {
-            for (Entry& entry : m_entries)
-            {
-                entry.Quarantined = true;
-            }
-            return 0;
-        }
-
-        const size_t previous = m_entries.size();
-        struct IsCompleted
-        {
-            uint64_t FenceValue;
-
-            bool operator()(const Entry& entry) const noexcept
-            {
-                return !entry.Quarantined && entry.FenceValue != 0 && entry.FenceValue <= FenceValue;
-            }
-        };
-        std::erase_if(m_entries, IsCompleted{completedFenceValue});
-        return previous - m_entries.size();
+        return !m_deviceRemoved && token.QueueId == m_queueId && token.FenceValue <= m_completedFenceValue;
     }
     catch (...)
     {
-        return 0;
+        return false;
     }
 }
 
@@ -419,9 +550,12 @@ void CommandRecordingRetirement::QuarantineAll() noexcept
     // A lock failure cannot safely degrade to releasing potentially submitted captures.
     // This noexcept path therefore fails closed rather than swallowing the error.
     const std::scoped_lock lock(m_mutex);
+    m_deviceRemoved = true;
     for (Entry& entry : m_entries)
     {
         entry.Quarantined = true;
+        entry.CompletionCallback = nullptr;
+        entry.CompletionContext = nullptr;
     }
 }
 

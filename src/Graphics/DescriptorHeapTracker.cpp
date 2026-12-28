@@ -11,6 +11,16 @@ namespace OpenEra::Graphics
 {
 namespace
 {
+bool AddStorageBytes(size_t& total, size_t count, size_t elementBytes) noexcept
+{
+    if (elementBytes != 0 && count > (std::numeric_limits<size_t>::max() - total) / elementBytes)
+    {
+        return false;
+    }
+    total += count * elementBytes;
+    return true;
+}
+
 uint64_t NextDescriptorHeapId() noexcept
 {
     static std::atomic<uint64_t> next{1};
@@ -54,6 +64,26 @@ DescriptorSubmissionLease& DescriptorSubmissionLease::operator=(DescriptorSubmis
 DescriptorSubmissionLease::~DescriptorSubmissionLease() noexcept
 {
     Reset();
+}
+
+std::optional<size_t> DescriptorSubmissionLease::RetainedStorageBytes() const noexcept
+{
+    size_t total = sizeof(*this);
+    if (!AddStorageBytes(total, m_heaps.capacity(), sizeof(std::shared_ptr<DescriptorHeapTracker>)) ||
+        !AddStorageBytes(total, m_slots.capacity(), sizeof(DescriptorSlotSnapshot)) ||
+        !AddStorageBytes(total, m_pins.capacity(), sizeof(SlotPin)))
+    {
+        return std::nullopt;
+    }
+
+    for (const DescriptorSlotSnapshot& slot : m_slots)
+    {
+        if (!AddStorageBytes(total, slot.Resources.capacity(), sizeof(DescriptorResourceRef)))
+        {
+            return std::nullopt;
+        }
+    }
+    return total;
 }
 
 void DescriptorSubmissionLease::Reset() noexcept
