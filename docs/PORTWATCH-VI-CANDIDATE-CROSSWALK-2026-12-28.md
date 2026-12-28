@@ -98,7 +98,7 @@ The 39-commit delta therefore contains two concrete SixEra capability candidates
 
 ## Branch reconciliation blocker
 
-The former integration branch `integration/victory-full-port-20261219` is now 11 commits behind SixEra `main` and has zero unique commits; PR #1 already brought its history into `main`. Several long-lived feature PRs still target that old base:
+The former integration branch `integration/victory-full-port-20261219` is now 11 commits behind SixEra `main` and has zero unique commits; PR #1 already brought its history into `main`. PRs #13, #17 and legacy #20 still target that old base; PR #34 is the fresh current-main queue-budget replacement:
 
 | PR | Unique branch commits vs current `main` | Commits behind `main` | Current mergeability |
 |---|---:|---:|---|
@@ -112,8 +112,8 @@ The historical exact-head CI runs for #13, #20 and #17 passed (#50921560964, #51
 ## Recommended execution order
 
 1. Keep the private VIctory source pin fixed and preserve provenance; do not move title-derived offsets, signatures, memory layouts or game assets into SixEra/OpenEra.
-2. Refresh and review PR #20 against current SixEra main without discarding queue-retirement safety or bounded accounting; rerun all required C++ checks.
-3. Rebase/merge the resulting reviewed queue contract into PR #17, then implement the pure texture generation/coverage state machine and synthetic tests before D3D12 resource publication.
+2. Review and qualify fresh current-main PR #34 for queue-retirement safety and bounded accounting; leave legacy PR #20 untouched.
+3. After #34 is reviewed and merged, refresh PR #17 on top of the reviewed queue contract, then implement the pure texture generation/coverage state machine and synthetic tests before D3D12 resource publication.
 4. Refresh PR #13 independently; preserve its `diagnostics.access_stats=false` default and its exact/approximate/unattributed provenance distinctions. Do not fold it into texture runtime work.
 5. Finish the descriptor PR #5 → #28 → #29 dependency chain against current main. Keep the atomic baseline in production until a separately reviewed, correctness-qualified local comparison justifies a change.
 6. Integrate native command-recording call sites as an ordered boundary before applying Darner-style recorder fast paths or render-pass profiling.
