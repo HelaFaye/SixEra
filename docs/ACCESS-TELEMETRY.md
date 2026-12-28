@@ -34,7 +34,7 @@ JSON source paths are UTF-8 and title-relative. Sources outside the title root u
 
 ## Allocation lifetime invalidation
 
-Memory provenance is invalidated after successful VirtualFree operations. The shim obtains the full allocation range before MEM_RELEASE, and also for MEM_DECOMMIT with a zero byte count, which decommits the complete reservation. It removes all overlapping origins, including those registered at interior destinations, not only an origin keyed at the base pointer. Partial decommits invalidate only their requested region. Synthetic shim tests cover full release and zero-size full decommit with an interior tracked destination.
+Memory provenance is invalidated after successful VirtualFree operations. The shim obtains the full allocation range before MEM_RELEASE. For zero-size MEM_DECOMMIT, it treats the operation as full-allocation only when the supplied address is the allocation base, matching the Win32 contract; a non-base address is invalidated conservatively only at that address. It removes all overlapping origins, including those registered at interior destinations, not only an origin keyed at the base pointer. Partial decommits invalidate only their requested region. Synthetic shim tests cover full release and zero-size full decommit with an interior tracked destination.
 ## Measurement boundaries
 
 This is **not** a general CPU/GPU memory profiler. It does not count arbitrary CPU loads/stores, GPU shader memory operations, cache hits/misses, or all ordinary Win32/C runtime file reads. It records the source operations routed through the current DirectStorage shim implementation and memory-origin relationships that those operations establish.
