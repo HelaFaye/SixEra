@@ -441,8 +441,9 @@ struct AccessInvalidationRange
 
 AccessInvalidationRange MemoryRangeForFree(LPVOID address, SIZE_T size, DWORD freeType) noexcept
 {
-    const bool fullAllocation = (freeType & MEM_RELEASE) != 0 || ((freeType & MEM_DECOMMIT) != 0 && size == 0);
-    if (!fullAllocation)
+    const bool release = (freeType & MEM_RELEASE) != 0;
+    const bool zeroDecommit = (freeType & MEM_DECOMMIT) != 0 && size == 0;
+    if (!release && !zeroDecommit)
     {
         return {.Base = address, .Size = size};
     }
@@ -452,6 +453,12 @@ AccessInvalidationRange MemoryRangeForFree(LPVOID address, SIZE_T size, DWORD fr
         information.AllocationBase == nullptr)
     {
         return {.Base = address, .Size = 0};
+    }
+
+    // Win32 defines zero-size MEM_DECOMMIT as whole-allocation decommit only at the allocation base.
+    if (zeroDecommit && information.AllocationBase != address)
+    {
+        return {.Base = address, .Size = 1};
     }
 
     auto* const allocationBase = information.AllocationBase;
