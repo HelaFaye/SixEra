@@ -80,6 +80,18 @@ class DescriptorDirtySetRunnerTests(unittest.TestCase):
             "--slots", "2048", "--operations", "9000",
         ])
 
+    def test_command_supports_fex_and_proton_launcher_prefixes(self) -> None:
+        fex = build_command(
+            Path("bench-linux-x64"), "atomic", "sparse", 7, 2048, 9000,
+            launcher=("FEXInterpreter",),
+        )
+        self.assertEqual(fex[:2], ["FEXInterpreter", "bench-linux-x64"])
+        proton = build_command(
+            Path("bench-windows-x64.exe"), "mutex", "dense", 7, 2048, 9000,
+            launcher=("proton", "run"),
+        )
+        self.assertEqual(proton[:3], ["proton", "run", "bench-windows-x64.exe"])
+
     def test_output_parser_rejects_correctness_disagreement(self) -> None:
         result = parse_benchmark_output('{"candidate":"atomic","workload":"sparse","correct":true,'
                                         '"failed_cases":0,"operation_count":10,"elapsed_ns":20,'
