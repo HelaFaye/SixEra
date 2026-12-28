@@ -45,7 +45,7 @@ The former `integration/victory-full-port-20261219` branch is 11 commits behind 
 | [#34](https://github.com/HelaFaye/SixEra/pull/34) | Fresh current-main queue budget/completion-token refresh | 8 commits from current main | 0 | [#52256145534](https://github.com/HelaFaye/SixEra/actions/runs/52256145534) passed all four gates; ready for review |
 | [#17](https://github.com/HelaFaye/SixEra/pull/17) | Legacy streamed-texture lifetime RFC (design-only) | 7 | 35 | [#51042001513](https://github.com/HelaFaye/SixEra/actions/runs/51042001513) passed on stale base |
 | [#35](https://github.com/HelaFaye/SixEra/pull/35) | Current-main streamed-texture lifetime RFC | Stacked on #34 | 0 from dependency head | [#52257767756](https://github.com/HelaFaye/SixEra/actions/runs/52257767756) passed all four gates; open draft |
-| [#36](https://github.com/HelaFaye/SixEra/pull/36) | GFX906 mesh-shader fallback design | 2 commits from current main | 0 | [#52258791391](https://github.com/HelaFaye/SixEra/actions/runs/52258791391) in progress at update; open draft |
+| [#36](https://github.com/HelaFaye/SixEra/pull/36) | GFX906 mesh-shader fallback design | 2 commits from current main | 0 | [#52258791391](https://github.com/HelaFaye/SixEra/actions/runs/52258791391) passed all four gates; open draft pending design review |
 
 Those checks are historical and do not qualify the branches against current main. Review fresh current-main PR #34 first; it reapplies the queue budget/completion-token contract without modifying legacy PR #20. After #34 is reviewed and merged, refresh #17 against the resulting current main. Reconcile #13 separately. Keep all three drafts until refreshed exact-head CI and review pass. Do not retarget or force-push them blindly.
 
