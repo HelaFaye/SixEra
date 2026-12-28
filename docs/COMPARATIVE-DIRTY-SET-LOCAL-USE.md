@@ -1,6 +1,6 @@
 # Local DescriptorDirtySet comparison
 
-**Status:** Executable test/benchmark scaffolding passed all four exact-head CI jobs on PR #29 head `f665093cf1f31a09f505a9353fa1496483af8822` (run [#52172209658](https://github.com/HelaFaye/SixEra/actions/runs/52172209658)). The benchmark has not been executed on a Windows host. No timing result is available and no candidate is selected.
+**Status:** PR #29's Windows build/test/format workflow passed all four exact-head jobs on head `7ce9597eb3c3d2e0f357ad2ec64e96f969d66bc1` (run [#52173518430](https://github.com/HelaFaye/SixEra/actions/runs/52173518430)). A separate portable CMake entrypoint and Linux x86-64/FEX CI workflow now build the same CPU-only benchmark sources, run all correctness smoke workloads, run the Python runner tests, and publish a 30-day executable artifact. These hosted smoke runs are not performance results. No paired local timing dataset exists and no candidate is selected.
 
 ## Candidate implementations
 
@@ -11,31 +11,52 @@ The comparison is deliberately limited to two test-only adapters:
 
 Both expose the same Mark, Remove, All(mask), Part, Take and Size operations. The production descriptor implementation and synchronization path are unchanged. A separate ordered-set model checks each sequential workload; the concurrent writer/drainer workload checks that every uniquely marked slot is returned exactly once.
 
-## Build
+## Build and run without a local Windows installation
 
-Use a local Windows x64 developer environment with the same MSVC or Clang-CL toolchain as the native project. The benchmark is opt-in and does not build as part of the default local configuration. Hosted CI explicitly enables the target to compile it under MSVC and Clang-CL, but never executes it:
+The main SixEra product remains Windows x64/MSVC or Clang-CL only. The isolated dirty-set microbenchmark has no D3D12 or Win32 dependency, so it has a separate portable CMake entrypoint at `tools/benchmarks/standalone/CMakeLists.txt`. This does not relax the product's Windows-only build constraint.
 
-```powershell
-cmake -B build-bench -G Ninja -DCMAKE_BUILD_TYPE=Release -DOPENERA_BUILD_TESTS=OFF -DOPENERA_BUILD_BENCHMARKS=ON
-cmake --build build-bench --target DescriptorDirtySetBench
+Hosted CI provides two artifacts:
+
+- `DescriptorDirtySetBench-windows-x64-*`: Windows x64 executables built by the existing MSVC and Clang-CL jobs; run through the user's established Proton environment.
+- `DescriptorDirtySetBench-linux-x86_64-fex`: a Linux x86-64 ELF built by the portable workflow; run on ARM64 Linux through FEX.
+
+For a Linux x86-64 guest on an ARM64 host, download/extract the Linux artifact and run the paired runner with this launcher prefix:
+
+```bash
+python3 tools/benchmarks/run_descriptor_dirty_set.py \
+  --benchmark ./DescriptorDirtySetBench \
+  --launcher FEXInterpreter \
+  --output-dir ./descriptor-dirty-set-results \
+  --candidate-commit <40-character-candidate-commit> \
+  --environment-fingerprint <cpu-os-kernel-fex-version> \
+  --practical-threshold-percent <predeclared-threshold> \
+  --baseline-source-review <completed-baseline-review-reference> \
+  --candidate-source-review <completed-candidate-review-reference>
 ```
 
-With the Ninja single-configuration build shown above, the executable is `build-bench/DescriptorDirtySetBench.exe`.
+For the Windows artifact under Proton, point `--benchmark` at the downloaded `.exe` and use `--launcher <path-to-proton> --launcher-arg run`. Run inside the Proton environment/prefix already configured on the machine. The Python runner itself remains native to Linux.
+
+Launcher arguments are prepended to the benchmark path and normal arguments; they are not interpreted by a shell. FEX and Proton results must use distinct environment fingerprints and must not be combined in one comparison. An FEX result measures the x86-64 guest workload under that exact FEX configuration, not native ARM64 performance. The benchmark is CPU-only and does not exercise the MI50 GPU.
+
+The portable workflow runs short oracle-checked invocations for both candidates across six workloads, then runs the Python runner unit tests. These are correctness/build checks only, not performance measurements.
 
 ## Run paired local trials
 
-The runner validates each executable response, performs warm-up runs (two per candidate by default), and executes at least ten paired measured repetitions in an ABBA/BAAB counterbalanced cycle. Each candidate receives identical seed, slot-count, operation-count and workload inputs within a pair.
+The runner validates each executable response, performs warm-up runs (two per candidate by default), and executes at least ten paired measured repetitions in an ABBA/BAAB counterbalanced cycle. Each candidate receives identical seed, slot-count, operation-count and workload inputs within a pair. Use the launcher prefix above when invoking through FEX or Proton.
 
-```powershell
-python tools/benchmarks/run_descriptor_dirty_set.py `
-  --benchmark build-bench/DescriptorDirtySetBench.exe `
-  --output-dir D:\SixEra-Benchmark-Results `
-  --candidate-commit <40-character-candidate-commit> `
-  --environment-fingerprint <sanitized-environment-id> `
-  --practical-threshold-percent <predeclared-threshold> `
-  --baseline-source-review <completed-baseline-review-reference> `
+```bash
+python3 tools/benchmarks/run_descriptor_dirty_set.py \
+  --benchmark ./DescriptorDirtySetBench \
+  --launcher FEXInterpreter \
+  --output-dir ./descriptor-dirty-set-results \
+  --candidate-commit <40-character-candidate-commit> \
+  --environment-fingerprint <cpu-os-kernel-fex-version> \
+  --practical-threshold-percent <predeclared-threshold> \
+  --baseline-source-review <completed-baseline-review-reference> \
   --candidate-source-review <completed-candidate-review-reference>
 ```
+
+The default baseline commit is the exact descriptor PR #5 feature head used when this adapter branch was created: `bc09bca77583ccc173b1b1d23dbddab2538ff29b`. Override `--baseline-commit` when the baseline changes; do not silently compare against a different production revision.
 
 The default baseline commit is the exact descriptor PR #5 feature head used when this adapter branch was created: `bc09bca77583ccc173b1b1d23dbddab2538ff29b`. Override `--baseline-commit` when the baseline changes; do not silently compare against a different production revision.
 
@@ -73,6 +94,6 @@ The JSON records use the v1.0.0 schema introduced by PR #27 and can be passed to
 ## Evidence boundaries
 
 - All committed fixtures, slots, and workloads are synthetic. The executable reads no title files, screenshots, game captures, traces, memory dumps or caches.
-- The performance benchmark is local-only. `OPENERA_BUILD_BENCHMARKS` defaults to OFF; hosted CI enables the option only to compile-check the executable and run correctness/runner tests. It does not execute the benchmark.
+- Hosted CI builds the standalone Linux x86-64 executable and runs short correctness smoke workloads; the existing Windows MSVC/Clang-CL build jobs publish their x64 executable artifacts. CI does not collect paired performance timings. Full paired experiments remain local and use Proton or FEX as documented above.
 - These microbenchmarks compare the adapters and workload shapes only. They do not establish D3D12 descriptor-mirror correctness, GPU behavior, queue/fence lifetime correctness, actual-title compatibility, RK3588/MI50 performance, or GTA VI performance.
 - A winning result requires all required correctness tests to pass, at least ten paired runs, the predeclared threshold and uncertainty analysis, and no unacceptable regression. The known-good atomic baseline remains the default until that evidence is reviewed.
