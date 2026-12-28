@@ -17,7 +17,7 @@ The main SixEra product remains Windows x64/MSVC or Clang-CL only. The isolated 
 
 Hosted CI provides two artifacts:
 
-- `DescriptorDirtySetBench-windows-x64-*`: Windows x64 executables built by the existing MSVC and Clang-CL jobs; run through the user's established Proton environment.
+- `DescriptorDirtySetBench-windows-x64-proton`: a standalone Windows x64 Release executable built by MSVC in a dedicated hosted job; run through the user's established Proton environment.
 - `DescriptorDirtySetBench-linux-x86_64-fex`: a Linux x86-64 ELF built by the portable workflow; run on ARM64 Linux through FEX.
 
 For a Linux x86-64 guest on an ARM64 host, download/extract the Linux artifact and run the paired runner with this launcher prefix:
@@ -38,7 +38,7 @@ For the Windows artifact under Proton, point `--benchmark` at the downloaded `.e
 
 Launcher arguments are prepended to the benchmark path and normal arguments; they are not interpreted by a shell. FEX and Proton results must use distinct environment fingerprints and must not be combined in one comparison. An FEX result measures the x86-64 guest workload under that exact FEX configuration, not native ARM64 performance. The benchmark is CPU-only and does not exercise the MI50 GPU.
 
-The portable workflow runs short oracle-checked invocations for both candidates across six workloads, then runs the Python runner unit tests. These are correctness/build checks only, not performance measurements.
+The portable workflow builds Linux x86-64 with the hosted GNU toolchain and Windows x64 Release with MSVC. Both artifacts are smoke-tested with the same script, which invokes both candidates over all six workloads and requires the executable's correctness preflight to pass. The Python runner unit tests run in the Linux job. The existing primary CI separately checks the normal MSVC/Clang-CL product builds. These are correctness/build checks only, not performance measurements.
 
 ## Run paired local trials
 
