@@ -92,7 +92,7 @@ No stage is complete merely because its documentation or source reference exists
 
 ## Queue capture budget and completion-token checkpoint — 2026-12-28
 
-The current-main refresh is in [PR #34](https://github.com/HelaFaye/SixEra/pull/34), branch `feat/queue-capture-budget-current-main-20261228`, exact head `3229c987f28dfc157dfc1fc04aa6e7a896620f0b`, based on `main` at `1d8d58809c5946de43d99e9c2d374947064f3165`.
+The current-main refresh is in [PR #34](https://github.com/HelaFaye/SixEra/pull/34), branch `feat/queue-capture-budget-current-main-20261228`, current exact head `f2663efabb03b88b8047398853efbd2f8b3184ac`, based on `main` at `1d8d58809c5946de43d99e9c2d374947064f3165`.
 
 The increment keeps the existing 64 MiB per-device `CommandRecordingBudget` and adds:
 - checked retained-storage accounting for descriptor lease vectors and nested resource-reference vectors;
@@ -102,7 +102,7 @@ The increment keeps the existing 64 MiB per-device `CommandRecordingBudget` and 
 - process-local nonzero queue identities, queue-qualified completion tokens, monotonic completion queries, and callbacks invoked outside the retirement mutex;
 - fail-closed handling for device removal, failed marker signals, and queue teardown with outstanding captures.
 
-Exact-head [workflow #52256145534](https://github.com/HelaFaye/SixEra/actions/runs/52256145534) passed all four jobs: MSVC + C++ Core Check, Clang-CL, clang-format/clang-tidy, and compatibility docs. A source-level self-review of the eight-file diff found no blocking defect in the reviewed ownership/accounting/retirement paths. PR #34 has no submitted review; author self-review is not a substitute for independent approval.
+Exact-head [workflow #52266169905](https://github.com/HelaFaye/SixEra/actions/runs/52266169905) passed all four jobs on `f2663ef`: MSVC + C++ Core Check, Clang-CL, clang-format/clang-tidy, and compatibility docs. Source-level review of the implementation/test diff plus required repository guidance found no blocking defect in the reviewed ownership/accounting/retirement paths. PR #34 has no submitted review; author-side review is not a substitute for independent approval.
 
 The budget is an explicit logical accounting model, not a byte-exact process RSS measurement. Referenced resource payloads and externally owned `shared_ptr` control blocks remain excluded. The 256-entry bound is defensive and not measured against title workloads.
 
