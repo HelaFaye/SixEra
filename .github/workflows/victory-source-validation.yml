@@ -1,13 +1,6 @@
 name: Pinned VIctory source validation
 
 on:
-  push:
-    branches:
-      - ci/validate-victory-current-pin-20261227
-    paths:
-      - .github/workflows/victory-source-validation.yml
-      - .gitmodules
-      - vendor/VIctory
   pull_request:
     paths:
       - .github/workflows/victory-source-validation.yml
@@ -32,7 +25,17 @@ env:
 
 jobs:
   source-validation:
-    name: Validate pinned VIctory source (Windows)
+    name: Validate VIctory source — ${{ matrix.label }} (Windows)
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - label: current repository pin
+            source_ref: ""
+          - label: Wave32 PR #11 exact head
+            source_ref: "9b7a14fb3aed15b1e239702e50204f86ddc3bfb2"
+          - label: depth-bias PR #31 exact head
+            source_ref: "b53406761621d0905cd4c7c23438ba3606d0aa7f"
     runs-on: windows-latest
     timeout-minutes: 120
     steps:
@@ -46,7 +49,7 @@ jobs:
         id: source-ref
         shell: pwsh
         env:
-          SOURCE_REF_INPUT: ${{ inputs.source_ref }}
+          SOURCE_REF_INPUT: ${{ inputs.source_ref || matrix.source_ref }}
         run: |
           $sourceRef = $env:SOURCE_REF_INPUT.Trim()
           if ([string]::IsNullOrWhiteSpace($sourceRef)) {
