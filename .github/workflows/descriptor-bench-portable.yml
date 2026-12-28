@@ -47,41 +47,45 @@ jobs:
       - name: Build portable benchmark
         run: cmake --build build-portable --parallel 2
 
-      - name: Run correctness smoke matrix
-        shell: bash
-        run: |
-          python3 - <<'PY'
-          import json
-          import subprocess
-
-          executable = "./build-portable/DescriptorDirtySetBench"
-          workloads = (
-              "sparse",
-              "dense",
-              "repeated-mark",
-              "remove-heavy",
-              "multi-writer-drainer",
-              "controlled-half-full-take",
-          )
-          for candidate in ("atomic", "mutex"):
-              for workload in workloads:
-                  command = [
-                      executable,
-                      "--candidate", candidate,
-                      "--workload", workload,
-                      "--seed", "12345",
-                      "--slots", "1024",
-                      "--operations", "3000",
-                  ]
-                  completed = subprocess.run(command, check=True, capture_output=True, text=True)
-                  result = json.loads(completed.stdout.splitlines()[-1])
-                  if not result.get("correct") or result.get("failed_cases") != 0:
-                      raise SystemExit(f"oracle failed for {candidate}/{workload}: {result}")
-                  print(f"PASS {candidate}/{workload}")
-          PY
+      - name: Run correctness smoke workloads
+        run: python3 tools/benchmarks/smoke_descriptor_dirty_set.py --benchmark build-portable/DescriptorDirtySetBench
 
       - name: Run paired-runner unit tests
         run: python3 -m unittest discover -s tools/tests -p test_descriptor_dirty_set_runner.py -v
+
+  windows-proton-release:
+    name: Windows x64 Release executable (Proton)
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Configure and build standalone Release benchmark
+        shell: pwsh
+        run: |
+          . .github/scripts/Enter-VsDevShell.ps1
+          cmake -S tools/benchmarks/standalone -B build-portable -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_COMPILER=cl
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cmake --build build-portable --parallel 2
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Run correctness smoke workloads
+        shell: pwsh
+        run: |
+          python tools/benchmarks/smoke_descriptor_dirty_set.py --benchmark build-portable/DescriptorDirtySetBench.exe
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Upload Proton-compatible Windows x64 Release executable
+        uses: actions/upload-artifact@v4
+        with:
+          name: DescriptorDirtySetBench-windows-x64-proton
+          path: build-portable/DescriptorDirtySetBench.exe
+          if-no-files-found: error
+          retention-days: 30
 
       - name: Upload FEX-compatible Linux x86-64 executable
         uses: actions/upload-artifact@v4
