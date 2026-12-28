@@ -90,3 +90,14 @@ A local-only `DescriptorDirtySetBench` executable supports sparse, dense, repeat
 Build is opt-in via `OPENERA_BUILD_BENCHMARKS=ON` (default OFF). Exact local run instructions and metric definitions are in [COMPARATIVE-DIRTY-SET-LOCAL-USE.md](COMPARATIVE-DIRTY-SET-LOCAL-USE.md).
 
 **Current validation boundary (last checked 2026-12-27):** PR #28's repaired oracle is CI-qualified by exact-head run #52084817335 (all four jobs passed). PR #29's run #52086793092 on head `96123511a4d5acb2da8e2195bdc3d06d1bd10f3f` passed compatibility docs and all six Python runner tests, but clang-format failed only on the `VerifySequential` function-signature layout; clang-tidy was skipped. Both compiler jobs configured successfully, but their build steps were cancelled before compilation completed after a branch update. The signature was corrected in commit `991487512c252e8e78001b806b4b57d525b51e20`. This latest head has no observed exact-head Actions run yet. Trigger CI on `feat/descriptor-dirty-set-candidate-bench-20261227` before treating PR #29 as green. No local Windows benchmark, performance dataset, winning candidate, GPU/device behavior, title compatibility, or GTA VI result is claimed.
+
+
+## Portable DescriptorDirtySet benchmark execution — 2026-12-28
+
+The owner has no local Windows machine; the available local execution paths are Proton or FEX. The main SixEra product remains Windows x64-only. The isolated CPU microbenchmark has no D3D12/Win32 dependency, so PR #29 now adds a separate portable CMake entrypoint under `tools/benchmarks/standalone` that compiles the same benchmark source, adapter header and production `DescriptorDirtySet.cpp`.
+
+The new public Linux x86-64 workflow builds a guest ELF, exercises both candidates through all six correctness smoke workloads, runs the Python paired-runner unit tests, and uploads a 30-day artifact `DescriptorDirtySetBench-linux-x86_64-fex`. Existing Windows MSVC and Clang-CL jobs also publish their `.exe` artifacts for Proton.
+
+The Python runner accepts an optional `--launcher` and repeatable `--launcher-arg` prefix. Use `--launcher FEXInterpreter` for the Linux x86-64 guest on ARM64; use `--launcher <path-to-proton> --launcher-arg run` for the Windows executable inside an existing Proton environment. Controlled half-full `Take` invocations use the same launcher prefix. Record distinct environment fingerprints for Proton and FEX: an FEX result is an x86-64 guest measurement under the recorded FEX configuration, not native ARM64 performance.
+
+These smoke jobs are correctness/build evidence only. No paired timing dataset or candidate winner exists. The benchmark is CPU-only and does not exercise MI50 GPU behavior.
