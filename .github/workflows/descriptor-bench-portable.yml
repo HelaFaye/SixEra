@@ -53,6 +53,13 @@ jobs:
       - name: Run paired-runner unit tests
         run: python3 -m unittest discover -s tools/tests -p test_descriptor_dirty_set_runner.py -v
 
+      - name: Upload FEX-compatible Linux x86-64 executable
+        uses: actions/upload-artifact@v4
+        with:
+          name: DescriptorDirtySetBench-linux-x86_64-fex
+          path: build-portable/DescriptorDirtySetBench
+          if-no-files-found: error
+          retention-days: 30
 
   windows-proton-release:
     name: Windows x64 Release executable (Proton)
@@ -85,13 +92,5 @@ jobs:
         with:
           name: DescriptorDirtySetBench-windows-x64-proton
           path: build-portable/DescriptorDirtySetBench.exe
-          if-no-files-found: error
-          retention-days: 30
-
-      - name: Upload FEX-compatible Linux x86-64 executable
-        uses: actions/upload-artifact@v4
-        with:
-          name: DescriptorDirtySetBench-linux-x86_64-fex
-          path: build-portable/DescriptorDirtySetBench
           if-no-files-found: error
           retention-days: 30
