@@ -473,6 +473,7 @@ RunOutcome Run(const CommandLine& line, const Config& config, const std::filesys
     options.OpenEraVersion = kVersion;
     options.Splash = config.GetBool(Setting::kSplash);
     options.ShowPerformance = config.GetBool(Setting::kPerformanceOverlay);
+    options.CollectAccessStats = config.GetBool(Setting::kAccessStats);
     options.Folder = *line.Folder;
     options.ExecutableId = config.GetString(Setting::kExecutable);
     options.Start = line.Start;

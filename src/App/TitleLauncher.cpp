@@ -234,11 +234,13 @@ std::string ReportTime()
 class ReportScope
 {
 public:
-    ReportScope(const std::filesystem::path& folder, Kernel::StubRegistry& stubs, std::string header)
+    ReportScope(const std::filesystem::path& folder, Kernel::StubRegistry& stubs, std::string header,
+                bool collectAccessStats)
         : m_active(!folder.empty())
     {
         if (m_active)
         {
+            SetNextRunAccessStats(collectAccessStats);
             StartRunReport(folder, stubs, std::move(header));
         }
     }
@@ -433,7 +435,8 @@ LaunchResult RunTitleFolder(const LaunchOptions& options, Logger& logger)
                                    "Started: {}\r\nLog: openera.log, next to this file\r\n",
                                    options.OpenEraVersion.empty() ? "unknown" : options.OpenEraVersion,
                                    config.Config->IdentityName, config.Config->Version, config.Config->TitleId,
-                                   executable->Name, executable->TargetDeviceFamily, ReportTime()));
+                                   executable->Name, executable->TargetDeviceFamily, ReportTime()),
+                       options.CollectAccessStats);
     if (!Loader::RegisterLoaderShims(session->Shims) ||
         !Graphics::RegisterGraphicsShims(session->Shims, &session->Stubs) ||
         !Kernel::RegisterGameRuntimeShims(session->Shims, &session->Stubs) ||
