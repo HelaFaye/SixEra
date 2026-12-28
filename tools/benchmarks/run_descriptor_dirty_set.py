@@ -86,12 +86,14 @@ def build_command(
     seed: int,
     slots: int,
     operations: int,
+    launcher: tuple[str, ...] = (),
 ) -> list[str]:
     if candidate not in CANDIDATES:
         raise RunnerError(f"unsupported candidate: {candidate}")
     if workload not in BENCHMARK_WORKLOADS:
         raise RunnerError(f"unsupported workload: {workload}")
     return [
+        *launcher,
         str(executable),
         "--candidate",
         candidate,
@@ -163,8 +165,9 @@ def invoke(
     slots: int,
     operations: int,
     timeout_seconds: float,
+    launcher: tuple[str, ...] = (),
 ) -> dict[str, Any]:
-    command = build_command(executable, candidate, workload, seed, slots, operations)
+    command = build_command(executable, candidate, workload, seed, slots, operations, launcher)
     try:
         completed = subprocess.run(
             command,
@@ -335,7 +338,22 @@ def positive_int(value: str) -> int:
 
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--benchmark", required=True, type=Path, help="Path to DescriptorDirtySetBench.exe")
+    parser.add_argument(
+        "--benchmark",
+        required=True,
+        type=Path,
+        help="Path to the benchmark executable or launcher wrapper's target executable",
+    )
+    parser.add_argument(
+        "--launcher",
+        help="Optional launcher executable placed before the benchmark path (for example FEXInterpreter or Proton)",
+    )
+    parser.add_argument(
+        "--launcher-arg",
+        action="append",
+        default=[],
+        help="Argument passed to the launcher before the benchmark path; repeat for multiple arguments (for example run)",
+    )
     parser.add_argument("--output-dir", required=True, type=Path, help="Local directory for sanitized JSON records")
     parser.add_argument("--candidate-commit", required=True, type=lambda x: validate_commit(x, "candidate commit"))
     parser.add_argument("--baseline-commit", default=BASELINE_COMMIT, type=lambda x: validate_commit(x, "baseline commit"))
@@ -377,6 +395,9 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         if reference is not None and not reference.strip():
             parser.error(f"--{name.replace('_', '-')} cannot be empty")
     args.environment_fingerprint = args.environment_fingerprint.strip()
+    if args.launcher_arg and not args.launcher:
+        parser.error("--launcher-arg requires --launcher")
+    args.launcher_command = tuple(([args.launcher] if args.launcher else []) + args.launcher_arg)
     workload_tokens = [item.strip() for item in args.workloads.split(",")]
     workloads = tuple(workload_tokens)
     if (
@@ -406,7 +427,7 @@ def main(argv: list[str] | None = None) -> int:
             for _ in range(args.warmup_runs):
                 warmup = invoke(
                     executable, candidate, workload, args.seed, args.slots,
-                    args.operations, args.timeout_seconds
+                    args.operations, args.timeout_seconds, args.launcher_command
                 )
                 if not warmup["correct"]:
                     raise RunnerError(
@@ -422,7 +443,7 @@ def main(argv: list[str] | None = None) -> int:
             for candidate in order:
                 result = invoke(
                     executable, candidate, workload, args.seed, args.slots,
-                    args.operations, args.timeout_seconds
+                    args.operations, args.timeout_seconds, args.launcher_command
                 )
                 results_by_candidate[candidate] = result
                 if not result["correct"]:
