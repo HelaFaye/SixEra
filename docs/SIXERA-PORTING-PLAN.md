@@ -1,6 +1,6 @@
 # SixEra porting plan
 
-Last revised: 2026-12-20
+Last revised: 2026-12-28
 
 ## Objective
 
@@ -89,6 +89,26 @@ No stage is complete merely because its documentation or source reference exists
 - All source licences/notices are preserved. Belobug's stated-unlicensed BCPack table is not redistributed.
 - GTA VI boot, frame rate, visual or ray-tracing claims are tied to reproducible runs on explicitly recorded hardware/software.
 
+
+## Queue capture budget and completion-token checkpoint — 2026-12-28
+
+The current-main refresh is in [PR #34](https://github.com/HelaFaye/SixEra/pull/34), branch `feat/queue-capture-budget-current-main-20261228`, exact head `3229c987f28dfc157dfc1fc04aa6e7a896620f0b`, based on `main` at `1d8d58809c5946de43d99e9c2d374947064f3165`.
+
+The increment keeps the existing 64 MiB per-device `CommandRecordingBudget` and adds:
+- checked retained-storage accounting for descriptor lease vectors and nested resource-reference vectors;
+- accounting for the queue's retained command-recorder and type-erased capture-reference arrays plus reservation/control-block headroom;
+- a move-only RAII budget reservation retained through fence retirement and held indefinitely for uncertain submissions;
+- a preallocated, budget-charged 256-entry retirement table per queue, with admission rejection at the bound;
+- process-local nonzero queue identities, queue-qualified completion tokens, monotonic completion queries, and callbacks invoked outside the retirement mutex;
+- fail-closed handling for device removal, failed marker signals, and queue teardown with outstanding captures.
+
+Exact-head [workflow #52256145534](https://github.com/HelaFaye/SixEra/actions/runs/52256145534) passed all four jobs: MSVC + C++ Core Check, Clang-CL, clang-format/clang-tidy, and compatibility docs. A source-level self-review of the eight-file diff found no blocking defect in the reviewed ownership/accounting/retirement paths. PR #34 has no submitted review; author self-review is not a substitute for independent approval.
+
+The budget is an explicit logical accounting model, not a byte-exact process RSS measurement. Referenced resource payloads and externally owned `shared_ptr` control blocks remain excluded. The 256-entry bound is defensive and not measured against title workloads.
+
+**Still required before claiming this gate fully qualified:** independent PR review; native Windows D3D12 tests for real queue/fence behavior, failed marker signaling, device removal and teardown; and additional validation of direct descriptor-memory write-watch races. Descriptor mirror bytes/population/versioning and root-signature `DATA_*` resource-data lifetime semantics remain incomplete. The bounded `SubmissionScheduler` is still not wired into the synchronous queue adapter. The completion token has no streamed-texture consumer in this increment.
+
+PR #35 remains documentation-only and stacked on #34. Keep it based there until #34 is merged, then refresh it against the new `main`. The VIctory submodule pin remains unchanged; this checkpoint does not imply an OpenEra backport, GTA VI compatibility, performance gain, or MI50/Orange Pi qualification.
 
 ## Delegated engineering work packages
 
