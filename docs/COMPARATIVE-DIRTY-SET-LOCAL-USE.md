@@ -20,9 +20,10 @@ Hosted CI provides two artifacts:
 - `DescriptorDirtySetBench-windows-x64-proton`: a standalone Windows x64 Release executable built by MSVC in a dedicated hosted job; run through the user's established Proton environment.
 - `DescriptorDirtySetBench-linux-x86_64-fex`: a Linux x86-64 ELF built by the portable workflow; run on ARM64 Linux through FEX.
 
-For a Linux x86-64 guest on an ARM64 host, download/extract the Linux artifact and run the paired runner with this launcher prefix:
+For a Linux x86-64 guest on an ARM64 host, download/extract the Linux artifact, make the downloaded ELF executable, and run the paired runner with this launcher prefix:
 
 ```bash
+chmod +x ./DescriptorDirtySetBench
 python3 tools/benchmarks/run_descriptor_dirty_set.py \
   --benchmark ./DescriptorDirtySetBench \
   --launcher FEXInterpreter \
