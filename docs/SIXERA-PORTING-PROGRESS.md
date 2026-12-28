@@ -96,7 +96,7 @@ Build is opt-in via `OPENERA_BUILD_BENCHMARKS=ON` (default OFF). Exact local run
 
 The owner has no local Windows machine; the available local execution paths are Proton or FEX. The main SixEra product remains Windows x64-only. The isolated CPU microbenchmark has no D3D12/Win32 dependency, so PR #29 now adds a separate portable CMake entrypoint under `tools/benchmarks/standalone` that compiles the same benchmark source, adapter header and production `DescriptorDirtySet.cpp`.
 
-The new public Linux x86-64 workflow builds a guest ELF, exercises both candidates through all six correctness smoke workloads, runs the Python paired-runner unit tests, and uploads a 30-day artifact `DescriptorDirtySetBench-linux-x86_64-fex`. Existing Windows MSVC and Clang-CL jobs also publish their `.exe` artifacts for Proton.
+The new public Linux x86-64 workflow builds a guest ELF, exercises both candidates through all six correctness smoke workloads, runs the Python paired-runner unit tests, and uploads a 30-day artifact `DescriptorDirtySetBench-linux-x86_64-fex`. A dedicated hosted MSVC Release job also builds and smoke-tests a standalone `.exe` artifact for Proton; it is not the Debug product target.
 
 The Python runner accepts an optional `--launcher` and repeatable `--launcher-arg` prefix. Use `--launcher FEXInterpreter` for the Linux x86-64 guest on ARM64; use `--launcher <path-to-proton> --launcher-arg run` for the Windows executable inside an existing Proton environment. Controlled half-full `Take` invocations use the same launcher prefix. Record distinct environment fingerprints for Proton and FEX: an FEX result is an x86-64 guest measurement under the recorded FEX configuration, not native ARM64 performance.
 
