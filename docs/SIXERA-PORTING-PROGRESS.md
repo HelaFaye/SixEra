@@ -1,5 +1,28 @@
 # SixEra porting progress
 
+Last updated: 2026-12-28 (PortWatch crosswalk and current branch reconciliation)
+
+## Current refresh — 2026-12-28
+
+- The current source pin is verified: `vendor/VIctory` points to `HelaFaye/Belobug-VIctory@7048b758c18635fecec685ab2fcfcc0c5d68fd41`. The legacy submodule URL redirects to the canonical repository; no pin update is needed.
+- The history-preserving import PR #1 is merged into current `main`. The prior integration branch is now 11 commits behind main with no unique commits.
+- PR #28's independent DescriptorDirtySet oracle passed all four required jobs on exact head `c67d24747b225f543f60ced003ccc4d3b3ead22f`. PR #29 is stacked on #28; its portable Linux/FEX and Windows/Proton workflow passed build and synthetic correctness smoke, and both artifacts are published. Its current exact-head CI and portable rerun are still in progress in the latest checked state. No paired local timing dataset exists.
+- PR #32's main CI is green. The pinned VIctory source matrix and depth-bias variant passed; the Wave32 variant failed four SM 6.6 compute tests on hosted WARP. This is not a qualification pass for Wave32, nor proof of a GPU regression.
+- PRs #13, #20 and #17 still target the old integration branch and are dirty against the newer project state. Their earlier CI is historical only. Reconcile #20 first, then #17, and #13 separately; no force-push or blind retarget.
+- The PortWatch VI candidate crosswalk is in [`docs/PORTWATCH-VI-CANDIDATE-CROSSWALK-2026-12-28.md`](PORTWATCH-VI-CANDIDATE-CROSSWALK-2026-12-28.md). The immediate findings are: typed null SRV/UAV forwarding already exists in SixEra's native wrapper; Darner's persistent write-combined shadow diff is not the descriptor dirty-set; recorder fast paths are premature until native call sites are integrated; texture-policy concepts belong behind the #20/#17 queue/lifetime gates.
+- OpenEra PR #30's generic frame-time percentile change passed CI but remains open; consume it only after merge and a deliberate OpenEra-base sync.
+
+## Current execution order
+
+1. Refresh #20 against current main and review the queue budget/completion-token ownership path.
+2. Refresh #17 on top of #20, then implement/test the pure texture generation and byte-coverage state machine before D3D12 resource publication.
+3. Reconcile #13 independently, preserving default-off structured DirectStorage telemetry and provenance precision.
+4. Refresh descriptor PR #5 → #28 → #29 against current main; use the portable benchmark artifacts for local paired FEX/Proton runs, not as GPU-performance evidence.
+5. Integrate recorder call sites as a complete ordered boundary before adopting fast paths, frame replay or render-pass timing.
+6. Keep all structured runtime telemetry configurable, opt-in/default-off and explicitly disableable.
+
+---
+
 Last updated: 2026-12-26 (integration review and main-branch policy reconciliation)
 
 ## Mission and architecture
