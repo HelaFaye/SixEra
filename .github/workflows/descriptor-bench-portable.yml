@@ -1,0 +1,92 @@
+name: DescriptorDirtySet portable benchmark
+
+on:
+  push:
+    branches:
+      - feat/descriptor-dirty-set-candidate-bench-20261227
+    paths:
+      - .github/workflows/descriptor-bench-portable.yml
+      - src/Graphics/DescriptorDirtySet.cpp
+      - src/Graphics/DescriptorDirtySet.h
+      - tests/DescriptorDirtySet*
+      - tools/benchmarks/standalone/**
+      - tools/benchmarks/run_descriptor_dirty_set.py
+      - tools/tests/test_descriptor_dirty_set_runner.py
+  pull_request:
+    paths:
+      - .github/workflows/descriptor-bench-portable.yml
+      - src/Graphics/DescriptorDirtySet.cpp
+      - src/Graphics/DescriptorDirtySet.h
+      - tests/DescriptorDirtySet*
+      - tools/benchmarks/standalone/**
+      - tools/benchmarks/run_descriptor_dirty_set.py
+      - tools/tests/test_descriptor_dirty_set_runner.py
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: descriptor-bench-portable-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  linux-x64-fex:
+    name: Linux x86-64 guest executable (FEX)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Verify runner architecture
+        run: test "$(uname -m)" = "x86_64"
+
+      - name: Configure portable benchmark
+        run: cmake -S tools/benchmarks/standalone -B build-portable -G Ninja -DCMAKE_BUILD_TYPE=Release
+
+      - name: Build portable benchmark
+        run: cmake --build build-portable --parallel 2
+
+      - name: Run correctness smoke matrix
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          import json
+          import subprocess
+
+          executable = "./build-portable/DescriptorDirtySetBench"
+          workloads = (
+              "sparse",
+              "dense",
+              "repeated-mark",
+              "remove-heavy",
+              "multi-writer-drainer",
+              "controlled-half-full-take",
+          )
+          for candidate in ("atomic", "mutex"):
+              for workload in workloads:
+                  command = [
+                      executable,
+                      "--candidate", candidate,
+                      "--workload", workload,
+                      "--seed", "12345",
+                      "--slots", "1024",
+                      "--operations", "3000",
+                  ]
+                  completed = subprocess.run(command, check=True, capture_output=True, text=True)
+                  result = json.loads(completed.stdout.splitlines()[-1])
+                  if not result.get("correct") or result.get("failed_cases") != 0:
+                      raise SystemExit(f"oracle failed for {candidate}/{workload}: {result}")
+                  print(f"PASS {candidate}/{workload}")
+          PY
+
+      - name: Run paired-runner unit tests
+        run: python3 -m unittest discover -s tools/tests -p test_descriptor_dirty_set_runner.py -v
+
+      - name: Upload FEX-compatible Linux x86-64 executable
+        uses: actions/upload-artifact@v4
+        with:
+          name: DescriptorDirtySetBench-linux-x86_64-fex
+          path: build-portable/DescriptorDirtySetBench
+          if-no-files-found: error
+          retention-days: 30
