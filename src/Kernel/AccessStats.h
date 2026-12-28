@@ -56,6 +56,7 @@ public:
         Operation() noexcept = default;
         Operation(Operation&&) noexcept = default;
         Operation& operator=(Operation&&) noexcept = default;
+        ~Operation() = default;
         Operation(const Operation&) = delete;
         Operation& operator=(const Operation&) = delete;
         [[nodiscard]] explicit operator bool() const noexcept { return m_lock.owns_lock(); }
