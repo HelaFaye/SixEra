@@ -480,7 +480,7 @@ def main(argv: list[str] | None = None) -> int:
         for _ in range(args.warmup_runs):
             warmup = invoke(
                 executable, candidate, CONTROLLED_DRAIN_WORKLOAD, args.seed,
-                args.slots, args.operations, args.timeout_seconds
+                args.slots, args.operations, args.timeout_seconds, args.launcher_command
             )
             if not warmup["correct"]:
                 raise RunnerError(
@@ -495,7 +495,7 @@ def main(argv: list[str] | None = None) -> int:
         for candidate in order:
             result = invoke(
                 executable, candidate, CONTROLLED_DRAIN_WORKLOAD, args.seed,
-                args.slots, args.operations, args.timeout_seconds
+                args.slots, args.operations, args.timeout_seconds, args.launcher_command
             )
             results_by_candidate[candidate] = result
             if not result["correct"]:
