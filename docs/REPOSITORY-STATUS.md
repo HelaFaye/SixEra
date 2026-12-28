@@ -1,49 +1,56 @@
 # SixEra repository code status
 
-Last verified: 2026-12-27
+Last verified: 2026-12-28
 
-## Product boundary
+## Product and source boundaries
 
-SixEra is the GTA VI-focused native C++ implementation on the OpenEra C++20 / Windows x64 / D3D12 foundation. OpenEra remains the separate general GameCore project. The native C++ port is incomplete; no GTA VI boot, visual correctness, frame rate, or target-device qualification is claimed.
+SixEra is the GTA VI-focused native C++ implementation on the OpenEra C++20 / Windows x64 / D3D12 foundation. OpenEra remains the separate general GameCore project. The native SixEra port is incomplete; no GTA VI boot, visual correctness, frame rate, RK3588/MI50 qualification, or title compatibility claim is made.
 
-The pinned VIctory source remains a reference only. Source admissibility, provenance, licence notices, and the prohibition on game-derived content in Git/hosted CI remain hard gates.
+The private `vendor/VIctory` submodule is an immutable reference pinned to `HelaFaye/Belobug-VIctory@7048b758c18635fecec685ab2fcfcc0c5d68fd41`. Its gitlink matches the documented pin. The legacy `.gitmodules` URL redirects to the canonical repository and does not indicate a pin mismatch.
+
+Source admissibility, provenance, compatible-license notices, and the ban on game-derived content in Git/hosted CI remain hard gates. See [PORTWATCH-VI-CANDIDATE-CROSSWALK-2026-12-28.md](PORTWATCH-VI-CANDIDATE-CROSSWALK-2026-12-28.md) for the current candidate-by-candidate decision. No PortWatch top-five implementation has been blindly transplanted.
 
 ## Default-branch baseline
 
-The default branch contains the imported native foundation and the merged work recorded in repository history, including the descriptor/queue lifetime integration and translator fixes. Do not treat every open feature branch as present in `main`. In particular, the comparative-evaluation documentation, experiment schema/comparator and new descriptor oracle described below remain open PR work.
+Current `main` at review: `1d8d58809c5946de43d99e9c2d374947064f3165`.
 
-## Active comparative-evaluation work
+The history-preserving import [PR #1](https://github.com/HelaFaye/SixEra/pull/1) is merged. The current main tree contains the imported native foundation, descriptor/queue lifetime base and translator work. An open PR, green CI on an old base, or a successful synthetic test does not mean its work is already in main.
 
-| PR | Scope | Exact-head CI | State |
+## Current evaluation and source-validation PRs
+
+| PR | Scope | Current exact evidence | State and merge gate |
 |---|---|---|---|
-| [#26](https://github.com/HelaFaye/SixEra/pull/26) | Comparative correctness/performance protocol | [#52072933060](https://github.com/HelaFaye/SixEra/actions/runs/52072933060) passed | Open draft; targets main |
-| [#27](https://github.com/HelaFaye/SixEra/pull/27) | Versioned experiment-result schema and offline comparator | [#52073881293](https://github.com/HelaFaye/SixEra/actions/runs/52073881293) passed | Open draft; stacked on #26 |
-| [#28](https://github.com/HelaFaye/SixEra/pull/28) | Independent DescriptorDirtySet oracle and concurrent-drain test | [#52081561383](https://github.com/HelaFaye/SixEra/actions/runs/52081561383) failed clang-format on the preceding head; a formatting correction is on head `602e0f100795b6b759145efea2c0466a602ea5e1`, awaiting its own CI run | Open draft; stacked on descriptor PR #5 |
+| [#26](https://github.com/HelaFaye/SixEra/pull/26) | Comparative correctness/performance protocol | [#52072933060](https://github.com/HelaFaye/SixEra/actions/runs/52072933060) passed on its recorded head | Open draft; verify base/head before integrating |
+| [#27](https://github.com/HelaFaye/SixEra/pull/27) | Versioned experiment schema and offline comparator | [#52073881293](https://github.com/HelaFaye/SixEra/actions/runs/52073881293) passed on its recorded head | Open draft; stacked on #26 |
+| [#28](https://github.com/HelaFaye/SixEra/pull/28) | Independent DescriptorDirtySet correctness oracle and concurrent-drain test | [#52084817335](https://github.com/HelaFaye/SixEra/actions/runs/52084817335) passed all four required jobs on `c67d24747b225f543f60ced003ccc4d3b3ead22f` | Open draft; stacked on descriptor integration; its base is substantially behind current main |
+| [#29](https://github.com/HelaFaye/SixEra/pull/29) | Test-only candidate adapters and local DescriptorDirtySet microbenchmark | Portable workflow [#52253380738](https://github.com/HelaFaye/SixEra/actions/runs/52253380738) passed Linux/FEX and Windows/Proton build/smoke; published [Linux artifact 18032722766](https://github.com/HelaFaye/SixEra/actions/runs/52253380738/artifacts/18032722766) and [Windows artifact 18031698547](https://github.com/HelaFaye/SixEra/actions/runs/52253380738/artifacts/18031698547) | Open draft, stacked on #28; current head `a679426902f9a7d59ce73f27879f76d2b4553fe1`; exact-head CI #52253820726 and portable rerun #52253820728 were still running at this update. No local paired timings or candidate winner yet |
+| [#32](https://github.com/HelaFaye/SixEra/pull/32) | CI validation of pinned VIctory and selected feature variants | Main CI [#52193421462](https://github.com/HelaFaye/SixEra/actions/runs/52193421462) passed. Pinned-source validation [#52193421503](https://github.com/HelaFaye/SixEra/actions/runs/52193421503) passed the current pin and depth-bias matrix; Wave32 variant failed four SM 6.6 compute-pipeline tests on hosted WARP | Open draft; do not qualify Wave32 from this run |
 
-PR #28 runs [#52080560580](https://github.com/HelaFaye/SixEra/actions/runs/52080560580) and [#52081561383](https://github.com/HelaFaye/SixEra/actions/runs/52081561383) both failed only clang-format; compatibility docs passed, and the MSVC + Core Check and Clang-CL build/test jobs passed on #52081561383. The declaration was adjusted again at exact head `602e0f100795b6b759145efea2c0466a602ea5e1`. The replacement exact-head workflow [#52081692243](https://github.com/HelaFaye/SixEra/actions/runs/52081692243) is in progress, so the oracle is not yet CI-verified.
+PR #29's portable benchmark only checks CPU data structures with synthetic slot IDs. It does not measure the GPU, real descriptor mirror, queue/fence lifetimes, GTA VI or RK3588/MI50. Use the hosted artifacts through the documented FEX/Proton runners only for a local paired comparison; preserve the atomic implementation as production baseline until source review, correctness and timing uncertainty gates all pass.
 
-The comparative protocol and result comparator are foundations, not a completed benchmark system. There is not yet a competing-implementation adapter, deterministic benchmark driver, local performance dataset, or actual-title A/B qualification.
+## Other active feature work: stale-base reconciliation required
 
-## Other active runtime work
+The former `integration/victory-full-port-20261219` branch is 11 commits behind current `main` and has zero unique commits; its content has been included through merged PR #1. These still-open PRs target that former integration branch and report dirty mergeability:
 
-- Descriptor heap tracking and mirror integration are represented by the descriptor PR chain, including PR #5. PR #28 is based on PR #5's feature head and must not be merged ahead of its dependency.
-- Queue capture/budget work (#20), streamed-texture lifetime design (#17), DirectStorage telemetry (#13/#14), and submission scheduling (#4/#10) remain separate open workstreams. Some are stacked on the integration branch rather than `main`; check each PR base before changing or merging dependencies.
-- PresentX plane ABI/resource retirement (#12) remains source/policy sensitive and is not included in the comparative work.
-- Previously merged PR #1 completed the history-preserving repository import; it did not complete the native VIctory feature port.
+| PR | Scope | Unique commits vs current main | Behind current main | Historical exact-head CI |
+|---|---|---:|---:|---|
+| [#13](https://github.com/HelaFaye/SixEra/pull/13) | DirectStorage access telemetry | 158 | 300 | [#50921560964](https://github.com/HelaFaye/SixEra/actions/runs/50921560964) passed |
+| [#20](https://github.com/HelaFaye/SixEra/pull/20) | Queue capture budget and completion tokens | 36 | 35 | [#51054740385](https://github.com/HelaFaye/SixEra/actions/runs/51054740385) passed |
+| [#17](https://github.com/HelaFaye/SixEra/pull/17) | Streamed-texture lifetime RFC (design-only) | 7 | 35 | [#51042001513](https://github.com/HelaFaye/SixEra/actions/runs/51042001513) passed |
 
-## Correctness and performance rules
+Those checks are historical and do not qualify the branches against current main. Reconcile #20 first because it is a prerequisite for #17; inspect and resolve conflicts in `CommandRecorder`, `ConsoleDevice` and descriptor ownership without discarding retirement/accounting guarantees. Refresh #17 after the reviewed #20 state. Reconcile #13 separately. Keep all three drafts until refreshed exact-head CI and review pass. Do not retarget or force-push them blindly.
 
-- Correctness, concurrency, resource lifetime, ordering, and provenance are hard eligibility gates. A faster but incorrect candidate cannot win.
-- Compare candidates with identical deterministic workloads and controlled run conditions; report per-run data and uncertainty, not a single best timing.
-- Keep title files, captures, replay traces, game-derived logs and reports outside Git and hosted CI. Synthetic slot identifiers and fixtures are permitted.
-- Use hosted CI for builds, formatting, deterministic correctness and lightweight tests. Keep heavy benchmarks, GPU suites and actual-title runs local.
-- Do not infer GPU or GTA VI performance from a synthetic subsystem benchmark.
+## OpenEra boundary
 
-## Next sequence
+[OpenEra PR #30](https://github.com/HelaFaye/OpenEra/pull/30) adds generic frame-time P50/P95/P99 and maximum reporting. Its exact-head CI [#51039611776](https://github.com/HelaFaye/OpenEra/actions/runs/51039611776) passed all four gates; the PR remains open. SixEra may consume it only after merge and a later OpenEra-base synchronization. OpenEra's original `CONTRIBUTING.md` remains authoritative: VIctory title-specific source-derived behavior is not eligible for OpenEra.
 
-1. Get PR #28's corrected exact-head CI run green.
-2. Add a test-only candidate adapter with the existing atomic bitset as baseline and an independent alternative; do not change production synchronization merely to improve a benchmark.
-3. Add deterministic sparse, dense, repeated-mark, remove-heavy and multi-writer/drainer workloads.
-4. Run correctness/oracle tests before collecting local timings.
-5. Emit sanitized comparative-experiment v1 records and feed them to PR #27's comparator.
-6. Expand the same methodology to queue scheduling, streaming and storage only after subsystem-specific oracles exist.
+## Execution order
+
+1. Refresh and review PR #20 against current main; retain bounded memory accounting, ordered pre-submit validation, queue-local fence ownership and uncertainty quarantine.
+2. Refresh PR #17 on top of the reviewed queue/completion contract; implement pure texture generation/coverage tests before native D3D12 resource publication.
+3. Refresh PR #13 independently, preserving `diagnostics.access_stats=false` and explicit exact/source-span/address-only provenance.
+4. Refresh descriptor integration → #28 → #29 against current main, then collect paired local FEX or Proton timings. Do not replace the atomic baseline from CI smoke results.
+5. Integrate native command-recording call sites as one ordered boundary before considering recorder fast paths, replay or per-pass timings.
+6. Keep telemetry structured and opt-in/default-off with a disable control. Keep OpenEra and SixEra code/provenance boundaries separate.
+
+The PortWatch crosswalk records why no direct top-five feature transplant is currently justified. The only runtime-adjacent change in this review session was a narrow correction to PR #29's portable artifact-upload workflow; no VIctory, SixEra or OpenEra runtime implementation was changed.
