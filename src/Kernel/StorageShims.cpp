@@ -239,7 +239,8 @@ std::string_view RequestFailure(uint64_t options) noexcept
 }
 
 // Reads a request's source bytes into `out`.
-[[gsl::suppress("type.1")]] int32_t ReadSource(const Request& request, std::span<std::byte> out, bool collectStats) noexcept
+[[gsl::suppress("type.1")]] int32_t ReadSource(const Request& request, std::span<std::byte> out,
+                                               bool collectStats) noexcept
 {
     auto& stats = AccessStats::Instance();
     const auto started = collectStats ? std::chrono::steady_clock::now() : std::chrono::steady_clock::time_point{};
