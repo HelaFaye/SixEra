@@ -4,7 +4,7 @@ Last updated: 2026-12-28
 Base: current SixEra main `1d8d58809c5946de43d99e9c2d374947064f3165`
 Work branch: `feat/queue-capture-budget-current-main-20261228`
 Related legacy draft: [PR #20](https://github.com/HelaFaye/SixEra/pull/20), intentionally left untouched.
-Status: refreshed implementation; exact-head CI and review required.
+Status: implementation and documentation checkpoint complete; exact-head CI passed on `f2663efabb03b88b8047398853efbd2f8b3184ac`; independent review remains outstanding.
 
 ## Objective
 
@@ -73,13 +73,13 @@ The refreshed test suite covers:
 
 ## Validation requirements and non-claims
 
-The PR must pass the current exact-head SixEra CI gates: MSVC + C++ Core Check, Clang-CL, clang-format/clang-tidy, and compatibility-doc validation.
+Exact-head workflow [#52266169905](https://github.com/HelaFaye/SixEra/actions/runs/52266169905) passed all four current SixEra gates on `f2663efabb03b88b8047398853efbd2f8b3184ac`: MSVC + C++ Core Check, Clang-CL, clang-format/clang-tidy, and compatibility-doc validation. Independent review remains outstanding; the author-side source review is not an independent GitHub approval.
 
 The feature has not been exercised on a physical Windows D3D12 device. A hosted build/test pass does not establish real queue/fence completion behavior, device removal, write-watch races, texture residency, GTA VI, MI50 or Orange Pi compatibility. No performance improvement is claimed.
 
 ## Integration sequence
 
-1. Review this refreshed exact diff and exact-head CI before merging.
+1. Obtain any required independent review of the refreshed exact diff; the author-side review and green CI do not replace it.
 2. After the queue budget/token contract is merged, refresh the streamed-texture lifetime design PR against the new current main.
 3. Implement and test texture generation/coverage transitions independently before adding D3D12 resource publication, upload-ahead or eviction/recovery behavior.
 4. Keep per-pass timing, replay and other structured runtime telemetry opt-in/default-off, with an explicit disable control.
