@@ -39,10 +39,11 @@ The former `integration/victory-full-port-20261219` branch is 11 commits behind 
 | PR | Scope | Unique commits vs current main | Behind current main | Historical exact-head CI |
 |---|---|---:|---:|---|
 | [#13](https://github.com/HelaFaye/SixEra/pull/13) | DirectStorage access telemetry | 158 | 300 | [#50921560964](https://github.com/HelaFaye/SixEra/actions/runs/50921560964) passed |
-| [#20](https://github.com/HelaFaye/SixEra/pull/20) | Queue capture budget and completion tokens | 36 | 35 | [#51054740385](https://github.com/HelaFaye/SixEra/actions/runs/51054740385) passed |
+| [#20](https://github.com/HelaFaye/SixEra/pull/20) | Legacy queue capture budget and completion tokens draft | 36 | 35 | [#51054740385](https://github.com/HelaFaye/SixEra/actions/runs/51054740385) passed on stale base |
+| [#34](https://github.com/HelaFaye/SixEra/pull/34) | Fresh current-main queue capture budget and completion-token refresh | 8 commits from current main | 0 | Exact-head run [#52256145534](https://github.com/HelaFaye/SixEra/actions/runs/52256145534) running; no result claimed yet |
 | [#17](https://github.com/HelaFaye/SixEra/pull/17) | Streamed-texture lifetime RFC (design-only) | 7 | 35 | [#51042001513](https://github.com/HelaFaye/SixEra/actions/runs/51042001513) passed |
 
-Those checks are historical and do not qualify the branches against current main. Reconcile #20 first because it is a prerequisite for #17; inspect and resolve conflicts in `CommandRecorder`, `ConsoleDevice` and descriptor ownership without discarding retirement/accounting guarantees. Refresh #17 after the reviewed #20 state. Reconcile #13 separately. Keep all three drafts until refreshed exact-head CI and review pass. Do not retarget or force-push them blindly.
+Those checks are historical and do not qualify the branches against current main. Review fresh current-main PR #34 first; it reapplies the queue budget/completion-token contract without modifying legacy PR #20. After #34 is reviewed and merged, refresh #17 against the resulting current main. Reconcile #13 separately. Keep all three drafts until refreshed exact-head CI and review pass. Do not retarget or force-push them blindly.
 
 ## OpenEra boundary
 
@@ -50,8 +51,8 @@ Those checks are historical and do not qualify the branches against current main
 
 ## Execution order
 
-1. Refresh and review PR #20 against current main; retain bounded memory accounting, ordered pre-submit validation, queue-local fence ownership and uncertainty quarantine.
-2. Refresh PR #17 on top of the reviewed queue/completion contract; implement pure texture generation/coverage tests before native D3D12 resource publication.
+1. Review and qualify the fresh current-main PR #34 for queue budget, completion tokens, ordered pre-submit validation and uncertainty quarantine; keep legacy PR #20 untouched.
+2. After #34 merges, refresh PR #17 on top of the reviewed queue/completion contract; implement pure texture generation/coverage tests before native D3D12 resource publication.
 3. Refresh PR #13 independently, preserving `diagnostics.access_stats=false` and explicit exact/source-span/address-only provenance.
 4. Refresh descriptor integration → #28 → #29 against current main, then collect paired local FEX or Proton timings. Do not replace the atomic baseline from CI smoke results.
 5. Integrate native command-recording call sites as one ordered boundary before considering recorder fast paths, replay or per-pass timings.
