@@ -61,7 +61,10 @@ public:
         [[nodiscard]] explicit operator bool() const noexcept { return m_lock.owns_lock(); }
 
     private:
-        explicit Operation(std::shared_lock<std::shared_mutex>&& lock) noexcept : m_lock(std::move(lock)) {}
+        explicit Operation(std::shared_lock<std::shared_mutex>&& lock) noexcept
+            : m_lock(std::move(lock))
+        {
+        }
         friend class AccessStats;
         std::shared_lock<std::shared_mutex> m_lock;
     };
