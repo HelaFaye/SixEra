@@ -103,10 +103,11 @@ The former integration branch `integration/victory-full-port-20261219` is now 11
 | PR | Unique branch commits vs current `main` | Commits behind `main` | Current mergeability |
 |---|---:|---:|---|
 | [#13 DirectStorage telemetry](https://github.com/HelaFaye/SixEra/pull/13) | 158 | 300 | Dirty |
-| [#20 queue budget/completion tokens](https://github.com/HelaFaye/SixEra/pull/20) | 36 | 35 | Dirty |
+| [#20 queue budget/completion tokens — legacy draft](https://github.com/HelaFaye/SixEra/pull/20) | 36 | 35 | Dirty |
+| [#34 current-main queue budget/completion refresh](https://github.com/HelaFaye/SixEra/pull/34) | 8 commits in fresh branch; base is current main | 0 | Open draft; exact-head CI #52256145534 running |
 | [#17 streamed-texture lifetime RFC](https://github.com/HelaFaye/SixEra/pull/17) | 7 | 35 | Dirty |
 
-Their historical exact-head CI runs passed (#50921560964, #51054740385 and #51042001513 respectively), but those runs predate the current main branch. Do not merge or blindly retarget these PRs. Refresh #20 first because it is an explicit implementation prerequisite for #17; resolve its `CommandRecorder`, `ConsoleDevice` and `DescriptorHeapTracker` conflicts against current main while preserving the queue/descriptor lifetime contracts. Then refresh #17 against the reviewed #20 result. Reconcile #13 separately because its storage/shim/reporting changes overlap later main work. Keep all three drafts until refreshed exact-head CI and review pass.
+The historical exact-head CI runs for #13, #20 and #17 passed (#50921560964, #51054740385 and #51042001513 respectively), but predate current main. PR #34 is a fresh current-main reapplication of #20's queue budget/completion-token feature; it leaves the original #20 draft untouched. PR #34 is not yet qualified until its exact-head CI and review pass. After #34 is reviewed and merged, refresh #17 on top of the resulting current main. Reconcile #13 separately because its storage/shim/reporting changes overlap later main work. Keep all drafts until refreshed exact-head CI and review pass.
 
 ## Recommended execution order
 
