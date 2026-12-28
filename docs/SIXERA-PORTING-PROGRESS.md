@@ -1,6 +1,6 @@
 # SixEra porting progress
 
-Last updated: 2026-12-26 (integration review and main-branch policy reconciliation)
+Last updated: 2026-12-28 (queue capture budget review checkpoint)
 
 ## Mission and architecture
 
@@ -15,6 +15,12 @@ SixEra is the GTA VI-focused native C++ implementation of the VIctory feature se
 - The private submodule requires separately authorized read access. No source pin update is made here.
 
 ## Current integration state
+
+- PR [#34](https://github.com/HelaFaye/SixEra/pull/34) refreshes queue-retained capture accounting and queue-qualified completion tokens on current `main`. Exact head: `3229c987f28dfc157dfc1fc04aa6e7a896620f0b`; base: `1d8d58809c5946de43d99e9c2d374947064f3165`.
+- Exact-head [workflow #52256145534](https://github.com/HelaFaye/SixEra/actions/runs/52256145534) passed all four gates: MSVC + C++ Core Check build/tests, Clang-CL build/tests, clang-format/clang-tidy, and compatibility docs. All four jobs completed successfully on the exact PR head.
+- A source-level self-review of the PR's eight changed files found no blocking defect in the reviewed reservation, batch admission, queue/fence retirement, completion callback, quarantine, or teardown paths. This is not an independent GitHub approval; PR #34 has no submitted review and still requires a separate reviewer where repository policy requires one.
+- The 64 MiB budget now charges retained recorder references, descriptor-lease container storage, additional capture references, and each queue's preallocated retirement table. This is a logical container-storage estimate, not exact process-memory accounting; referenced resource payloads and externally owned shared-pointer control blocks remain excluded. The 256-entry per-queue limit is defensive, not workload-tuned.
+- PR [#35](https://github.com/HelaFaye/SixEra/pull/35) remains a documentation-only streamed-texture lifetime RFC stacked on #34; do not retarget/rebase it until #34 is merged. Legacy PRs #17 and #20 remain untouched.
 
 - PR [#1](https://github.com/HelaFaye/SixEra/pull/1) is the 609-commit import/integration PR targeting `main`; before reconciliation it remained open and draft, with no review submissions and no checks recorded for its exact head.
 - PR [#11](https://github.com/HelaFaye/SixEra/pull/11) is merged into this integration branch. It combines descriptor leases, command recording and queue/fence retirement. Queue admission acquires and retains descriptor leases before native execution; same-queue fence tickets govern retirement, with quarantine on uncertain signaling/teardown.
@@ -35,7 +41,7 @@ SixEra is the GTA VI-focused native C++ implementation of the VIctory feature se
 ## Open work not included in this integration
 
 - [PR #12](https://github.com/HelaFaye/SixEra/pull/12) (PresentX plane ABI/resource retirement) remains separate and must not be imported until its evidence/source-policy review is resolved; its source package includes a Microsoft GDK sample and a reverse-engineering parity harness.
-- [PR #13](https://github.com/HelaFaye/SixEra/pull/13) (DirectStorage access telemetry), [PR #17](https://github.com/HelaFaye/SixEra/pull/17) (streamed-texture lifetime design), and [PR #20](https://github.com/HelaFaye/SixEra/pull/20) (queue-capture memory budget/completion tokens) remain independent open drafts. They are not included by merging PR #1.
+- Legacy PRs [#13](https://github.com/HelaFaye/SixEra/pull/13), [#17](https://github.com/HelaFaye/SixEra/pull/17), and [#20](https://github.com/HelaFaye/SixEra/pull/20) remain untouched. Current-main successors are #37 (DirectStorage access telemetry), #35 (streamed-texture lifetime RFC, stacked on #34), and #34 (queue capture budget/completion tokens).
 
 ## Immediate sequence
 
