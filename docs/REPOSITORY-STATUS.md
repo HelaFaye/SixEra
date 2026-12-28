@@ -6,7 +6,7 @@ Last verified: 2026-12-28
 
 SixEra is the GTA VI-focused native C++ implementation on the OpenEra C++20 / Windows x64 / D3D12 foundation. OpenEra remains the separate general GameCore project. The native SixEra port is incomplete; no GTA VI boot, visual correctness, frame rate, RK3588/MI50 qualification, or title compatibility claim is made.
 
-The private `vendor/VIctory` submodule is an immutable reference pinned to `HelaFaye/Belobug-VIctory@7048b758c18635fecec685ab2fcfcc0c5d68fd41`. Its gitlink matches the documented pin. The legacy `.gitmodules` URL redirects to the canonical repository and does not indicate a pin mismatch.
+The private `vendor/VIctory` submodule is an immutable reference pinned to `HelaFaye/Belobug-VIctory@7048b758c18635fecec685ab2fcfcc0c5d68fd41`. Its gitlink matches the documented pin, and the legacy `.gitmodules` URL redirects to the canonical repository. However, current upstream VIctory `main` is `6b8344a20e40b6cbb53bdd469077f1485da80a3e`, 39 commits ahead. The frozen pin is internally consistent but not current upstream. Do not bump automatically: review the post-pin BCPack/BC7, XMA, f16-probe/census and mesh-fallback work separately. The unlicensed BCPack table remains excluded; mesh fallback is design-only but a priority MI50 GFX906 compatibility gap.
 
 Source admissibility, provenance, compatible-license notices, and the ban on game-derived content in Git/hosted CI remain hard gates. See [PORTWATCH-VI-CANDIDATE-CROSSWALK-2026-12-28.md](PORTWATCH-VI-CANDIDATE-CROSSWALK-2026-12-28.md) for the current candidate-by-candidate decision. No PortWatch top-five implementation has been blindly transplanted.
 
@@ -15,6 +15,10 @@ Source admissibility, provenance, compatible-license notices, and the ban on gam
 Current `main` at review: `1d8d58809c5946de43d99e9c2d374947064f3165`.
 
 The history-preserving import [PR #1](https://github.com/HelaFaye/SixEra/pull/1) is merged. The current main tree contains the imported native foundation, descriptor/queue lifetime base and translator work. An open PR, green CI on an old base, or a successful synthetic test does not mean its work is already in main.
+
+## Current upstream-source review
+
+The pinned VIctory revision was validated in PR #32, but current upstream is 39 commits ahead. The separate review in [PORTWATCH-VI-CANDIDATE-CROSSWALK-2026-12-28.md](PORTWATCH-VI-CANDIDATE-CROSSWALK-2026-12-28.md) identifies BCPack/BC7 and XMA capability gaps, an already-covered f16 lowering, and a GFX906 mesh-fallback blocker. The pin remains unchanged until that delta is reviewed and checked. SixEra PR #25 already records the BCPack table-license exclusion and required source floor.
 
 ## Current evaluation and source-validation PRs
 
