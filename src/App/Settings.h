@@ -22,6 +22,7 @@ inline constexpr std::string_view kOverlay = "files.overlay";
 inline constexpr std::string_view kExecutable = "title.executable";
 inline constexpr std::string_view kSplash = "ui.splash";
 inline constexpr std::string_view kPerformanceOverlay = "ui.performance_overlay";
+inline constexpr std::string_view kAccessStats = "diagnostics.access_stats";
 } // namespace Setting
 
 // Every setting openera knows, with defaults and descriptions.

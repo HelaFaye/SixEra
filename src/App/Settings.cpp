@@ -72,6 +72,12 @@ std::vector<Core::SettingDefinition> LauncherSettings()
          .Default = false,
          .Description = "Show the performance overlay at start. Shift+F1 toggles it.",
          .Choices = {}},
+        {.Key = std::string(Setting::kAccessStats),
+         .Type = SettingType::Bool,
+         .Default = false,
+         .Description = "Collect DirectStorage file-offset and explicit memory-source access statistics for this run. "
+                        "Adds runtime overhead; does not profile arbitrary CPU/GPU loads.",
+         .Choices = {}},
     };
 }
 

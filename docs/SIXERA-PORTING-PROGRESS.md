@@ -441,3 +441,12 @@ The default-branch status is now summarized in [REPOSITORY-STATUS.md](REPOSITORY
 
 Other active PR chains (DirectStorage telemetry, queue capture, streamed-texture lifetime, submission scheduling and descriptor integration) remain independent. Check each PR's base and exact-head CI before integrating; do not infer that an open branch is part of main.
 
+
+
+## Current checkpoint — 2026-12-28: DirectStorage telemetry refresh
+
+- The original SixEra PR #13 remains open/draft on its historical integration base and is not mergeable against current `main`. Its branch and history are left untouched.
+- A current-main successor is being prepared from `main` at `1d8d58809c5946de43d99e9c2d374947064f3165`, carrying the narrow telemetry changes rather than the stale 158-commit branch history.
+- The collector is default-off and writes local `access.txt` plus versioned `access.json`; JSON redacts process addresses. CI contains synthetic-only test fixtures.
+- The previous collector boundary could race with a source request that had not yet reached its recorder call. The successor adds a shared operation lease spanning the complete DirectStorage request; shutdown closes new admissions and drains existing requests before freezing output.
+- Exact-head compiler, test, format/tidy, and compatibility-doc CI is required before this successor is moved out of draft. No real-title, physical-device, or performance qualification is claimed.

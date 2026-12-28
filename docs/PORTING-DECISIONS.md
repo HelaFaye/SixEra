@@ -150,3 +150,13 @@ Root-signature descriptor flags are retained and static descriptor generations a
 - **Destination:** `src/Graphics/DescriptorDirtySet.cpp/.h`, `src/Graphics/DescriptorRecordTable.cpp/.h`, with synthetic tests in `tests/DescriptorDirtySetTests.cpp` and `tests/DescriptorRecordTableTests.cpp`.
 - **Integration:** the primitives are incorporated into the native descriptor tracking and queue-retirement work. Combined descriptor/queue integration passed exact-head run [#51038716094](https://github.com/HelaFaye/SixEra/actions/runs/51038716094) across MSVC + Core Check, Clang-CL, clang-format/clang-tidy and compatibility docs. That is host/synthetic evidence, not real D3D12 device or GTA VI qualification.
 - **Boundary:** preserve source notices and provenance. The OpenEra contribution policy remains stricter and independently governs any proposed OpenEra backport.
+
+
+## Decision — DirectStorage access telemetry, 2026-12-28
+
+- Collection is controlled by `diagnostics.access_stats`, default `false`; no implicit profiling, automatic repacking, or prefetch is enabled.
+- Instrument only existing DirectStorage file-source reads and explicit memory-source copies. This is not a general CPU/GPU profiler and does not cover ordinary Win32/C-runtime file I/O or shader loads.
+- Preserve `exact`, `source_span`, and `address_only` provenance. Do not infer exact file offsets for transformed or unmapped memory.
+- Each admitted request holds an operation lease over its source read/copy and provenance publication. Shutdown closes new admissions, drains admitted requests, and only then freezes the report.
+- Keep real access reports local. CI and review fixtures use synthetic paths/counters only; no title files, profile output, traces, or captures belong in GitHub.
+- This SixEra implementation is reviewed independently. OpenEra PR #26 remains governed by OpenEra's original contribution policy; no OpenEra merge or backport is implied.

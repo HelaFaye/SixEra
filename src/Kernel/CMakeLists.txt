@@ -39,11 +39,16 @@ add_library(OpenEraKernel STATIC
     AudioShims.cpp
     StorageShims.h
     StorageShims.cpp
+    AccessStats.h
+    AccessStats.cpp
     Recording.h
     Recording.cpp
     RuntimeInterfaces.h
     RuntimeInterfaces.cpp)
 add_library(OpenEra::Kernel ALIAS OpenEraKernel)
+
+target_compile_definitions(OpenEraKernel PRIVATE
+    OPENERA_ACCESS_PROFILE_PRODUCER_NAME=\"SixEra\")
 
 target_link_libraries(OpenEraKernel
     PUBLIC
