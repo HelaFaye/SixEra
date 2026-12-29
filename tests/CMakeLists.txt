@@ -14,6 +14,7 @@ include(Catch)
 
 add_executable(OpenEraTests
     AdapterSelectionTests.cpp
+    MeshRouteTests.cpp
     AssertTests.cpp
     AudioShimTests.cpp
     ByteReaderTests.cpp

@@ -32,7 +32,7 @@ A Vega 20/GFX906 sibling-device RADV report motivates this work but does not pro
 
 ## Next gates
 
-- **A:** add a public D3D12 mesh-tier query and routing tests only; keep disabled until the translator/fallback exists.
+- **A (implemented 2026-12-29, branch `feat/mesh-route-selection-20261229`):** `src/Graphics/MeshRoute.h/.cpp`, the section 3 routing table as `SelectMeshRoute`, the public `D3D12_FEATURE_D3D12_OPTIONS7` query as `QueryMeshCapability`, and the four diagnostic reasons. `tests/MeshRouteTests.cpp` covers every row of the table. Nothing routes pipelines through it yet. One case the table leaves open, Auto on a mesh-tier host whose native translation failed, follows section 8: a qualified fallback, otherwise fail closed with "native shader translation unavailable". Written from this design and the public D3D12 API only; no VIctory, Belobug or victory-rx580 code.
 - **B:** define the normalized Mesh IR and clean-room stage metadata provenance gate.
 - **C:** implement a single synthetic mesh fixture translated as compute and test count/output bounds.
 - **D:** implement the generated VS/GS reconstruction with stable compaction and full semantic fixtures.
