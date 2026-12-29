@@ -3,7 +3,7 @@
 #include <cstdint>
 #include <string_view>
 
-struct ID3D12Device;
+#include <d3d12.h>
 
 namespace OpenEra::Graphics
 {
@@ -66,7 +66,7 @@ struct MeshRouteDecision
 
 // Queries D3D12_FEATURE_D3D12_OPTIONS7 on `device` (null: the query fails). Never inferred from
 // the adapter's name, PCI ID or Vulkan version.
-[[nodiscard]] MeshCapability QueryMeshCapability(ID3D12Device* device) noexcept;
+[[nodiscard]] MeshCapability QueryMeshCapability(ID3D12Device* device);
 
 [[nodiscard]] std::string_view MeshRouteReasonName(MeshRouteReason reason) noexcept;
 } // namespace OpenEra::Graphics

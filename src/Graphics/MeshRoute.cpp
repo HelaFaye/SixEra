@@ -15,9 +15,9 @@ MeshRouteDecision SelectMeshRoute(MeshRouteRequest request, const MeshCapability
     {
         if (translation.FallbackQualified)
         {
-            return {MeshRoute::Fallback, MeshRouteReason::None};
+            return {.Route = MeshRoute::Fallback, .Reason = MeshRouteReason::None};
         }
-        return {MeshRoute::Unsupported, MeshRouteReason::FallbackSemanticUnsupported};
+        return {.Route = MeshRoute::Unsupported, .Reason = MeshRouteReason::FallbackSemanticUnsupported};
     };
 
     switch (request)
@@ -27,13 +27,13 @@ MeshRouteDecision SelectMeshRoute(MeshRouteRequest request, const MeshCapability
     case MeshRouteRequest::ForceNative:
         if (!nativeHost)
         {
-            return {MeshRoute::Unsupported, noNative};
+            return {.Route = MeshRoute::Unsupported, .Reason = noNative};
         }
         if (!translation.NativeAvailable)
         {
-            return {MeshRoute::Unsupported, MeshRouteReason::NativeTranslationUnavailable};
+            return {.Route = MeshRoute::Unsupported, .Reason = MeshRouteReason::NativeTranslationUnavailable};
         }
-        return {MeshRoute::Native, MeshRouteReason::None};
+        return {.Route = MeshRoute::Native, .Reason = MeshRouteReason::None};
     case MeshRouteRequest::Auto:
         break;
     }
@@ -41,24 +41,24 @@ MeshRouteDecision SelectMeshRoute(MeshRouteRequest request, const MeshCapability
     {
         if (translation.NativeAvailable)
         {
-            return {MeshRoute::Native, MeshRouteReason::None};
+            return {.Route = MeshRoute::Native, .Reason = MeshRouteReason::None};
         }
         // A host with mesh shaders whose native translation failed: the fallback may still
         // serve, if qualified; otherwise the native translation is what is missing.
         if (translation.FallbackQualified)
         {
-            return {MeshRoute::Fallback, MeshRouteReason::None};
+            return {.Route = MeshRoute::Fallback, .Reason = MeshRouteReason::None};
         }
-        return {MeshRoute::Unsupported, MeshRouteReason::NativeTranslationUnavailable};
+        return {.Route = MeshRoute::Unsupported, .Reason = MeshRouteReason::NativeTranslationUnavailable};
     }
     if (translation.FallbackQualified)
     {
-        return {MeshRoute::Fallback, MeshRouteReason::None};
+        return {.Route = MeshRoute::Fallback, .Reason = MeshRouteReason::None};
     }
-    return {MeshRoute::Unsupported, MeshRouteReason::FallbackSemanticUnsupported};
+    return {.Route = MeshRoute::Unsupported, .Reason = MeshRouteReason::FallbackSemanticUnsupported};
 }
 
-MeshCapability QueryMeshCapability(ID3D12Device* device) noexcept
+MeshCapability QueryMeshCapability(ID3D12Device* device)
 {
     MeshCapability capability;
     if (device == nullptr)
