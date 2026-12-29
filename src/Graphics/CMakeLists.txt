@@ -1,6 +1,8 @@
 add_library(OpenEraGraphics STATIC
     AdapterSelection.h
     AdapterSelection.cpp
+    MeshRoute.h
+    MeshRoute.cpp
     Bitcode.h
     Bitcode.cpp
     DeviceDiagnostics.h
