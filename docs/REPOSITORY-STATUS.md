@@ -35,7 +35,7 @@ The comparative protocol and result comparator are foundations, not a completed 
 
 - Correctness, concurrency, resource lifetime, ordering, and provenance are hard eligibility gates. A faster but incorrect candidate cannot win.
 - Compare candidates with identical deterministic workloads and controlled run conditions; report per-run data and uncertainty, not a single best timing.
-- Keep title files, captures, replay traces, game-derived logs and reports outside Git and hosted CI. Synthetic slot identifiers and fixtures are permitted.
+- Keep title files, captures, replay traces, game-derived logs and reports out of Git and plaintext hosted CI storage. Synthetic slot identifiers and fixtures remain permitted in routine CI; protected real-title jobs follow `docs/ASSET-POLICY.md`.
 - Use hosted CI for builds, formatting, deterministic correctness and lightweight tests. Keep heavy benchmarks, GPU suites and actual-title runs local.
 - Do not infer GPU or GTA VI performance from a synthetic subsystem benchmark.
 
