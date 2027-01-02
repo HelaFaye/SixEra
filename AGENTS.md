@@ -22,8 +22,8 @@ These rules apply throughout SixEra. Follow inherited OpenEra CONTRIBUTING.md, R
 - Separate public ISA/API semantics, title-observed behavior, inference, and unknowns.
 
 ## Game content
-- No game executable/sections, DLLs, models, textures, audio, video, text, packages, shader dumps, screenshots, game-pixel captures, memory dumps, converted assets, or other game-derived content in Git, CI, issues, or PRs.
-- Keep title files, caches, captures, replay traces, logs and reports containing game data outside the worktree. Tests use synthetic fixtures.
+- No game executable/sections, DLLs, models, textures, audio, video, text, packages, shader dumps, screenshots, game-pixel captures, memory dumps, converted assets, or other game-derived content in Git, issues, PRs, or plaintext CI storage. The protected encrypted CI exception in `docs/ASSET-POLICY.md` is the only permitted path for real-title test inputs.
+- Keep title files, plaintext caches, captures, replay traces, logs and reports containing game data outside the repository. Synthetic fixtures remain the default; real-title CI use requires the exact policy approval, encrypted handoff, separate key release, protected job, and cleanup gates in `docs/ASSET-POLICY.md`.
 - SixEra does not inherit Belobug's BCPack binary-table exception. No binary exception is approved.
 - See docs/ASSET-POLICY.md.
 
