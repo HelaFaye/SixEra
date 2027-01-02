@@ -1,6 +1,6 @@
 # SixEra porting plan
 
-Last revised: 2026-12-20
+Last revised: 2027-01-02
 
 ## Objective
 
@@ -124,7 +124,7 @@ The descriptor workstream is a runtime integration milestone, not another pair o
 5. Model CPU-timeline `CopyDescriptors` and `CopyDescriptorsSimple` according to their public contract: equal source/destination descriptor totals, independently segmented source and destination ranges, null range-size arrays meaning one descriptor per range, matching heap types, non-shader-visible source heaps, and no source/destination overlap. Invalid overlap is undefined and must fail closed in the tracker/shim rather than be treated like `memmove`. Audit GPU-timeline descriptor copying separately if the supported Windows SDK/device interface exposes it.
 6. Track shader-visible heap bindings and root descriptor-table handles with the root signature's declared ranges and static/volatile descriptor promises. A `SetDescriptorHeaps` call replaces the previously bound heaps and leaves descriptor-table state undefined until rebound.
 7. Agree on a move-only descriptor submission lease with Engineer 2. Capture and validate the descriptors/resources referenced by a command batch; associate the lease with the completion fence points for every queue that can access it; retire only after all relevant fences complete. If submission may have reached the queue but its fence signal fails, quarantine the lease until device-removal/teardown handling proves reuse is safe.
-8. Test concurrent writes/drains, multi-range copies, invalid overlaps, root-table invalidation/rebinding, heap and slot reuse, multi-queue fence retirement, device removal, and partial failure with deterministic synthetic fixtures. Use Windows D3D12 integration tests where supported. No live title or game asset is a CI dependency.
+8. Test concurrent writes/drains, multi-range copies, invalid overlaps, root-table invalidation/rebinding, heap and slot reuse, multi-queue fence retirement, device removal, and partial failure with deterministic synthetic fixtures. Use Windows D3D12 integration tests where supported. Synthetic fixtures remain the default. Separately, a protected real-title qualification job may consume user-authorized data through the encrypted path in `docs/ASSET-POLICY.md`; no plaintext game asset may be persisted in CI artifacts/caches, and untrusted PR code must never run while plaintext is available.
 
 Do not claim descriptor runtime parity until the native path is wired and these lifecycle gates pass. Data-structure CI alone is not descriptor-runtime verification.
 
@@ -217,7 +217,7 @@ Target-specific feature gates:
 - FEX page-size/rootfs/AVX2, Wine/Proton startup and Vulkan host forwarding must be tested on the RK3588 before runtime integration.
 - Probe the exact MI50/RADV capabilities. A Vega 20/GFX906 sibling test reports native wave64 only and no mesh-shader or native fragment-barycentric extension; SixEra therefore needs wave64 support and tested mesh/barycentric fallbacks instead of RDNA-only requirements.
 - Keep texture retention, cache budgets, residency, upload/readback and PCIe traffic bounded. The MI50's 32 GiB VRAM does not replace the Orange Pi's 16 GiB system RAM.
-- CI continues to validate host semantics, synthetic fixtures and package/runtime wiring. Final GTA VI qualification requires user-owned local title files and the actual Orange Pi + MI50 hardware; no proprietary title data goes into CI.
+- Routine CI continues to validate host semantics, synthetic fixtures and package/runtime wiring. Protected real-title qualification may use user-owned files through the encrypted path in `docs/ASSET-POLICY.md`; plaintext is job-local and never persisted. Hardware-specific qualification still requires the actual target hardware.
 ## Engineer 2 submission pipeline — Stage 1 checkpoint (2026-12-20)
 The bounded preparation/FIFO scheduler primitive is implemented and passes exact-head host CI in [draft PR #7](https://github.com/HelaFaye/SixEra/pull/7). Current branch head is `206692a93bd2a41f0c715a0085be5eb9e6813b38`, synchronized to integration tip `18526081d4600b3cce4c10b0a47a6e5fccb02d6a` through a normal merge-forward commit. Exact-head [run #50568516149](https://github.com/HelaFaye/SixEra/actions/runs/50568516149) passed all four required jobs. The PR remains draft because this milestone is not yet native D3D12 queue integration.
 The planned sequence remains:

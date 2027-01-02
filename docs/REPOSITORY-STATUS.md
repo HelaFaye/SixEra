@@ -6,7 +6,7 @@ Last verified: 2026-12-27
 
 SixEra is the GTA VI-focused native C++ implementation on the OpenEra C++20 / Windows x64 / D3D12 foundation. OpenEra remains the separate general GameCore project. The native C++ port is incomplete; no GTA VI boot, visual correctness, frame rate, or target-device qualification is claimed.
 
-The pinned VIctory source remains a reference only. Source admissibility, provenance, licence notices, and the prohibition on game-derived content in Git/hosted CI remain hard gates.
+The pinned VIctory source remains a reference only. Source admissibility, provenance and licence notices remain hard gates. Game-derived content stays out of Git/issues/PRs and plaintext CI storage; the protected encrypted real-title CI exception is defined in `docs/ASSET-POLICY.md` and is not yet configured or exercised.
 
 ## Default-branch baseline
 
@@ -35,7 +35,7 @@ The comparative protocol and result comparator are foundations, not a completed 
 
 - Correctness, concurrency, resource lifetime, ordering, and provenance are hard eligibility gates. A faster but incorrect candidate cannot win.
 - Compare candidates with identical deterministic workloads and controlled run conditions; report per-run data and uncertainty, not a single best timing.
-- Keep title files, captures, replay traces, game-derived logs and reports outside Git and hosted CI. Synthetic slot identifiers and fixtures are permitted.
+- Keep title files, captures, replay traces, game-derived logs and reports out of Git and plaintext hosted CI storage. Synthetic slot identifiers and fixtures remain permitted in routine CI; protected real-title jobs follow `docs/ASSET-POLICY.md`.
 - Use hosted CI for builds, formatting, deterministic correctness and lightweight tests. Keep heavy benchmarks, GPU suites and actual-title runs local.
 - Do not infer GPU or GTA VI performance from a synthetic subsystem benchmark.
 

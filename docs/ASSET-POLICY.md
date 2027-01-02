@@ -18,12 +18,22 @@ Belobug's `docs/asset-policy.md` states that `crates/victory-formats/src/bcpack-
 
 ## Game and platform data
 
-Never store or send through Git, CI, issues or PRs:
+Never commit, attach, publish, or place in plaintext CI storage (including artifacts, caches, cache saves/restores, or post-job snapshots):
 - game executables, package contents, decrypted files, models, textures, audio, video, scripts, dialogue, text or other assets;
 - screenshots, captures containing game pixels, shader dumps, memory dumps, converted assets or title-generated tables;
 - proprietary Microsoft system binaries, console firmware, private SDK headers/libraries/samples, keys or certificates.
 
-User-supplied title files, converted data, shader cache, captures, replay traces, logs and reports remain outside the repository. Use synthetic fixtures in CI. Runtime outputs must be guarded against writing into the Git worktree.
+### Protected real-title CI exception
+
+SixEra may test with user-supplied title data under a narrowly scoped, owner-authorized protected CI workflow. This is the controlled exception to the CI prohibition above; it is not permission to redistribute game files openly or to place plaintext game content in CI storage.
+
+- Register an exact payload for one named test purpose. Record data class, source root and file list, per-file hashes, destination repository, exact workflow/ref/job identity, trusted runner, authorization reference, file/byte limits, retention and expiry. Do not register the whole game directory or a broad catch-all payload.
+- Encrypt with authenticated encryption before external transfer or persistent storage. CI artifacts/caches may contain sensitive bytes only as ciphertext. This includes cache saves/restores, cache promotion and post-job snapshots. Keep the decryption key separate; release it only through an independent authenticated, short-lived path to the exact trusted job.
+- Decrypt only into a private job-scoped temporary directory. Never cache, artifact, log, commit, attach or publish plaintext. Do not let a post-job cache-save step capture a decrypted workspace. Clean staging on success, failure and cancellation; cleanup is best effort, not secure erasure.
+- Deny payload access to forks, untrusted branches, unreviewed pull-request code and any job that executes unreviewed code while plaintext is accessible. Require protected refs and environment approval, pin exact workflow identity, and keep credentials out of build/test processes.
+- Synthetic fixtures remain the default for hermetic CI. Raw system-wide traces, path/offset-level profiles, captures, and detailed reports remain local unless separately classified, approved and protected. Publish only approved sanitized aggregates or ciphertext.
+
+User-supplied title files, converted data, shader cache, captures, replay traces, logs and reports remain outside the repository. Runtime outputs must be guarded against writing into the Git worktree.
 
 ## VIctory-derived and title-specific implementation
 
