@@ -1,5 +1,13 @@
 # SixEra porting progress
 
+## 2027-01-02 — protected real-title test-data path
+
+- The owner set the objective to qualify VIctory, SixEra and OpenEra against the same user-authorized GTA VI data without openly distributing plaintext game content.
+- The asset policy now permits a narrowly scoped protected CI job to receive real-title inputs through authenticated encryption. Plaintext is job-local only; artifacts, caches, cache saves/restores, promotions and post-job snapshots may retain only ciphertext, with a separately released key and explicit retention/expiry.
+- This is a documentation/policy change only. No payload registration, CI secret, Environment approval, runner, broker endpoint, game file transfer or real-title test has been configured or executed by this commit.
+- Synthetic CI remains the default. Real-data testing still requires a named test payload, exact immutable workflow identity, approval, separate key release, no untrusted code in the plaintext job, cleanup, and evidence on the exact candidate commit. OpenEra backports must independently satisfy its clean-room rules.
+
+
 Last updated: 2026-12-26 (integration review and main-branch policy reconciliation)
 
 ## Mission and architecture
